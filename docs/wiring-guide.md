@@ -21,7 +21,7 @@ Switch each family with `BET365_ODDS_PROVIDER` and `BET365_ACCOUNT_PROVIDER`.
 
 ## 2. Map responses with the canonical table
 
-Every canonical field is listed in the field table: the website's Wiring kit section, generated from
+Every canonical field is listed in the field table, [docs/canonical-fields.md](canonical-fields.md), generated from
 `src/canonical/fields.ts`. Each row gives the field's type, the names it goes by elsewhere, and our
 best guess at bet365's own name with a confidence:
 

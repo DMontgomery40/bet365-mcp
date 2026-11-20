@@ -5,18 +5,18 @@
 //
 // It is deliberately strict where production is strict: funds, limits, time-outs, idempotency,
 // price checks and cash-out offers all behave like the real thing would. It does not settle bets.
-import { Bet365Error } from '../../canonical/errors'
-import { addMoney, money, parlayPrice, returnFor } from '../../canonical/price'
-import type { Account, ActivitySummary, AssistantAllowance, Balance, Bet, BetType, Boost, BonusBet, CashOutOffer, Money, OddsFormat, Promotion, Quote, SaferGambling, Transaction } from '../../canonical/schemas'
-import { getStore, withLock } from '../../store'
-import { currencyFor, helplineFor } from '../../jurisdiction'
-import { bet365Links } from '../../config'
-import { price as mkPrice } from '../../canonical/price'
-import type { Sport } from '../../canonical/schemas'
+import { Bet365Error } from '../../canonical/errors.js'
+import { addMoney, money, parlayPrice, returnFor } from '../../canonical/price.js'
+import type { Account, ActivitySummary, AssistantAllowance, Balance, Bet, BetType, Boost, BonusBet, CashOutOffer, Money, OddsFormat, Promotion, Quote, SaferGambling, Transaction } from '../../canonical/schemas.js'
+import { getStore, withLock } from '../../store/index.js'
+import { currencyFor, helplineFor } from '../../jurisdiction/index.js'
+import { bet365Links } from '../../config.js'
+import { price as mkPrice } from '../../canonical/price.js'
+import type { Sport } from '../../canonical/schemas.js'
 import type {
   AccountProvider, AllowanceChange, BettingProvider, Caller, LocationProvider, OddsProvider, PlaceBetInput, PromotionsProvider,
   Restriction, SaferGamblingProvider, VerifiedLocation,
-} from '../types'
+} from '../types.js'
 
 
 interface SandboxAccount {

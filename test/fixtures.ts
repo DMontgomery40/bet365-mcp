@@ -1,9 +1,9 @@
 // A fixed odds provider for tests: two NFL games and one Premier League game, with prices that
 // tests can move to exercise price-change handling.
-import { price } from '../src/canonical/price'
-import type { Event, Market, Selection } from '../src/canonical/schemas'
-import type { EventQuery, OddsProvider, ResolvedSelection } from '../src/providers/types'
-import { teamMatches } from '../src/lib/names'
+import { price } from '../src/canonical/price.js'
+import type { Event, Market, Selection } from '../src/canonical/schemas.js'
+import type { EventQuery, OddsProvider, ResolvedSelection } from '../src/providers/types.js'
+import { teamMatches } from '../src/lib/names.js'
 
 const soon = (h: number) => new Date(Date.now() + h * 3600e3).toISOString()
 

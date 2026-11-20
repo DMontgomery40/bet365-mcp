@@ -11,15 +11,15 @@
 //      the customer in as the quote's owner and runs geolocation before calling executeQuote.
 //
 // There is no in-chat form for money: a host-rendered form can't check identity or location.
-import { config, getProviders } from '../config'
-import { randomId, sign, verify } from '../auth/tokens'
-import { recordSandboxLocationCheck } from '../providers/sandbox'
-import { claimQuote, executeQuote, loadQuote, saveQuote, audit, type QuoteRecord } from './quote'
-import { Bet365Error } from '../canonical/errors'
-import type { Bet, Money } from '../canonical/schemas'
-import type { Caller } from '../providers/types'
-import { getStore } from '../store'
-import { executeEdit, loadEditRequest, saveEditRequest, type EditRequest } from './edit'
+import { config, getProviders } from '../config.js'
+import { randomId, sign, verify } from '../auth/tokens.js'
+import { recordSandboxLocationCheck } from '../providers/sandbox/index.js'
+import { claimQuote, executeQuote, loadQuote, saveQuote, audit, type QuoteRecord } from './quote.js'
+import { Bet365Error } from '../canonical/errors.js'
+import type { Bet, Money } from '../canonical/schemas.js'
+import type { Caller } from '../providers/types.js'
+import { getStore } from '../store/index.js'
+import { executeEdit, loadEditRequest, saveEditRequest, type EditRequest } from './edit.js'
 
 export interface ConfirmClaims extends Record<string, unknown> {
   typ: 'confirm'

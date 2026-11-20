@@ -11,11 +11,11 @@
 // Limits of this feed (so the capabilities say false): no in-play prices, no same game parlay
 // or teaser pricing, and only the player props it carries. bet365's internal odds service
 // replaces all of this: see ../internal/odds.ts.
-import { price as mkPrice, decimalFromFractional } from '../../canonical/price'
-import type { Event, EventStatus, Market, Price, PricePoint, Selection, Sport } from '../../canonical/schemas'
-import { Bet365Error } from '../../canonical/errors'
-import { matchName, norm, teamMatches } from '../../lib/names'
-import type { EventQuery, OddsProvider, PlayerPropsMatch, ResolvedSelection } from '../types'
+import { price as mkPrice, decimalFromFractional } from '../../canonical/price.js'
+import type { Event, EventStatus, Market, Price, PricePoint, Selection, Sport } from '../../canonical/schemas.js'
+import { Bet365Error } from '../../canonical/errors.js'
+import { matchName, norm, teamMatches } from '../../lib/names.js'
+import type { EventQuery, OddsProvider, PlayerPropsMatch, ResolvedSelection } from '../types.js'
 
 type FeedPrice = { name?: string; decimal?: number; american?: number | string; fractional?: string } | null
 type FeedMarket = {

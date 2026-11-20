@@ -1,7 +1,7 @@
 // Seeded on 2026-11-20 from docs/research/bet365-fields.json, then curated. One row per canonical
 // field (test/fields.test.ts enforces it). Confidence: confirmed = public bet365 source; observed =
 // third-party material about bet365 (odds providers, public write-ups of its web app); guess = inferred.
-import type { FieldRow } from './fields'
+import type { FieldRow } from './fields.js'
 
 export const FIELD_ROWS: Record<string, FieldRow> = {
   "Account.accountId": {

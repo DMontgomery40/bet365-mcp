@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { americanFromDecimal, decimalFromAmerican, fractionalFromDecimal, money, parlayPrice, price, returnFor } from '../src/canonical/price'
+import { americanFromDecimal, decimalFromAmerican, fractionalFromDecimal, money, parlayPrice, price, returnFor } from '../src/canonical/price.js'
 
 test('odds conversions', () => {
   assert.equal(americanFromDecimal(2.5), '+150')

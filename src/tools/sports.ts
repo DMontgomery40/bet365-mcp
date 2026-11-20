@@ -2,12 +2,12 @@
 // racing, and two calculators. All work logged out. Every bet365 sport is listed; what has events
 // depends on the connected odds service.
 import * as z from 'zod'
-import { Bet365Error } from '../canonical/errors'
-import { decimalFromAmerican, decimalFromFractional, money, moneyFromMajor, parlayPrice, price, returnFor } from '../canonical/price'
-import { Boost, Event, Market, Meeting, PricePoint, Race, SportSummary } from '../canonical/schemas'
-import { SPORT_CATALOG, sportFromText, sportName } from '../canonical/sports'
-import { norm } from '../lib/names'
-import { availabilityFor, defineTool, ok, type ToolContext } from './define'
+import { Bet365Error } from '../canonical/errors.js'
+import { decimalFromAmerican, decimalFromFractional, money, moneyFromMajor, parlayPrice, price, returnFor } from '../canonical/price.js'
+import { Boost, Event, Market, Meeting, PricePoint, Race, SportSummary } from '../canonical/schemas.js'
+import { SPORT_CATALOG, sportFromText, sportName } from '../canonical/sports.js'
+import { norm } from '../lib/names.js'
+import { availabilityFor, defineTool, ok, type ToolContext } from './define.js'
 
 const SportText = z.string().max(40).optional().describe('Any sport, as the customer said it: "soccer", "NFL", "horse racing", "the dogs", "darts", "F1"…')
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const

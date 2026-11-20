@@ -7,7 +7,7 @@ import type {
   ActivitySummary, Boost, Meeting, PricePoint, Race, Transaction, OddsFormat,
   Account, AssistantAllowance, Balance, Bet, BetType, BonusBet, CashOutOffer, Event, Market, MarketType, Money, Price,
   Promotion, Quote, QuoteRequest, QuotedLeg, SaferGambling, Selection, Sport,
-} from '../canonical/schemas'
+} from '../canonical/schemas.js'
 
 /** Who is calling: the bet365 customer behind the assistant, from the verified access token. */
 export interface Caller {

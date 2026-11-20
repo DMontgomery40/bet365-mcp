@@ -3,12 +3,12 @@
 // indicators). It exists so AI platforms can connect end to end before bet365's own login is
 // wired. It never asks for a password: it creates a development account, and says so.
 // With AUTH_ISSUER set (bet365's authorization server) every route here answers 404.
-import { config } from '../config'
-import { JURISDICTIONS } from '../jurisdiction'
-import { createSandboxAccount, setSandboxAllowance } from '../providers/sandbox'
-import { getStore } from '../store'
-import { ACCESS_TOKEN_TTL, ALL_SCOPES, SCOPES, WRITE_SCOPES, type Scope } from './scopes'
-import { pkceMatches, randomId, sign, verify } from './tokens'
+import { config } from '../config.js'
+import { JURISDICTIONS } from '../jurisdiction/index.js'
+import { createSandboxAccount, setSandboxAllowance } from '../providers/sandbox/index.js'
+import { getStore } from '../store/index.js'
+import { ACCESS_TOKEN_TTL, ALL_SCOPES, SCOPES, WRITE_SCOPES, type Scope } from './scopes.js'
+import { pkceMatches, randomId, sign, verify } from './tokens.js'
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*', ...headers } })

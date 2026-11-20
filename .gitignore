@@ -5,7 +5,6 @@ out/
 .env*
 !.env.example
 *.tsbuildinfo
-next-env.d.ts
-src/widgets/generated.ts
 scratch/
 .vercel
+dist/

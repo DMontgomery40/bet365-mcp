@@ -8,8 +8,8 @@
 //   guess      our inference: verify before relying on it
 //
 // Coverage is enforced: test/fields.test.ts fails if a canonical field has no row.
-import { allSchemaFields, type SchemaField } from './walk'
-import { FIELD_ROWS } from './fieldRows'
+import { allSchemaFields, type SchemaField } from './walk.js'
+import { FIELD_ROWS } from './fieldRows.js'
 
 export type Confidence = 'confirmed' | 'observed' | 'guess'
 

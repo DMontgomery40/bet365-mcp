@@ -1,8 +1,8 @@
 // MCP Apps widgets (ui:// resources). One small bundle renders every card; each resource is that
 // bundle with a different `data-widget`. Source: widgets/main.ts, built by scripts/build-widgets.mjs.
 // Widgets only display and link out: money moves only through confirmation on bet365.
-import { config, bet365Links } from '../config'
-import { WIDGET_CSS, WIDGET_JS } from './generated'
+import { config, bet365Links } from '../config.js'
+import { WIDGET_CSS, WIDGET_JS } from './generated.js'
 
 export interface Widget {
   name: string

@@ -1,13 +1,13 @@
 // The shape every tool shares, and the helpers that keep results honest: structured content
 // for widgets and models, a short text summary, and errors that can't be mistaken for success.
 import type * as z from 'zod'
-import { Bet365Error, ERROR_CODES, isBet365Error, type ErrorCode } from '../canonical/errors'
-import type { Availability } from '../canonical/schemas'
-import { config, getProviders } from '../config'
-import { availability } from '../jurisdiction'
-import type { Caller, Providers } from '../providers/types'
-import type { Scope } from '../auth/scopes'
-import type { PlatformProfile } from '../platforms/types'
+import { Bet365Error, ERROR_CODES, isBet365Error, type ErrorCode } from '../canonical/errors.js'
+import type { Availability } from '../canonical/schemas.js'
+import { config, getProviders } from '../config.js'
+import { availability } from '../jurisdiction/index.js'
+import type { Caller, Providers } from '../providers/types.js'
+import type { Scope } from '../auth/scopes.js'
+import type { PlatformProfile } from '../platforms/types.js'
 
 export interface ToolContext {
   caller: Caller | null

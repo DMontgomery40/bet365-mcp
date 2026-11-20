@@ -12,10 +12,10 @@
 //   ASSISTANT_DAILY_STAKE     daily total cap through assistants, major units (default 2500)
 //   BET365_APP_URL            bet365's own site/app, for deep links
 //   KV_REST_API_URL / _TOKEN  Redis (Upstash / Vercel KV) for quotes, idempotency and the sandbox
-import { DevFeedOdds } from './providers/dev-feed/odds'
-import { InternalAccounts, InternalBetting, InternalLocation, InternalOdds, InternalPromotions, InternalSaferGambling } from './providers/internal'
-import { SandboxAccounts, SandboxBetting, SandboxLocation, SandboxPromotions, SandboxSaferGambling } from './providers/sandbox'
-import type { AccountLinks, Providers } from './providers/types'
+import { DevFeedOdds } from './providers/dev-feed/odds.js'
+import { InternalAccounts, InternalBetting, InternalLocation, InternalOdds, InternalPromotions, InternalSaferGambling } from './providers/internal/index.js'
+import { SandboxAccounts, SandboxBetting, SandboxLocation, SandboxPromotions, SandboxSaferGambling } from './providers/sandbox/index.js'
+import type { AccountLinks, Providers } from './providers/types.js'
 
 const env = (name: string, fallback?: string) => process.env[name]?.trim() || fallback
 

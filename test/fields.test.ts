@@ -1,12 +1,12 @@
 // The canonical field table covers every field, and the mapping helper does what the wiring guide says.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fieldTable, missingRows } from '../src/canonical/fields'
-import { FIELD_ROWS } from '../src/canonical/fieldRows'
-import { allSchemaFields } from '../src/canonical/walk'
-import { mapFrom, money, fractionalToPrice, epochToIso, enumMap } from '../src/canonical/map'
+import { fieldTable, missingRows } from '../src/canonical/fields.js'
+import { FIELD_ROWS } from '../src/canonical/fieldRows.js'
+import { allSchemaFields } from '../src/canonical/walk.js'
+import { mapFrom, money, fractionalToPrice, epochToIso, enumMap } from '../src/canonical/map.js'
 import * as z from 'zod'
-import { Balance, Selection } from '../src/canonical/schemas'
+import { Balance, Selection } from '../src/canonical/schemas.js'
 
 test('every canonical field has a row, and no row points at a field that no longer exists', () => {
   assert.deepEqual(missingRows(), [])

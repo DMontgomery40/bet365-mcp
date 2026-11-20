@@ -2,8 +2,8 @@
 // anonymous (odds and public promotions work logged out); a request with a bad token is refused.
 // Tools that need an account check the caller's scopes themselves (requireCaller in src/tools/define.ts).
 import { OAuthError, bearerAuthChallengeResponse, getOAuthProtectedResourceMetadataUrl, verifyBearerToken, type AuthInfo } from '@modelcontextprotocol/server'
-import { config } from '../config'
-import { verify } from './tokens'
+import { config } from '../config.js'
+import { verify } from './tokens.js'
 
 export interface AccessTokenClaims extends Record<string, unknown> {
   sub: string

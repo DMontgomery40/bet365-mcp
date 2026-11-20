@@ -1,13 +1,13 @@
 // The development approval page. bet365's own page (or, better, the bet365 app) replaces it: same
 // slip, plus real step-up sign-in as the quote's owner and certified geolocation, before approve().
 // It never acts on GET: hosts and link scanners prefetch URLs. Only the Approve button's POST does.
-import { isBet365Error } from '../canonical/errors'
-import { PAGE_CSS } from '../auth/devServer'
-import { approve, decline, loadForConfirmation, type Pending } from './confirm'
-import { quoteState } from './quote'
-import { helplineFor } from '../jurisdiction'
-import { getProviders } from '../config'
-import type { Bet, Quote } from '../canonical/schemas'
+import { isBet365Error } from '../canonical/errors.js'
+import { PAGE_CSS } from '../auth/devServer.js'
+import { approve, decline, loadForConfirmation, type Pending } from './confirm.js'
+import { quoteState } from './quote.js'
+import { helplineFor } from '../jurisdiction/index.js'
+import { getProviders } from '../config.js'
+import type { Bet, Quote } from '../canonical/schemas.js'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const page = (body: string, status = 200) =>

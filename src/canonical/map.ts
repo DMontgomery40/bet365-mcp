@@ -11,8 +11,8 @@
 // Paths use dots and [n]; a spec value can also be a function of the whole source. The result is
 // validated against the canonical schema, so a wrong mapping fails loudly at the field it broke.
 import type * as z from 'zod'
-import { money as mkMoney, price, priceFromAmerican, priceFromFractional } from './price'
-import type { Money, Price } from './schemas'
+import { money as mkMoney, price, priceFromAmerican, priceFromFractional } from './price.js'
+import type { Money, Price } from './schemas.js'
 
 type Src = Record<string, unknown>
 export type Transform = (value: unknown, source: Src) => unknown

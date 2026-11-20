@@ -1,7 +1,7 @@
 // /mcp/chatgpt: ChatGPT (and Codex) plugins. Source: docs/research/openai.md (checked 2026-11-20).
-import type { PlatformProfile } from './types'
+import type { PlatformProfile } from './types.js'
 // All sets are imported so any commented-out choice works when uncommented.
-import { ALL_TOOLS, NO_BETTING_TOOLS, ODDS_TOOLS } from './tools'
+import { ALL_TOOLS, NO_BETTING_TOOLS, ODDS_TOOLS } from './tools.js'
 
 export const chatgpt: PlatformProfile = {
   id: 'chatgpt',

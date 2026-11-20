@@ -8,15 +8,15 @@
 //   2. Replace a stub body with the call to your service.
 //   3. Fill in its mapping in ./mappings.ts (start from the `bet365` guesses in the field table).
 //   4. Run `npm test`: the provider conformance suite (test/conformance.test.ts) checks the shapes.
-import { Bet365Error } from '../../canonical/errors'
-import type { ActivitySummary, Boost, Meeting, OddsFormat, PricePoint, Race, Transaction } from '../../canonical/schemas'
-import { SPORT_CATALOG } from '../../canonical/sports'
-import type { Account, AssistantAllowance, Balance, Bet, BonusBet, CashOutOffer, Event, Market, Money, Promotion, SaferGambling } from '../../canonical/schemas'
+import { Bet365Error } from '../../canonical/errors.js'
+import type { ActivitySummary, Boost, Meeting, OddsFormat, PricePoint, Race, Transaction } from '../../canonical/schemas.js'
+import { SPORT_CATALOG } from '../../canonical/sports.js'
+import type { Account, AssistantAllowance, Balance, Bet, BonusBet, CashOutOffer, Event, Market, Money, Promotion, SaferGambling } from '../../canonical/schemas.js'
 import type {
   AccountLinks, AccountProvider, AllowanceChange, BettingProvider, Caller, EventQuery, LocationProvider, OddsProvider, PlaceBetInput,
   PlayerPropsMatch, PromotionsProvider, ResolvedSelection, Restriction, SaferGamblingProvider, VerifiedLocation,
-} from '../types'
-import { bet365Links } from '../../config'
+} from '../types.js'
+import { bet365Links } from '../../config.js'
 
 const notWired = (what: string): never => {
   throw new Bet365Error('NOT_WIRED', `${what} is not connected to bet365 yet.`)

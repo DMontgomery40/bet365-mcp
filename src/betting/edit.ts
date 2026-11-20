@@ -1,14 +1,14 @@
 // Edit Bet: take legs out of an open bet. bet365 does this natively (BettingProvider.editBet).
 // Without it the server does what Edit Bet does: cash the bet out at its current value and stake
 // that whole value on the remaining legs, at today's prices. Approved on bet365 like any bet.
-import { Bet365Error } from '../canonical/errors'
-import { parlayPrice, returnFor } from '../canonical/price'
-import type { Bet, Money, Quote, QuotedLeg } from '../canonical/schemas'
-import { getProviders } from '../config'
-import { getStore, withLock } from '../store'
-import type { Caller } from '../providers/types'
-import { audit } from './quote'
-import { availabilityFor } from '../tools/define'
+import { Bet365Error } from '../canonical/errors.js'
+import { parlayPrice, returnFor } from '../canonical/price.js'
+import type { Bet, Money, Quote, QuotedLeg } from '../canonical/schemas.js'
+import { getProviders } from '../config.js'
+import { getStore, withLock } from '../store/index.js'
+import type { Caller } from '../providers/types.js'
+import { audit } from './quote.js'
+import { availabilityFor } from '../tools/define.js'
 
 export interface EditRequest {
   id: string

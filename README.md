@@ -22,9 +22,12 @@ Every bet is approved by the customer on bet365, and every capability follows th
 | `src/jurisdiction/` | The capability matrix from the legal research, with counsel overrides |
 | `src/platforms/` | One profile per AI platform (Claude, ChatGPT, Grok, generic), each served at its own endpoint, with alternatives kept as commented-out options |
 | `src/auth/` | OAuth 2.1 resource server, plus a development authorization server (PKCE, dynamic registration, client ID metadata documents) |
-| `widgets/` | MCP Apps cards: one 8 KB bundle, no network access |
-| `app/` | The website and the HTTP routes (`/mcp`, `/mcp/{claude,chatgpt,grok}`, OAuth, approval pages) |
-| `docs/` | The wiring guide and the research behind every decision |
+| `widgets/` | MCP Apps cards: one small script, no network access |
+| `src/http/router.ts` | Every HTTP route as one web-standard handler: `/mcp`, `/mcp/{claude,chatgpt,grok}`, OAuth, approvals, health |
+| `api/index.js` | The Vercel Function entry; `scripts/serve.ts` runs the same router on plain Node |
+| `docs/` | The wiring guide, the field table and tool list (generated from code), and the research behind every decision |
+
+Runtime dependencies: `@modelcontextprotocol/server` and `zod`. No framework, no native binaries.
 
 ## Endpoints
 
@@ -47,9 +50,9 @@ Every bet is approved by the customer on bet365, and every capability follows th
 
 ```bash
 npm install
-cp .env.example .env.local   # set ODDS_FEED_URL
-npm run dev                  # http://localhost:3365
-npm test                     # end-to-end through a real MCP client
+ODDS_FEED_URL=... npm run dev     # http://localhost:3365/mcp
+npm test                           # end-to-end through a real MCP client
+npm run docs                       # regenerate docs/canonical-fields.md and docs/tools.md
 ```
 
 To go live on bet365's systems, see [docs/wiring-guide.md](docs/wiring-guide.md).

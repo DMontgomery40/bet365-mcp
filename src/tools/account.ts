@@ -1,13 +1,13 @@
 // Account, balance, promotions and safer gambling.
 import * as z from 'zod'
-import { Bet365Error } from '../canonical/errors'
-import { moneyFromMajor } from '../canonical/price'
-import { Account, ActivitySummary, AssistantAllowance, Availability, Balance, BonusBet, Helpline, OddsFormat, Promotion, SaferGambling, Transaction, TransactionType } from '../canonical/schemas'
-import { sportFromText } from '../canonical/sports'
-import { helplineFor, rule, timeZoneFor } from '../jurisdiction'
-import { audit } from '../betting/quote'
-import { availabilityFor, defineTool, ok, requireCaller } from './define'
-import { sign, verify } from '../auth/tokens'
+import { Bet365Error } from '../canonical/errors.js'
+import { moneyFromMajor } from '../canonical/price.js'
+import { Account, ActivitySummary, AssistantAllowance, Availability, Balance, BonusBet, Helpline, OddsFormat, Promotion, SaferGambling, Transaction, TransactionType } from '../canonical/schemas.js'
+import { sportFromText } from '../canonical/sports.js'
+import { helplineFor, rule, timeZoneFor } from '../jurisdiction/index.js'
+import { audit } from '../betting/quote.js'
+import { availabilityFor, defineTool, ok, requireCaller } from './define.js'
+import { sign, verify } from '../auth/tokens.js'
 
 export const getBalance = defineTool({
   name: 'get_balance',

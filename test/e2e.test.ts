@@ -11,15 +11,15 @@ process.env.PUBLIC_BASE_URL = 'https://mcp.test'
 // Customers default to Great Britain, where the legal matrix grades assistant betting "likely".
 // California (bet365 not licensed) and a counsel override exercise the blocks.
 
-const { setProviders } = await import('../src/config')
-const { useMemoryStore, getStore } = await import('../src/store')
-const sandbox = await import('../src/providers/sandbox')
-const { handleMcp } = await import('../src/http/mcp')
-const { PLATFORMS } = await import('../src/platforms')
-const { sign } = await import('../src/auth/tokens')
-const { approve, decline } = await import('../src/betting/confirm')
-const { confirmGet, confirmPost } = await import('../src/betting/confirmPage')
-const { FixtureOdds } = await import('./fixtures')
+const { setProviders } = await import('../src/config.js')
+const { useMemoryStore, getStore } = await import('../src/store/index.js')
+const sandbox = await import('../src/providers/sandbox/index.js')
+const { handleMcp } = await import('../src/http/mcp.js')
+const { PLATFORMS } = await import('../src/platforms/index.js')
+const { sign } = await import('../src/auth/tokens.js')
+const { approve, decline } = await import('../src/betting/confirm.js')
+const { confirmGet, confirmPost } = await import('../src/betting/confirmPage.js')
+const { FixtureOdds } = await import('./fixtures.js')
 type Profile = (typeof PLATFORMS)['generic']
 
 const odds = new FixtureOdds()

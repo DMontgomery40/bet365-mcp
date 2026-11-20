@@ -1,12 +1,12 @@
 // Builds the MCP server for one platform profile. Stateless (MCP 2026-07-28): a fresh server per
 // request, with the caller taken from the verified access token.
 import { CLIENT_CAPABILITIES_META_KEY, McpServer, inputRequired, type AuthInfo } from '@modelcontextprotocol/server'
-import { getProviders } from './config'
-import { TOOLS } from './tools'
-import { fail, type InputRequired, type ToolContext, type ToolResult } from './tools/define'
-import type { PlatformProfile } from './platforms/types'
-import { WIDGETS, widgetUri } from './widgets'
-import pkg from '../package.json'
+import { getProviders } from './config.js'
+import { TOOLS } from './tools/index.js'
+import { fail, type InputRequired, type ToolContext, type ToolResult } from './tools/define.js'
+import type { PlatformProfile } from './platforms/types.js'
+import { WIDGETS, widgetUri } from './widgets/index.js'
+import { VERSION } from './version.js'
 
 export const SERVER_INSTRUCTIONS = `bet365 odds, bet slips, bets, cash out, promotions, account balance and safer gambling tools.
 Answer what the customer asks; don't push betting or promotions. Quote prices exactly as returned.
@@ -33,7 +33,7 @@ function toSdkInputRequired(r: InputRequired) {
 
 export function buildServer(platform: PlatformProfile, auth?: AuthInfo): McpServer {
   const server = new McpServer(
-    { name: 'bet365', title: 'bet365', version: pkg.version, websiteUrl: 'https://www.bet365.com' },
+    { name: 'bet365', title: 'bet365', version: VERSION, websiteUrl: 'https://www.bet365.com' },
     { capabilities: { tools: {}, resources: {} }, instructions: SERVER_INSTRUCTIONS },
   )
   const sub = auth?.extra?.sub

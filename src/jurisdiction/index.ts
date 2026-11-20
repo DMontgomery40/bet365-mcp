@@ -5,8 +5,8 @@
 // point for bet365's legal and compliance teams, not legal advice. A capability is allowed when
 // its grade is "yes" or "likely"; "unclear" and "no" block. Counsel can override any cell without
 // a code change through JURISDICTION_OVERRIDES, e.g. {"GB":{"place_in_play":"no"}}.
-import type { Availability, Capability, Helpline } from '../canonical/schemas'
-import { JURISDICTIONS, type Grade, type JurisdictionRule } from './data'
+import type { Availability, Capability, Helpline } from '../canonical/schemas.js'
+import { JURISDICTIONS, type Grade, type JurisdictionRule } from './data.js'
 
 export type { JurisdictionRule, Grade }
 export { JURISDICTIONS }
