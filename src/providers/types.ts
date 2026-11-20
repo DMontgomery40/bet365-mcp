@@ -54,7 +54,7 @@ export interface PlayerPropsMatch {
 export interface OddsProvider {
   readonly name: string
   readonly capabilities: OddsCapabilities
-  /** Where these prices come from, shown to customers, e.g. "bet365 New Jersey". */
+  /** Where these prices come from, shown to customers. bet365 prices vary by region. */
   readonly priceRegion: string
   searchEvents(q: EventQuery): Promise<Event[]>
   getEvent(eventId: string): Promise<Event | null>

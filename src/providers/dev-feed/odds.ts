@@ -1,5 +1,7 @@
-// Development odds: live bet365 prices from the dev feed (bet365 New Jersey, via Odds-API.io),
-// mapped into canonical events, markets and selections. Only bet365 prices are read.
+// Development odds: live bet365 prices from the dev feed (via Odds-API.io), mapped into canonical
+// events, markets and selections. Only bet365 prices are read. bet365 prices vary by region; this
+// feed carries whichever regional book its data provider samples, so it's labelled generically.
+// bet365's own odds service gives each customer the prices for where they are.
 //
 // Feed: ODDS_FEED_URL serves
 //   GET /api/direct/catalog        every game's money line and main total
@@ -66,7 +68,7 @@ const nickname = (team: string, feedSport: string) => (feedSport === 'epl' ? tea
 
 export class DevFeedOdds implements OddsProvider {
   readonly name = 'dev-feed'
-  readonly priceRegion = 'bet365 New Jersey'
+  readonly priceRegion = process.env.ODDS_FEED_LABEL || 'bet365 (development odds feed)'
   readonly capabilities = {
     sports: ['american_football', 'basketball', 'soccer', 'ice_hockey'] as Sport[],
     inPlayPrices: false,

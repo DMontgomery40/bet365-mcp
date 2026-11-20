@@ -68,7 +68,11 @@ export async function createSandboxAccount(userId: string, jurisdiction: string,
 
 async function loadAccount(c: Caller): Promise<SandboxAccount> {
   const acct = await getStore().get<SandboxAccount>(k.account(c.userId))
-  return acct ?? createSandboxAccount(c.userId, process.env.SANDBOX_DEFAULT_JURISDICTION || 'US-NJ')
+  if (acct) return acct
+  // Development account ids carry their location (dev.GB.x1y2...): rebuild after a store reset.
+  const jurisdiction = c.userId.split('.')[1]
+  if (c.userId.startsWith('dev.') && jurisdiction) return createSandboxAccount(c.userId, jurisdiction)
+  throw new Bet365Error('NOT_SIGNED_IN', 'This bet365 connection has no account behind it. Reconnect to bet365.')
 }
 
 const saveAccount = (c: Caller, a: SandboxAccount) => getStore().set(k.account(c.userId), a)
@@ -196,11 +200,12 @@ export class SandboxBetting implements BettingProvider {
         bonusBetUsed,
         channel: input.channel,
       }
-      // Record the bet first, then move the money, then mark the key: a crash leaves a findable bet.
+      // Key (pointing at the bet id) first, then the bet, then the money: a retry after a crash
+      // finds the bet instead of placing a second one.
+      await store.set(k.idem(c.userId, input.idempotencyKey), { betId: bet.betId, at: now() }, 86400 * 30)
       await store.set(k.bet(c.userId, bet.betId), bet)
       await store.push(k.bets(c.userId), bet)
       await saveAccount(c, a)
-      await store.set(k.idem(c.userId, input.idempotencyKey), { betId: bet.betId, at: now() }, 86400 * 30)
       return bet
     })
   }

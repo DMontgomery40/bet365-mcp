@@ -13,7 +13,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const page = (body: string, status = 200) =>
   new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Approve · bet365</title><style>${PAGE_CSS}</style></head><body><main class="card"><div class="brand">bet<b>365</b></div>${body}</main></body></html>`, {
     status,
-    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" },
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin', 'x-robots-tag': 'noindex', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" },
   })
 
 const row = (a: string, b: string) => `<div><span>${a}</span><span>${b}</span></div>`
@@ -58,7 +58,7 @@ const done = (kind: 'bet' | 'cash_out', bet: Bet) =>
  * that went through the development sign-in carries its account in a cookie. A link alone (which
  * the model has seen) is never enough.
  */
-const browserUser = (request: Request) => /(?:^|;\s*)dev_sub=([\w-]+)/.exec(request.headers.get('cookie') ?? '')?.[1] ?? null
+const browserUser = (request: Request) => /(?:^|;\s*)dev_sub=([\w.-]+)/.exec(request.headers.get('cookie') ?? '')?.[1] ?? null
 
 function refuseUnlessOwner(request: Request, owner: string) {
   if (process.env.BET365_ACCOUNT_PROVIDER === 'internal')
@@ -68,7 +68,10 @@ function refuseUnlessOwner(request: Request, owner: string) {
   return null
 }
 
+// Browsers mark a same-site form post with Sec-Fetch-Site; older ones send a matching Origin.
 const sameOrigin = (request: Request) => {
+  const site = request.headers.get('sec-fetch-site')
+  if (site) return site === 'same-origin'
   const origin = request.headers.get('origin')
   return !origin || origin === new URL(request.url).origin
 }

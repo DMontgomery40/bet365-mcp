@@ -10,7 +10,7 @@ jurisdiction gate or the platform profiles needs to change.
 
 | Interface | What it is at bet365 | Development stand-in | Stub to fill in |
 |---|---|---|---|
-| `OddsProvider` | Sports tree, fixtures, markets, prices (pre-match and in-play), Bet Builder pricer, teaser tables | `dev-feed` (live bet365 NJ prices) | `src/providers/internal/index.ts` `InternalOdds` |
+| `OddsProvider` | Sports tree, fixtures, markets, prices (pre-match and in-play), Bet Builder pricer, teaser tables | `dev-feed` (live bet365 prices) | `src/providers/internal/index.ts` `InternalOdds` |
 | `AccountProvider` | Customer profile, balance service, the assistant allowance | `sandbox` | `InternalAccounts` |
 | `BettingProvider` | Bet slip refresh, placement, My Bets, cash out, in-app approvals | `sandbox` | `InternalBetting` |
 | `PromotionsProvider` | Offers, opt-ins, bonus bets wallet, boosts | `sandbox` | `InternalPromotions` |

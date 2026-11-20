@@ -158,6 +158,15 @@ export const getBetStatus = defineTool({
     if (!betId && args.quoteId) {
       const rec = await loadQuote(args.quoteId)
       if (!rec || rec.userId !== caller.userId) return ok({ status: 'not_found', message: 'No quote with that id on this account.' }, 'No quote with that id on this account.')
+      // A placement that died between placing and recording: find the bet by its idempotency key.
+      if (!rec.betId && rec.pending) {
+        const found = await ctx.providers.betting.findByIdempotencyKey(caller, rec.pending.idempotencyKey)
+        if (found) {
+          rec.betId = found.betId
+          rec.quote = { ...rec.quote, status: 'placed' }
+          await saveQuote(rec)
+        }
+      }
       const state = quoteState(rec)
       if (state !== 'placed') {
         const msg = {

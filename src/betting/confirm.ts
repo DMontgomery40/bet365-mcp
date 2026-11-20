@@ -119,7 +119,7 @@ export async function decline(id: string, token: string) {
     await saveQuote(fresh)
     await audit(caller, 'bet_declined', { quoteId: id })
   } else {
-    if (pending.req.result) throw new Bet365Error('DUPLICATE_REQUEST', 'This cash out already happened.')
+    if (!(await getStore().setIfAbsent(`cashout-claim:${id}`, 'decline', 86400))) throw new Bet365Error('DUPLICATE_REQUEST', 'This cash out was already decided.')
     await saveCashOutRequest({ ...pending.req, status: 'declined' })
     await audit(caller, 'cash_out_declined', { requestId: id })
   }
@@ -131,16 +131,16 @@ export async function executeCashOut(req: CashOutRequest, caller: Caller): Promi
     await saveCashOutRequest({ ...req, status: 'expired' })
     throw new Bet365Error('CASH_OUT_UNAVAILABLE', 'The cash out offer expired. Ask for a new one.')
   }
+  // First decision wins (approve or decline). A losing duplicate changes nothing.
+  if (!(await getStore().setIfAbsent(`cashout-claim:${req.id}`, 'approve', 86400))) throw new Bet365Error('DUPLICATE_REQUEST', 'This cash out was already decided.')
   try {
-    // Offers last seconds and approval takes longer, so re-price now. The customer approved at
-    // least the amount they saw: if the offer has dropped below it, stop rather than take less.
+    // Offers last seconds and approval takes longer, so re-price now. offerAmount is the full value
+    // the customer saw; a partial takes the same fixed amount, so a fresh value at or above it can
+    // only close the same share of the bet or less. If it dropped, stop rather than take less.
     const betting = getProviders().betting
     const fresh = await betting.getCashOutOffer(caller, req.betId)
     if (!fresh.available || !fresh.amount) throw new Bet365Error('CASH_OUT_UNAVAILABLE', fresh.reason ?? 'Cash out is suspended right now.')
-    // offerAmount is the full value the customer saw. A partial takes the same fixed amount, so a
-    // fresh value at or above what they saw can only close the same share of the bet or less.
     if (fresh.amount.minor < req.offerAmount.minor) throw new Bet365Error('PRICE_CHANGED', `The cash out value dropped to ${fresh.amount.display} (you approved at ${req.offerAmount.display}). Ask for a new offer.`)
-    if (!(await getStore().setIfAbsent(`cashout-claim:${req.id}`, 1, 86400))) throw new Bet365Error('DUPLICATE_REQUEST', 'This cash out is already going through.')
     const bet = await betting.cashOut(caller, { betId: req.betId, offerId: fresh.offerId, amount: req.amount, idempotencyKey: `cashout:${req.id}` })
     await saveCashOutRequest({ ...req, status: 'cashed_out', result: bet })
     await audit(caller, 'cash_out', { requestId: req.id, betId: req.betId, amount: bet.returned })

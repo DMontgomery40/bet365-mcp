@@ -15,10 +15,10 @@ export const SAMPLES: Record<string, unknown> = {
       { ...ev, headline: [ml, total] },
       { id: 'E2', league: { name: 'NBA' }, name: 'Sacramento Kings @ Los Angeles Lakers', startsAt: '2026-11-21T03:30:00Z', status: 'in_play', inPlay: { score: { home: 61, away: 48 } }, headline: [{ ...ml, type: 'moneyline', selections: [sel('k', 'Kings', 'Kings', 7.25), sel('l', 'Lakers', 'Lakers', 1.1)] }] },
     ],
-    priceRegion: 'bet365 New Jersey',
+    priceRegion: 'bet365',
     availability: notSignedIn,
   },
-  event: { event: ev, markets: [ml, spread, total], priceRegion: 'bet365 New Jersey', availability: notSignedIn },
+  event: { event: ev, markets: [ml, spread, total], priceRegion: 'bet365', availability: notSignedIn },
   props: {
     player: 'Bo Nix',
     event: ev,
@@ -26,7 +26,7 @@ export const SAMPLES: Record<string, unknown> = {
       { name: 'Bo Nix TD Passes', stat: 'TD Passes', line: 1.5, status: 'open', selections: [sel('p1', 'Over 1.5', 'Bo Nix Over 1.5 TD Passes', 1.8), sel('p2', 'Under 1.5', 'Bo Nix Under 1.5 TD Passes', 2.0)] },
       { name: 'Bo Nix Passing Yards', stat: 'Passing Yards', line: 222.5, status: 'open', selections: [sel('p3', 'Over 222.5', 'Bo Nix Over 222.5 Passing Yards', 1.86), sel('p4', 'Under 222.5', 'Bo Nix Under 222.5 Passing Yards', 1.95)] },
     ],
-    priceRegion: 'bet365 New Jersey',
+    priceRegion: 'bet365',
   },
   slip: {
     quote: {
@@ -38,7 +38,7 @@ export const SAMPLES: Record<string, unknown> = {
   },
   receipt: { status: 'pending_approval', approveUrl: 'https://www.bet365.com', quote: { legs: [{ label: 'Denver Broncos -10.5' }], totalStake: usd(2000), potentialReturn: usd(3820) } },
   bets: { bets: [{ betType: 'parlay', reference: 'A1B2C3D4E5', status: 'open', legs: [{ label: 'Denver Broncos to win' }, { label: 'Pittsburgh Steelers to win' }], stake: usd(1000), potentialReturn: usd(1710) }] },
-  balance: { account: { jurisdiction: 'US-NJ' }, balance: { total: usd(48_250), withdrawable: usd(45_000), bonusBets: usd(1_000) }, assistantAllowance: { enabled: true, paused: false, remainingToday: usd(7_500) }, links: { deposit: '#', withdraw: '#', saferGambling: '#' }, availability: { reasons: [] } },
+  balance: { account: {}, balance: { total: usd(48_250), withdrawable: usd(45_000), bonusBets: usd(1_000) }, assistantAllowance: { enabled: true, paused: false, remainingToday: usd(7_500) }, links: { deposit: '#', withdraw: '#', saferGambling: '#' }, availability: { reasons: [] } },
   promos: {
     promotions: [
       { title: 'Parlay Boost', optInRequired: false, terms: { summary: 'Pre-match parlays of 2+ legs. Boost paid in cash on top of winnings.' } },

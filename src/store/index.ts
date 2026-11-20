@@ -7,6 +7,8 @@ export interface Store {
   /** Set only if absent. Returns false if the key already existed: the basis of idempotency. */
   setIfAbsent(key: string, value: unknown, ttlSeconds?: number): Promise<boolean>
   del(key: string): Promise<void>
+  /** Delete only if the value still equals `value` (lock release). */
+  delIfEquals(key: string, value: string): Promise<void>
   /** Append to a capped list (newest first). */
   push(key: string, value: unknown, max?: number): Promise<void>
   list<T>(key: string, limit?: number): Promise<T[]>
@@ -32,6 +34,9 @@ class MemoryStore implements Store {
   }
   async del(key: string) {
     this.data.delete(key)
+  }
+  async delIfEquals(key: string, value: string) {
+    if (this.live(key)?.value === value) this.data.delete(key)
   }
   async push(key: string, value: unknown, max = 500) {
     const list = ((this.live(key)?.value as unknown[]) ?? []).slice(0, max - 1)
@@ -72,6 +77,9 @@ class RedisRestStore implements Store {
   async del(key: string) {
     await this.cmd('DEL', this.k(key))
   }
+  async delIfEquals(key: string, value: string) {
+    await this.cmd('EVAL', "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end", 1, this.k(key), JSON.stringify(value))
+  }
   async push(key: string, value: unknown, max = 500) {
     await this.cmd('LPUSH', this.k(key), JSON.stringify(value))
     await this.cmd('LTRIM', this.k(key), 0, max - 1)
@@ -107,12 +115,13 @@ export function useMemoryStore() {
 export async function withLock<T>(key: string, fn: () => Promise<T>, ttlSeconds = 15): Promise<T> {
   const store = getStore()
   const lock = `lock:${key}`
+  const owner = crypto.randomUUID()
   for (let i = 0; i < 50; i++) {
-    if (await store.setIfAbsent(lock, Date.now(), ttlSeconds)) {
+    if (await store.setIfAbsent(lock, owner, ttlSeconds)) {
       try {
         return await fn()
       } finally {
-        await store.del(lock)
+        await store.delIfEquals(lock, owner) // never release a lock someone else now holds
       }
     }
     await new Promise((r) => setTimeout(r, 100))

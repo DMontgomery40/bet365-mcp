@@ -45,7 +45,7 @@ export default function Home() {
             the customer on bet365, within an assistant allowance they set, and every capability follows the rules where they are.
           </p>
           <div className="status">
-            <span>Odds: {config.oddsProvider === 'dev-feed' ? 'live bet365 New Jersey prices (development feed)' : "bet365's odds service"}</span>
+            <span>Odds: {config.oddsProvider === 'dev-feed' ? 'live bet365 prices (development feed)' : "bet365's odds service"}</span>
             <span>Accounts: {config.accountProvider === 'sandbox' ? 'development accounts' : 'bet365'}</span>
             <span>Sign-in: {config.usingDevAuth ? 'development' : 'bet365'}</span>
             <span>Protocol: MCP 2026-07-28 and 2025-11-25</span>
@@ -320,7 +320,7 @@ export default function Home() {
 BET365_ACCOUNT_PROVIDER=internal   # was sandbox
 AUTH_ISSUER=https://auth.bet365.com
 CONFIRM_URL_TEMPLATE=https://www.bet365.com/assistant/confirm?quote={quoteId}&t={token}
-JURISDICTION_OVERRIDES={"US-NJ":{"place_in_play":"no"}}`}</pre>
+JURISDICTION_OVERRIDES={"GB":{"place_in_play":"no"}}`}</pre>
           <h3>Canonical fields ({fields.length})</h3>
           <p className="small">
             Each canonical field, its type, the names other systems use for it, and our best guess at bet365&apos;s name with confidence:
@@ -361,8 +361,8 @@ JURISDICTION_OVERRIDES={"US-NJ":{"place_in_play":"no"}}`}</pre>
         </section>
 
         <footer className="foot small muted">
-          bet365 MCP · v0.1 · Gambling problem? Call 1-800-GAMBLER. 21+ in the US. Development build: development accounts, development sign-in,
-          live bet365 New Jersey prices.
+          bet365 MCP · v0.1 · Gamble responsibly: each customer sees the help line for where they are. Development build: development accounts,
+          development sign-in, live bet365 prices from a development feed.
         </footer>
       </div>
     </main>

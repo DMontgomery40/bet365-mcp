@@ -4,7 +4,7 @@
 // The matrix (./data.ts) comes from the legal research in docs/research/legal.md. It is a starting
 // point for bet365's legal and compliance teams, not legal advice. A capability is allowed when
 // its grade is "yes" or "likely"; "unclear" and "no" block. Counsel can override any cell without
-// a code change through JURISDICTION_OVERRIDES, e.g. {"US-NJ":{"place_in_play":"no"}}.
+// a code change through JURISDICTION_OVERRIDES, e.g. {"GB":{"place_in_play":"no"}}.
 import type { Availability, Capability, Helpline } from '../canonical/schemas'
 import { JURISDICTIONS, type Grade, type JurisdictionRule } from './data'
 
@@ -32,6 +32,24 @@ export function rule(code: string | null | undefined): JurisdictionRule | null {
 }
 
 export const allowed = (g: Grade | undefined) => g === 'yes' || g === 'likely'
+
+const US_TZ: Record<string, string> = {
+  ...Object.fromEntries(['NJ', 'PA', 'MI', 'WV', 'DC', 'OH', 'IN', 'NC', 'MD', 'VA', 'KY', 'NY', 'MA', 'CT', 'NH', 'RI', 'DE', 'ME', 'VT', 'FL', 'GA', 'SC'].map((s) => [s, 'America/New_York'])),
+  ...Object.fromEntries(['IL', 'IA', 'KS', 'LA', 'TN', 'MO', 'AR', 'MS', 'AL', 'MN', 'OK', 'TX', 'WI', 'NE', 'SD', 'ND'].map((s) => [s, 'America/Chicago'])),
+  ...Object.fromEntries(['CO', 'NM', 'UT', 'MT', 'WY', 'ID'].map((s) => [s, 'America/Denver'])),
+  AZ: 'America/Phoenix', CA: 'America/Los_Angeles', NV: 'America/Los_Angeles', OR: 'America/Los_Angeles', WA: 'America/Los_Angeles', AK: 'America/Anchorage', HI: 'Pacific/Honolulu',
+}
+const TZ: Record<string, string> = {
+  GB: 'Europe/London', 'GB-NIR': 'Europe/London', IE: 'Europe/Dublin', 'CA-ON': 'America/Toronto', 'CA-AB': 'America/Edmonton', AU: 'Australia/Sydney', NZ: 'Pacific/Auckland',
+  ES: 'Europe/Madrid', IT: 'Europe/Rome', DE: 'Europe/Berlin', GR: 'Europe/Athens', DK: 'Europe/Copenhagen', SE: 'Europe/Stockholm', NL: 'Europe/Amsterdam', CY: 'Asia/Nicosia',
+  FR: 'Europe/Paris', AT: 'Europe/Vienna', MT: 'Europe/Malta', BG: 'Europe/Sofia', PT: 'Europe/Lisbon', PE: 'America/Lima', 'AR-B': 'America/Argentina/Buenos_Aires',
+  MX: 'America/Mexico_City', BR: 'America/Sao_Paulo', CO: 'America/Bogota', CL: 'America/Santiago',
+}
+/** The customer's time zone for kickoff times; UTC when we don't know where they are. */
+export function timeZoneFor(code: string | null | undefined) {
+  if (!code) return 'UTC'
+  return code.startsWith('US-') ? (US_TZ[code.slice(3)] ?? 'UTC') : (TZ[code] ?? 'UTC')
+}
 
 export function currencyFor(code: string) {
   return rule(code)?.currency ?? 'USD'

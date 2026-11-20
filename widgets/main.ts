@@ -104,7 +104,7 @@ const VIEWS: Record<string, (d: Any) => string> = {
     header('Promotions') +
     ((d.promotions ?? []).map((p: Any) => `<article class="event"><div class="teams">${esc(p.title)}${p.optInRequired ? ` <em>${p.optedIn ? 'opted in' : 'opt-in'}</em>` : ''}</div><div class="sub">${esc(p.terms?.summary)}</div></article>`).join('') || '<p>No promotions right now.</p>') +
     (d.bonusBets ?? []).map((b: Any) => `<div class="line"><span>Bonus bet</span><b>${money(b.amount)}</b></div>`).join('') +
-    `<footer>Terms apply. 21+ in the US. Gamble responsibly.</footer>`,
+    `<footer>Terms apply. Age limits vary by location. Gamble responsibly.</footer>`,
 }
 
 function render(data: Any | undefined, isError?: boolean) {

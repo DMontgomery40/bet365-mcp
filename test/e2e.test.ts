@@ -8,8 +8,8 @@ import assert from 'node:assert/strict'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 
 process.env.PUBLIC_BASE_URL = 'https://mcp.test'
-// Tests don't depend on the legal matrix: allow everything in NJ; California isn't in the matrix.
-process.env.JURISDICTION_OVERRIDES = JSON.stringify({ 'US-NJ': { view_odds: 'yes', view_account: 'yes', place_pre_match: 'yes', place_in_play: 'yes', cash_out: 'yes', promotions: 'yes' } })
+// Customers default to Great Britain, where the legal matrix grades assistant betting "likely".
+// California (bet365 not licensed) and a counsel override exercise the blocks.
 
 const { setProviders } = await import('../src/config')
 const { useMemoryStore, getStore } = await import('../src/store')
@@ -32,7 +32,7 @@ const ALL = 'account:read bets:read promotions:read safer_gambling:read bets:pla
 const tokenFor = (sub: string, platform = 'generic', scope = ALL) =>
   sign({ typ: 'access', sub, scope, aud: platform === 'generic' ? 'https://mcp.test/mcp' : `https://mcp.test/mcp/${platform}`, iss: 'https://mcp.test', client_id: 'test' }, 600)
 
-async function customer(id: string, jurisdiction = 'US-NJ', allowance: Parameters<typeof sandbox.setSandboxAllowance>[1] = { enabled: true, perBetMinor: 10_000, perDayMinor: 50_000 }) {
+async function customer(id: string, jurisdiction = 'GB', allowance: Parameters<typeof sandbox.setSandboxAllowance>[1] = { enabled: true, perBetMinor: 10_000, perDayMinor: 50_000 }) {
   await sandbox.createSandboxAccount(id, jurisdiction)
   await sandbox.setSandboxAllowance(id, allowance)
 }
@@ -99,7 +99,7 @@ test('sign-in challenges: HTTP 401 per tool, or a challenge in the result where 
 })
 
 test('the assistant allowance starts off: quoting works, requesting a bet does not', async () => {
-  await customer('off', 'US-NJ', { enabled: false })
+  await customer('off', 'GB', { enabled: false })
   const c = await connect({ token: tokenFor('off') })
   const { q, p } = await quoteAndRequest(c, ['E1|ml|home'], 10)
   assert.ok(q.warnings.some((w: string) => /off/.test(w)))
@@ -204,7 +204,7 @@ test('safer gambling: tighten only; a time-out or self-exclusion stops betting',
 })
 
 test('allowance: per-slip cap at quote time, daily budget at approval time, pause', async () => {
-  await customer('u8', 'US-NJ', { enabled: true, perBetMinor: 2_500, perDayMinor: 4_000 })
+  await customer('u8', 'GB', { enabled: true, perBetMinor: 2_500, perDayMinor: 4_000 })
   const c = await connect({ token: tokenFor('u8') })
   assert.match((await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E1|ml|home' }], stake: 30 })).content[0].text, /ASSISTANT_STAKE_CAP/)
   await approveLink((await quoteAndRequest(c, ['E1|ml|home'], 25)).p.structuredContent!.approveUrl)
@@ -249,7 +249,7 @@ test('cash out: approved on bet365, re-priced at approval, never for less than a
 })
 
 test('races: two approvals inside one daily allowance, and cancel racing approve', async () => {
-  await customer('r1', 'US-NJ', { enabled: true, perBetMinor: 2_500, perDayMinor: 4_000 })
+  await customer('r1', 'GB', { enabled: true, perBetMinor: 2_500, perDayMinor: 4_000 })
   const c = await connect({ token: tokenFor('r1') })
   const a = await quoteAndRequest(c, ['E1|ml|home'], 25)
   const b = await quoteAndRequest(c, ['E2|ml|away'], 25)
@@ -277,4 +277,26 @@ test('promotion opt-in: the customer answers an in-chat form bound to this reque
   const c = await connect({ token: tokenFor('p1'), elicitation: 'form' as never, onElicit: async () => ({ action: 'accept', content: { confirm: true } }) })
   const r = await call(c, 'opt_in_promotion', { promotionId: 'PROMO-NBA-OPTIN' })
   assert.equal(r.structuredContent!.status, 'opted_in', JSON.stringify(r))
+})
+
+test('US states: odds and the account work, betting says it is waiting on the state', async () => {
+  await customer('us1', 'US-PA')
+  const c = await connect({ token: tokenFor('us1') })
+  assert.equal((await call(c, 'get_event_markets', { eventId: 'E1' })).isError, undefined)
+  const bal = (await call(c, 'get_balance')).structuredContent!
+  assert.equal(bal.availability.can.view_account, true)
+  assert.equal(bal.availability.can.place_pre_match, false)
+  assert.match(bal.availability.reasons.join(' '), /regulator approval/)
+  assert.match((await quoteAndRequest(c, ['E1|ml|home'], 10)).p.content[0].text, /JURISDICTION_BLOCKED/)
+})
+
+test("counsel overrides change the gate without a code change", async () => {
+  process.env.JURISDICTION_OVERRIDES = JSON.stringify({ GB: { place_pre_match: 'no' } })
+  try {
+    await customer('ov1')
+    const c = await connect({ token: tokenFor('ov1') })
+    assert.match((await quoteAndRequest(c, ['E1|ml|home'], 10)).p.content[0].text, /JURISDICTION_BLOCKED/)
+  } finally {
+    delete process.env.JURISDICTION_OVERRIDES
+  }
 })

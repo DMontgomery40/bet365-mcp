@@ -169,7 +169,7 @@ export async function authorizePage(request: Request) {
   const csrf = sign({ typ: 'consent', p: Object.fromEntries(url.searchParams), n: nonce }, 600)
   const writes = r.params.scope.filter((s) => (WRITE_SCOPES as string[]).includes(s))
   const options = JURISDICTIONS.filter((j) => j.bet365Live === true)
-    .map((j) => `<option value="${esc(j.code)}"${j.code === 'US-NJ' ? ' selected' : ''}>${esc(j.name)} (${esc(j.code)})</option>`)
+    .map((j) => `<option value="${esc(j.code)}">${esc(j.name)} (${esc(j.code)})</option>`)
     .join('')
   const res = html(`<div class="brand">bet<b>365</b></div>
 <h1>${esc(r.client!.name)} wants to connect to bet365</h1>
@@ -177,7 +177,7 @@ export async function authorizePage(request: Request) {
 ${writes.length ? '<p>Every bet and cash out still needs your own approval on bet365.</p>' : ''}
 <div class="note"><strong>Development sign-in.</strong> This server isn't connected to bet365 accounts yet, so it creates a development account instead of asking for your bet365 login. In production, this page is bet365's own login.</div>
 <form method="post" action="/oauth/authorize"><input type="hidden" name="csrf" value="${esc(csrf)}">
-<label for="j">Development account location (sets which rules apply)</label><p style="font-size:13px">In US states, assistants can show odds and the account, but placing bets waits on each state approving assistant betting. Pick Great Britain or Ireland to try betting end to end.</p><select id="j" name="jurisdiction">${options}<option value="US-CA">California (US-CA): bet365 not licensed</option></select>
+<label for="j">Development account location (sets which rules apply)</label><p style="font-size:13px">In US states, assistants can show odds and the account, but placing bets waits on each state approving assistant betting. Pick Great Britain or Ireland to try betting end to end.</p><select id="j" name="jurisdiction" required><option value="" disabled selected>Choose where the account is</option>${options}<option value="US-CA">California (US-CA): bet365 not licensed</option></select>
 ${writes.includes('bets:place') ? `<label><input type="checkbox" name="allow_bets" value="1"> Let assistants ask to place bets, which I approve on bet365 each time</label>
 <label for="pb">Assistant allowance per slip</label><select id="pb" name="per_bet">${PER_BET.map((v) => `<option value="${v}"${v === 2500 ? ' selected' : ''}>$${v / 100}</option>`).join('')}</select>
 <label for="pd">Assistant allowance per day</label><select id="pd" name="per_day">${PER_DAY.map((v) => `<option value="${v}"${v === 10000 ? ' selected' : ''}>$${v / 100}</option>`).join('')}</select>` : ''}
@@ -202,11 +202,14 @@ export async function authorizeDecision(request: Request) {
     return Response.redirect(back.toString(), 302)
   }
   // One development account per browser: reuse it, moving it if a different location was picked.
-  const cookie = /(?:^|;\s*)dev_sub=([\w-]+)/.exec(request.headers.get('cookie') ?? '')?.[1]
-  const sub = cookie ?? `dev-${randomId(9)}`
-  const jurisdiction = String(form.get('jurisdiction') ?? 'US-NJ')
+  const cookie = /(?:^|;\s*)dev_sub=([\w.-]+)/.exec(request.headers.get('cookie') ?? '')?.[1]
+  const jurisdiction = String(form.get('jurisdiction') ?? '')
+  if (!/^[A-Z]{2}(-[A-Z]+)?$/.test(jurisdiction)) return html('<h1>Choose where the account is</h1><p>Go back and pick a location.</p>', 400)
+  // The development account id carries its location (dev.GB.x1y2...), so it can be rebuilt if the
+  // store is reset. Picking a different location makes a different account.
+  const sub = cookie && cookie.split('.')[1] === jurisdiction ? cookie : `dev.${jurisdiction}.${randomId(9).replace(/[^\w]/g, '')}`
   const existing = await getStore().get<{ jurisdiction: string }>(`acct:${sub}`)
-  if (!existing || existing.jurisdiction !== jurisdiction) await createSandboxAccount(sub, jurisdiction)
+  if (!existing) await createSandboxAccount(sub, jurisdiction)
   // The assistant allowance: off unless the customer ticks it (bet365's app does this in production).
   if (r.params.scope.includes('bets:place'))
     await setSandboxAllowance(sub, {

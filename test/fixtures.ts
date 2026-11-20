@@ -13,7 +13,7 @@ function event(id: string, home: string, away: string, sport: Event['sport'], le
 
 export class FixtureOdds implements OddsProvider {
   readonly name = 'fixture'
-  readonly priceRegion = 'bet365 New Jersey'
+  readonly priceRegion = 'bet365'
   readonly capabilities = { sports: ['american_football', 'soccer'] as Event['sport'][], inPlayPrices: true, playerProps: true, alternateLines: false, sameGameParlayPricing: false, teaserPricing: false }
   events: Event[] = [
     event('E1', 'Denver Broncos', 'Las Vegas Raiders', 'american_football', 'NFL', 48),

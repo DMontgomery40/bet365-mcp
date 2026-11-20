@@ -3,13 +3,14 @@ import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
 import { Availability, Event, Market, MarketType, Sport } from '../canonical/schemas'
 import { teamMatches } from '../lib/names'
+import { timeZoneFor } from '../jurisdiction'
 import { availabilityFor, defineTool, ok, type ToolContext } from './define'
 
-const kickoff = (iso: string, tz = 'America/New_York') =>
+const kickoff = (iso: string, tz = 'UTC') =>
   new Date(iso).toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
 
 const EventRow = Event.extend({
-  kickoff: z.string().describe('Start time in US Eastern, e.g. "Sun, Nov 22, 1:00 PM EST"'),
+  kickoff: z.string().describe("Start time in the customer's local time zone (UTC when not signed in), e.g. \"Sun, Nov 22, 6:00 PM GMT\""),
   headline: z.array(Market).describe('Money line (or full time result) and main total'),
 })
 
@@ -54,10 +55,11 @@ export const searchEvents = defineTool({
       status: args.status === 'in_play' ? 'in_play' : args.status === 'all' ? 'all' : 'pre_match',
       limit: args.limit ?? 12,
     })
-    const rows = await Promise.all(
-      events.map(async (e) => ({ ...e, kickoff: kickoff(e.startsAt), headline: (await odds.getMarkets(e.id, { types: HEADLINE })).filter((m) => m.isMainLine !== false) })),
-    )
     const availability = await availabilityFor(ctx.caller, ctx.providers)
+    const tz = timeZoneFor(availability.jurisdiction)
+    const rows = await Promise.all(
+      events.map(async (e) => ({ ...e, kickoff: kickoff(e.startsAt, tz), headline: (await odds.getMarkets(e.id, { types: HEADLINE })).filter((m) => m.isMainLine !== false) })),
+    )
     const text = rows.length
       ? rows
           .map((e) => {
@@ -100,15 +102,16 @@ export const getEventMarkets = defineTool({
     const { event, others } = await findEvent(ctx, args)
     const markets = await odds.getMarkets(event.id, { types: args.marketTypes?.length ? args.marketTypes : MAIN, includeAlternates: args.includeAlternates })
     const availability = await availabilityFor(ctx.caller, ctx.providers)
+    const tz = timeZoneFor(availability.jurisdiction)
     const lines = markets
       .filter((m) => m.isMainLine !== false)
       .slice(0, 12)
       .map((m) => `${m.name}${m.status !== 'open' ? ' (suspended)' : ''}: ` + m.selections.map((s) => `${s.name} ${s.price.american}`).join(', '))
-    const live = event.status === 'in_play' ? `LIVE${event.inPlay?.score ? ` ${event.away.name} ${event.inPlay.score.away}-${event.inPlay.score.home} ${event.home.name}` : ''}` : kickoff(event.startsAt)
+    const live = event.status === 'in_play' ? `LIVE${event.inPlay?.score ? ` ${event.away.name} ${event.inPlay.score.away}-${event.inPlay.score.home} ${event.home.name}` : ''}` : kickoff(event.startsAt, tz)
     const stale = event.status === 'in_play' && !odds.capabilities.inPlayPrices ? ' In-play prices are not available from the connected odds service, so these markets are suspended.' : ''
     return ok(
       {
-        event: { ...event, kickoff: kickoff(event.startsAt) },
+        event: { ...event, kickoff: kickoff(event.startsAt, tz) },
         markets,
         playerPropsAvailable: odds.capabilities.playerProps && (event.marketCount ?? 0) > markets.length,
         otherEvents: others.map((e) => ({ id: e.id, name: e.name, startsAt: e.startsAt })),
@@ -154,9 +157,10 @@ export const getPlayerProps = defineTool({
         didYouMean.length ? `No exact match. Did you mean: ${didYouMean.join(', ')}?` : 'bet365 lists no props for that player in upcoming games right now.',
       )
     const lines = hit.markets.map((m) => `${m.name}: ` + m.selections.map((s) => `${s.name} ${s.price.american}`).join(', '))
+    const tz = timeZoneFor((await availabilityFor(ctx.caller, ctx.providers)).jurisdiction)
     return ok(
-      { player: hit.player, event: { ...hit.event, kickoff: kickoff(hit.event.startsAt) }, markets: hit.markets, didYouMean: [], priceRegion: odds.priceRegion },
-      `${hit.player}, ${hit.event.name} (${kickoff(hit.event.startsAt)})\n${lines.join('\n')}\nPrices: ${odds.priceRegion}.`,
+      { player: hit.player, event: { ...hit.event, kickoff: kickoff(hit.event.startsAt, tz) }, markets: hit.markets, didYouMean: [], priceRegion: odds.priceRegion },
+      `${hit.player}, ${hit.event.name} (${kickoff(hit.event.startsAt, tz)})\n${lines.join('\n')}\nPrices: ${odds.priceRegion}.`,
     )
   },
 })
