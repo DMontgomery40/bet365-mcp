@@ -1,16 +1,17 @@
 // Builds the MCP server for one platform profile. Stateless (MCP 2026-07-28): a fresh server per
 // request, with the caller taken from the verified access token.
 import { CLIENT_CAPABILITIES_META_KEY, McpServer, inputRequired, type AuthInfo } from '@modelcontextprotocol/server'
-import { getProviders } from './config.js'
-import { TOOLS } from './tools/index.js'
-import { fail, type InputRequired, type ToolContext, type ToolResult } from './tools/define.js'
-import type { PlatformProfile } from './platforms/types.js'
-import { WIDGETS, widgetUri } from './widgets/index.js'
-import { VERSION } from './version.js'
+import { config, getProviders } from './config'
+import { TOOLS } from './tools'
+import { fail, type InputRequired, type ToolContext, type ToolResult } from './tools/define'
+import type { PlatformProfile } from './platforms/types'
+import { WIDGETS, widgetUri } from './widgets'
+import pkg from '../package.json'
 
-export const SERVER_INSTRUCTIONS = `bet365 odds, bet slips, bets, cash out, promotions, account balance and safer gambling tools.
+export const SERVER_INSTRUCTIONS = `Internal bet365 MCP prototype. Development responses use synthetic accounts; customer services are not connected.
+Tools model odds, bet slips, bets, Cash Out, offers, account balance and Responsible Gambling.
 Answer what the customer asks; don't push betting or promotions. Quote prices exactly as returned.
-Betting: quote_bet_slip prices a slip; place_bet only when the customer asks to place that exact quote, and they confirm it themselves on bet365.
+Betting: quote_bet_slip prices a synthetic slip; place_bet only when the development user asks to place that exact quote, and they confirm it on this prototype's development page.
 Results include an availability block: when something isn't available where the customer is, say so plainly and point to bet365's own app.
 If the customer says gambling is causing them harm (not just asking for help with the app), use gambling_harm_support.`
 
@@ -33,7 +34,7 @@ function toSdkInputRequired(r: InputRequired) {
 
 export function buildServer(platform: PlatformProfile, auth?: AuthInfo): McpServer {
   const server = new McpServer(
-    { name: 'bet365', title: 'bet365', version: VERSION, websiteUrl: 'https://www.bet365.com' },
+    { name: 'bet365-mcp-dev', title: 'bet365 MCP prototype', version: pkg.version, websiteUrl: config.baseUrl },
     { capabilities: { tools: {}, resources: {} }, instructions: SERVER_INSTRUCTIONS },
   )
   const sub = auth?.extra?.sub

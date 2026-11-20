@@ -1,8 +1,8 @@
 // MCP Apps widgets (ui:// resources). One small bundle renders every card; each resource is that
 // bundle with a different `data-widget`. Source: widgets/main.ts, built by scripts/build-widgets.mjs.
-// Widgets only display and link out: money moves only through confirmation on bet365.
-import { config, bet365Links } from '../config.js'
-import { WIDGET_CSS, WIDGET_JS } from './generated.js'
+// Widgets only display and link out. The current confirmation flow is synthetic development only.
+import { config, bet365Links } from '../config'
+import { WIDGET_CSS, WIDGET_JS } from './generated'
 
 export interface Widget {
   name: string
@@ -36,7 +36,7 @@ export const WIDGETS: Widget[] = [
   def('event', 'bet365 event odds', 'One event with its bet365 markets and prices.'),
   def('props', 'bet365 player props', "A player's prop markets and prices."),
   def('slip', 'bet365 bet slip', 'A priced bet slip: legs, stake and potential return.'),
-  def('receipt', 'bet365 bet', 'A bet: placed receipt, or the link to confirm it on bet365.'),
+  def('receipt', 'bet365 bet', 'A prototype bet receipt or development approval link.'),
   def('bets', 'bet365 my bets', 'Open and settled bets with cash out values.'),
   def('balance', 'bet365 balance', 'Balance, bonus bets, account status and safer gambling.'),
   def('promos', 'bet365 promotions', 'Promotions and bonus bets with key terms.'),

@@ -11,15 +11,16 @@ process.env.PUBLIC_BASE_URL = 'https://mcp.test'
 // Customers default to Great Britain, where the legal matrix grades assistant betting "likely".
 // California (bet365 not licensed) and a counsel override exercise the blocks.
 
-const { setProviders } = await import('../src/config.js')
-const { useMemoryStore, getStore } = await import('../src/store/index.js')
-const sandbox = await import('../src/providers/sandbox/index.js')
-const { handleMcp } = await import('../src/http/mcp.js')
-const { PLATFORMS } = await import('../src/platforms/index.js')
-const { sign } = await import('../src/auth/tokens.js')
-const { approve, decline } = await import('../src/betting/confirm.js')
-const { confirmGet, confirmPost } = await import('../src/betting/confirmPage.js')
-const { FixtureOdds } = await import('./fixtures.js')
+const { config, setProviders } = await import('../src/config')
+const { useMemoryStore, getStore } = await import('../src/store')
+const sandbox = await import('../src/providers/sandbox')
+const { handleMcp } = await import('../src/http/mcp')
+const { PLATFORMS } = await import('../src/platforms')
+const { sign } = await import('../src/auth/tokens')
+const { signDevBrowserId } = await import('../src/auth/devBrowser')
+const { approve, decline } = await import('../src/betting/confirm')
+const { confirmGet, confirmPost } = await import('../src/betting/confirmPage')
+const { FixtureOdds } = await import('./fixtures')
 type Profile = (typeof PLATFORMS)['generic']
 
 const odds = new FixtureOdds()
@@ -119,11 +120,14 @@ test('request, approve on bet365, placed exactly once; the page never acts on GE
   const url = p.structuredContent!.approveUrl
   // A host or link scanner prefetching the link must not place anything, and a browser that
   // isn't the customer's (or the model, which has only seen the link) can't even see it.
-  const asOwner = new Request('https://mcp.test/confirm/x', { headers: { cookie: 'dev_sub=u1' } })
+  const ownerCookie = `dev_sub=${signDevBrowserId('u1', config.signingSecret)}`
+  const asOwner = new Request('https://mcp.test/confirm/x', { headers: { cookie: ownerCookie } })
   const asStranger = new Request('https://mcp.test/confirm/x')
   assert.equal((await confirmGet(link(url).id, link(url).token, asStranger)).status, 403)
+  const forged = new Request('https://mcp.test/confirm/x', { headers: { cookie: 'dev_sub=u1' } })
+  assert.equal((await confirmGet(link(url).id, link(url).token, forged)).status, 403)
   assert.equal((await confirmGet(link(url).id, link(url).token, asOwner)).status, 200)
-  const crossSite = new Request(`https://mcp.test/confirm/${link(url).id}`, { method: 'POST', headers: { cookie: 'dev_sub=u1', origin: 'https://evil.example' }, body: new URLSearchParams({ t: link(url).token, decision: 'approve' }) })
+  const crossSite = new Request(`https://mcp.test/confirm/${link(url).id}`, { method: 'POST', headers: { cookie: ownerCookie, origin: 'https://evil.example' }, body: new URLSearchParams({ t: link(url).token, decision: 'approve' }) })
   assert.equal((await confirmPost(link(url).id, crossSite)).status, 403)
   const strangerPost = new Request(`https://mcp.test/confirm/${link(url).id}`, { method: 'POST', body: new URLSearchParams({ t: link(url).token, decision: 'approve' }) })
   assert.equal((await confirmPost(link(url).id, strangerPost)).status, 403)

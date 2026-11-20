@@ -1,11 +1,11 @@
 // Odds tools: work logged out, pre-match and in-play. They never suggest a bet; they answer.
 import * as z from 'zod'
-import { Bet365Error } from '../canonical/errors.js'
-import { Availability, Event, Market, MarketType } from '../canonical/schemas.js'
-import { sportFromText } from '../canonical/sports.js'
-import { teamMatches } from '../lib/names.js'
-import { timeZoneFor } from '../jurisdiction/index.js'
-import { availabilityFor, defineTool, ok, type ToolContext } from './define.js'
+import { Bet365Error } from '../canonical/errors'
+import { Availability, Event, Market, MarketType } from '../canonical/schemas'
+import { sportFromText } from '../canonical/sports'
+import { teamMatches } from '../lib/names'
+import { timeZoneFor } from '../jurisdiction'
+import { availabilityFor, defineTool, ok, type ToolContext } from './define'
 
 const kickoff = (iso: string, tz = 'UTC') =>
   new Date(iso).toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })

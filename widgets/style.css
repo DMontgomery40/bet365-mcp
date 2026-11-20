@@ -1,24 +1,20 @@
 :root {
   --b-bg: #ffffff;
-  --b-ink: #14231b;
+  --b-ink: #282828;
   --b-muted: #5a6b61;
   --b-line: #dfe7e2;
-  --b-pill: #f2f6f3;
+  --b-pill: #f9f9f9;
   --b-green: #126e51;
-  --b-yellow: #ffdf1b;
+  --b-accent: #48dbac;
   --b-live: #d6223b;
-  color-scheme: light dark;
+  color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) { --b-bg: #14231b; --b-ink: #eef4f0; --b-muted: #9fb3a7; --b-line: #2a3f33; --b-pill: #1c3026; }
-}
-:root[data-theme='dark'] { --b-bg: #14231b; --b-ink: #eef4f0; --b-muted: #9fb3a7; --b-line: #2a3f33; --b-pill: #1c3026; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--b-bg); color: var(--b-ink); font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
 main { padding: 12px 14px; max-width: 640px; }
 header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.logo { background: var(--b-green); color: #fff; font-weight: 800; font-size: 13px; padding: 4px 7px; border-radius: 6px; letter-spacing: -0.02em; }
-.logo b { color: var(--b-yellow); }
+.logo { display: inline-flex; flex: none; align-items: center; background: #fff; padding: 10px 16px; border-radius: 4px; }
+.logo img { display: block; width: 91px; height: auto; }
 .title { font-weight: 700; font-size: 15px; }
 .sub { color: var(--b-muted); font-size: 12px; }
 .live { color: var(--b-live); font-weight: 700; }
@@ -29,8 +25,6 @@ header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .pill { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--b-line); background: var(--b-pill); color: var(--b-ink); font: inherit; cursor: pointer; text-align: left; min-width: 0; }
 .pill span { overflow-wrap: anywhere; }
 .pill b { color: var(--b-green); font-variant-numeric: tabular-nums; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .pill b { color: var(--b-yellow); } }
-:root[data-theme='dark'] .pill b { color: var(--b-yellow); }
 .pill.off { opacity: 0.5; cursor: default; }
 .event { border-top: 1px solid var(--b-line); padding: 10px 0; cursor: default; }
 .event[data-event] { cursor: pointer; }

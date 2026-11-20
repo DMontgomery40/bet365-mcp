@@ -1,12 +1,12 @@
 // The canonical field table covers every field, and the mapping helper does what the wiring guide says.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fieldTable, missingRows } from '../src/canonical/fields.js'
-import { FIELD_ROWS } from '../src/canonical/fieldRows.js'
-import { allSchemaFields } from '../src/canonical/walk.js'
-import { mapFrom, money, fractionalToPrice, epochToIso, enumMap } from '../src/canonical/map.js'
+import { fieldTable, missingRows } from '../src/canonical/fields'
+import { FIELD_ROWS } from '../src/canonical/fieldRows'
+import { allSchemaFields } from '../src/canonical/walk'
+import { mapFrom, money, fractionalToPrice, epochToIso, enumMap } from '../src/canonical/map'
 import * as z from 'zod'
-import { Balance, Selection } from '../src/canonical/schemas.js'
+import { Balance, Selection } from '../src/canonical/schemas'
 
 test('every canonical field has a row, and no row points at a field that no longer exists', () => {
   assert.deepEqual(missingRows(), [])
@@ -20,12 +20,13 @@ test('no guess is presented as confirmed: confirmed rows cite a bet365 source', 
 })
 
 test('mapFrom turns a bet365-shaped balance into a canonical one, and fails loudly on a bad mapping', () => {
-  const src = { currencyCode: 'USD', totalBalance: '482.50', withdrableBalance: '450.00', bonusBalance: '10', ts: 1795200000 }
+  // Synthetic input for testing transforms; no bet365 bonus-bet wallet field is verified yet.
+  const src = { currencyCode: 'USD', totalBalance: '482.50', withdrawableBalance: '450.00', unusedBonusBetWalletAmount: '10', ts: 1795200000 }
   const b = mapFrom(Balance, src, {
     currency: 'currencyCode',
     total: { from: 'totalBalance', transform: money('currencyCode') },
-    withdrawable: { from: 'withdrableBalance', transform: money('currencyCode') },
-    bonusBets: { from: 'bonusBalance', transform: money('currencyCode') },
+    withdrawable: { from: 'withdrawableBalance', transform: money('currencyCode') },
+    bonusBets: { from: 'unusedBonusBetWalletAmount', transform: money('currencyCode') },
     updatedAt: { from: 'ts', transform: epochToIso },
   })
   assert.equal(b.total.minor, 48250)

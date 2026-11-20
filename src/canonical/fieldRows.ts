@@ -1,88 +1,96 @@
 // Seeded on 2026-11-20 from docs/research/bet365-fields.json, then curated. One row per canonical
-// field (test/fields.test.ts enforces it). Confidence: confirmed = public bet365 source; observed =
-// third-party material about bet365 (odds providers, public write-ups of its web app); guess = inferred.
-import type { FieldRow } from './fields.js'
+// field (test/fields.test.ts enforces it). Confidence: internal = internal bet365 source in the
+// named service context; confirmed = public bet365 source; observed = third-party material about
+// bet365 (odds providers, public write-ups of its web app); guess = inferred.
+import type { FieldRow } from './fields'
 
 export const FIELD_ROWS: Record<string, FieldRow> = {
   "Account.accountId": {
     "bet365": {
-      "name": "accountId",
-      "confidence": "guess"
+      "name": "User.ID (id)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/user/user.go",
+      "context": "PlacementAPI user model"
     },
     "aliases": [
       "patron account",
       "player account"
     ],
-    "note": "Public user model shows `username` and `telephoneAccountNumber` (https://github.com/victorratts13/betJs365/blob/master/index.js#L2900) but no numeric account id."
+    "note": "Numeric customer User ID. It is not the login username."
   },
   "Account.displayName": {
     "bet365": {
-      "name": "username",
-      "confidence": "observed",
-      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L2900"
+      "name": "Session.UserName (se.un)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/user/user.go",
+      "context": "BetslipUserAPI response consumed by PlacementAPI"
     },
     "aliases": [
       "unem (login form field)"
-    ]
+    ],
+    "note": "Session username is available; confirm whether it is appropriate as a customer display name."
   },
   "Account.status": {
     "bet365": {
-      "name": "accountStatus",
-      "confidence": "guess"
+      "name": "User.SportsbookAccountStatus (sa) + PlacementData.SportsActivationStatus (pd.sa)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/user/user.go",
+      "context": "PlacementAPI user and placement models"
     },
     "aliases": [
       "suspended mode",
       "dormant / deactivated",
       "Verification pending"
     ],
-    "note": "User model has booleans `restrictedBettingEnabled` and `phoneOnlyEnabled` and `lastLoginTime` (https://github.com/victorratts13/betJs365/blob/master/index.js#L2900); meanings inferred. Commercial restriction message 'We cannot accept this bet' (https://www.flashscore.co.uk/betting/bet365/account-res",
-    "transform": "enumMap: bet365 codes to the canonical values"
+    "note": "No single accountStatus field represents the canonical status. Combine sportsbook account, product activation and RGDD permissions before allowing sports play.",
+    "transform": "owned status and permission code tables"
   },
   "Account.jurisdiction": {
     "bet365": {
-      "name": "countryCode",
-      "confidence": "observed",
-      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L2900"
+      "name": "User.AccountCountryID (ci) + DetermineStateID() (cs)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/user/user.go",
+      "context": "PlacementAPI user model"
     },
     "aliases": [
       "bet365-nj (bookmaker slug)",
       "bet365_au (bookmaker key)"
     ],
-    "note": "Same model also has `countryId` and `countryGroupId`."
+    "note": "ci/cs are numeric IDs, not ISO jurisdiction codes. DetermineStateID prefers Session.ActiveStateID over AccountCountryStateID; convert with an approved country/state table.",
+    "transform": "country/state ID lookup to canonical jurisdiction code"
   },
   "Account.currency": {
     "bet365": {
-      "name": "currencyCode",
-      "confidence": "observed",
-      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L2900"
+      "name": "User.CurrencyISOCode (cc)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/user/user.go",
+      "context": "PlacementAPI user model"
     },
     "aliases": [
       "currency"
     ],
-    "note": "Also `currencyRate`, `currencyDecimalSeparator`. Ontario must show CAD (https://www.agco.ca/book/export/html/245361 5.76). No currency-symbol field seen publicly."
+    "note": "ISO currency code is explicit; User.CurrencyID (cu) is a separate numeric field."
   },
   "Account.oddsFormat": {
     "bet365": {
-      "name": "oddsTypeId",
-      "confidence": "observed",
-      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L2900"
+      "name": "Session.OddsTypeID (se.ot)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/user/user.go",
+      "context": "PlacementAPI session model"
     },
     "aliases": [
       "oddsFormat",
       "odds_format"
     ],
-    "note": "Numeric values of oddsTypeId not public. The slip can carry `oto` (oddsTypeOverride) (https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158)."
+    "note": "Map numeric odds type IDs to fractional, decimal or American using the owned code table.",
+    "transform": "enumMap: odds type ID to canonical display format"
   },
   "Account.verified": {
-    "bet365": {
-      "name": "verificationStatus",
-      "confidence": "guess"
-    },
     "aliases": [
       "Verification pending",
       "age and identity verification"
     ],
-    "note": "UK: age verified before deposit or any betting; ES: unverified accounts cancelled after 1 month (https://www.boe.es/eli/es/rd/2011/11/14/1613/con); US asks last 4 SSN digits (https://www.topendsports.com/en-us/sports-betting/reviews/bet365-review/)."
+    "note": "No verified one-field KYC mapping. PlacementAPI uses several activation, RGDD and step-up statuses; the account owner must define the canonical verified rule."
   },
   "Balance.currency": {
     "bet365": {
@@ -97,59 +105,60 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
   },
   "Balance.total": {
     "bet365": {
-      "name": "totalBalance",
-      "confidence": "observed",
-      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5073-L5077"
+      "name": "UserTotalBalance.TotalBalance",
+      "confidence": "internal",
+      "source": "https://confluence/spaces/CORDDBA/pages/304059606/User+Total+Balance+UTB",
+      "context": "ECDB UserTotalBalance"
     },
     "aliases": [
       "totalBalance via Locator.user.getBalance()"
     ],
-    "note": "Legacy pull endpoint `/balancedataapi/pullbalance` returns a `$`-delimited string; position 1 = totalBalance (https://github.com/victorratts13/betJs365/blob/master/index.js#L5073-L5077, https://github.com/victorratts13/betJs365/blob/master/index.js#L5023).",
-    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+    "note": "Aggregated balance includes in-flight changes. ECDB.User.Balance and BonusBalance are committed values; do not treat them as equivalent.",
+    "transform": "money(currency): verify source units before conversion"
   },
   "Balance.withdrawable": {
     "bet365": {
-      "name": "withdrableBalance (sic)",
-      "confidence": "observed",
-      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5073-L5077"
+      "name": "UserTotalBalance.WithdrawableBalance",
+      "confidence": "internal",
+      "source": "https://confluence/spaces/CORDDBA/pages/304059606/User+Total+Balance+UTB",
+      "context": "ECDB UserTotalBalance"
     },
     "aliases": [
       "Withdrawable Balance (UI label)",
       "WD"
     ],
-    "note": "Note bet365's misspelling. Bonus-bet winnings are credited to the withdrawable balance (https://www.addictionhelp.com/gambling/apps/bet365/withdrawals/).",
-    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+    "note": "Withdrawable cash balance is committed only. PlacementAPI also receives PlacementData.WithdrawableBalance (pd.wb), which is a separate service view.",
+    "transform": "money(currency): verify source units before conversion"
   },
   "Balance.bonusBets": {
-    "bet365": {
-      "name": "bonusBetsBalance / betCreditsBalance",
-      "confidence": "guess"
-    },
     "aliases": [
       "Bonus Bets (US label)",
       "Bet Credits (UK label)",
       "créditos de apuesta (ES)"
     ],
-    "note": "No public field name. Legacy `bonusBalance` may be this or a casino bonus; Brazil `SP` unexplained. Regional label differs - map by jurisdiction.",
+    "note": "No confirmed bonus-bet wallet field. ActiveBonusBalance (PlacementData.bo), User.BonusBalance and DepositBonusBalance have different meanings; do not merge them into bonusBets.",
     "transform": "money(currency): major units to minor; minorMoney if already in cents"
   },
   "Balance.pendingBets": {
-    "note": "No public source found: bet365 to map.",
-    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+    "note": "In-flight cash stake amount; the bet-credit path uses PendingBetAmountForFreeBets and needs a jurisdiction-aware mapping.",
+    "transform": "money(currency): verify source units before conversion",
+    "bet365": {
+      "name": "UserTotalBalance.PendingBetAmount",
+      "confidence": "internal",
+      "source": "https://confluence/spaces/CORDDBA/pages/304059606/User+Total+Balance+UTB",
+      "context": "ECDB UserTotalBalance"
+    }
   },
   "Balance.updatedAt": {
-    "bet365": {
-      "name": "(push via PB config)",
-      "confidence": "guess"
-    },
-    "note": "bet365 pushes balance updates when config `PB` = PUSH_BALANCE_ENABLED (https://betsapi.com/docs/bet365/fields.html, https://github.com/victorratts13/betJs365/blob/master/index.js#L3329); otherwise pulled. No timestamp field seen.",
+    "note": "No verified balance update timestamp in the reviewed source contract. Do not map a push configuration flag as a timestamp.",
     "transform": "epochToIso if the source sends epoch seconds or ms"
   },
   "Event.id": {
     "bet365": {
-      "name": "FI / fixtureID",
-      "confidence": "observed",
-      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+      "name": "ParticipantSelection.FixtureID (pt[].fi)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI load request"
     },
     "aliases": [
       "FI (FIXTURE_PARENT_ID)",
@@ -158,58 +167,70 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
       "f (slip key)",
       "eventId"
     ],
-    "note": "FI on PA records can differ between markets of the same match (https://betsapi.com/docs/samples/bet365_event.basketball.json), so it is a fixture *parent* id; EV records carry C3 equal to FI (https://betsapi.com/docs/samples/bet365_inplay.json, observed). Providers' own `id` fields are not bet365 id"
+    "note": "FixtureID identifies the concrete fixture; ParentFixtureID is a separate field. Confirm grouping before treating a parent fixture as one event."
   },
   "Event.sport": {
     "bet365": {
-      "name": "CL / classificationID (slip key c)",
-      "confidence": "observed",
-      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+      "name": "Fixture.ClassificationID (classificationID)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI fixture data"
     },
     "aliases": [
       "sport_key",
       "sport{slug}"
     ],
-    "note": "bet365 calls sports 'classifications'. 16 = baseball per https://github.com/alxrdk/bet365-websocket-parser/blob/main/proto.py.",
-    "transform": "enumMap: bet365 codes to the canonical values"
+    "note": "ClassificationID is numeric and needs a maintained classification-to-sport mapping; it is not a sport slug.",
+    "transform": "classification ID lookup to canonical sport"
   },
   "Event.league": {
     "bet365": {
-      "name": "CT (COMPETITION_NAME) / CC (COMPETITION_CODE)",
-      "confidence": "observed",
-      "source": "https://betsapi.com/docs/bet365/fields.html"
+      "name": "Fixture.CompetitionDescription (competitionDescription)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI fixture data"
     },
     "aliases": [
       "league{id,name}",
       "league{name,slug}",
       "sport_title"
-    ]
+    ],
+    "note": "Fixture also exposes CompetitionID and LeagueCode. Build the canonical league object from the owned competition data."
   },
   "Event.league.id": {
-    "note": "Computed by this server; nothing to map."
+    "note": "Numeric competition ID; convert to a stable canonical string if required.",
+    "bet365": {
+      "name": "Fixture.CompetitionID (competitionID)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI fixture data"
+    }
   },
   "Event.league.name": {
     "bet365": {
-      "name": "CT (COMPETITION_NAME) / CC (COMPETITION_CODE)",
-      "confidence": "observed",
-      "source": "https://betsapi.com/docs/bet365/fields.html"
+      "name": "Fixture.CompetitionDescription (competitionDescription)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI fixture data"
     },
     "aliases": [
       "league{id,name}",
       "league{name,slug}",
       "sport_title"
-    ]
+    ],
+    "note": "Display description for the competition."
   },
   "Event.name": {
     "bet365": {
-      "name": "NA",
-      "confidence": "observed",
-      "source": "https://betsapi.com/docs/samples/bet365_inplay.json"
+      "name": "Fixture.FixtureDescription (fixtureDescription)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI fixture data"
     },
     "aliases": [
       "EX (pre-match coupon)"
     ],
-    "note": "bet365 uses ' v ' between teams."
+    "note": "Fixture description is the verified internal label; some classifications need special display formatting."
   },
   "Event.home": {
     "bet365": {
@@ -273,9 +294,10 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
   },
   "Event.startsAt": {
     "bet365": {
-      "name": "BC",
-      "confidence": "observed",
-      "source": "https://betsapi.com/docs/bet365/fields.html"
+      "name": "Fixture.FixtureStartTime (fixtureStartTime)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI fixture data"
     },
     "aliases": [
       "commence_time",
@@ -283,21 +305,22 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
       "date",
       "fixture.date / timestamp"
     ],
-    "note": "https://betsapi.com/docs/bet365/fields.html lists BC = BOOK_CLOSES; a pre-match parser uses it as the scheduled start (YYYYMMDDHHMMSS) (https://github.com/dalimoussa/scrape-test/blob/main/local_api.py) - meaning inferred. Also DD = DISPLAY_DATE.",
-    "transform": "epochToIso if the source sends epoch seconds or ms"
+    "note": "Use the fixture start time and preserve timezone semantics. BettingCloses is a different time.",
+    "transform": "ISO time conversion from service timestamp"
   },
   "Event.status": {
     "bet365": {
-      "name": "IF (IN_PLAY) / FS (FIXTURE_STARTED) / MP (MATCH_POSTPONED)",
-      "confidence": "observed",
-      "source": "https://betsapi.com/docs/bet365/fields.html"
+      "name": "Fixture.FixtureStarted (fixtureStarted) + InRunning (inRunning)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI fixture data"
     },
     "aliases": [
       "status pending|live|settled|cancelled",
       "completed"
     ],
-    "note": "Pre-match and in-play come from different feed topics; in-play records carry SS/TU/TT/TM/TS (see report 2.2).",
-    "transform": "enumMap: bet365 codes to the canonical values"
+    "note": "These are distinct state inputs; opening or suspending a market also depends on participant and betting flags.",
+    "transform": "owned status mapping"
   },
   "Event.inPlay": {
     "note": "No public source found: bet365 to map."
@@ -382,9 +405,10 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
   },
   "Market.name": {
     "bet365": {
-      "name": "NA",
-      "confidence": "observed",
-      "source": "https://betsapi.com/docs/samples/bet365_inplay.json"
+      "name": "StaticParticipant.MarketDescription (marketDescription)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI static participant"
     },
     "aliases": [
       "market",
@@ -393,7 +417,7 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
       "marketName",
       "bets[].name"
     ],
-    "note": "Pre-match 'Full Time Result' vs in-play 'Fulltime Result' (https://betsapi.com/docs/samples/bet365_prematch_odds.json vs https://betsapi.com/docs/samples/bet365_inplay.json) - do not key on names."
+    "note": "A participant carries the market description; group participants with owned market/PLBT rules."
   },
   "Market.period": {
     "bet365": {
@@ -446,9 +470,10 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
   },
   "Market.player.id": {
     "bet365": {
-      "name": "pid / mid (playerID / matchId)",
-      "confidence": "observed",
-      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+      "name": "StaticParticipant.PlayerID (playerId)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI static participant"
     },
     "aliases": [
       "player_id",
@@ -456,38 +481,28 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
       "label 'Jalen Brunson (Points)'",
       "statEntityID"
     ],
-    "note": "bet365's slip builder adds `pid=` and `mid=` when partType is 'S' - meaning inferred from variable names. Player-prop market naming on bet365 not verified."
+    "note": "Player ID is numeric and optional by market; it is not a player name."
   },
   "Market.player.name": {
-    "bet365": {
-      "name": "pid / mid (playerID / matchId)",
-      "confidence": "observed",
-      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
-    },
     "aliases": [
       "player_id",
       "description (player name)",
       "label 'Jalen Brunson (Points)'",
       "statEntityID"
     ],
-    "note": "bet365's slip builder adds `pid=` and `mid=` when partType is 'S' - meaning inferred from variable names. Player-prop market naming on bet365 not verified."
+    "note": "PlayerID is an identifier, not a name. Resolve the player label from an owned player/ML data source."
   },
   "Market.player.team": {
     "note": "No public source found: bet365 to map."
   },
   "Market.stat": {
-    "bet365": {
-      "name": "pid / mid (playerID / matchId)",
-      "confidence": "observed",
-      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
-    },
     "aliases": [
       "player_id",
       "description (player name)",
       "label 'Jalen Brunson (Points)'",
       "statEntityID"
     ],
-    "note": "bet365's slip builder adds `pid=` and `mid=` when partType is 'S' - meaning inferred from variable names. Player-prop market naming on bet365 not verified."
+    "note": "No verified direct stat field in the reviewed market or participant contract. Derive only from an owned market taxonomy."
   },
   "Market.status": {
     "bet365": {
@@ -515,15 +530,18 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
   },
   "Market.sameGameParlayEligible": {
     "bet365": {
-      "name": "betBuilder",
-      "confidence": "guess"
+      "name": "MarketData.IsBetBuilderActive + IsBetBuilderMarketGroupActive",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI market data"
     },
     "aliases": [
       "Same Game Parlay / Same Game Parlay+ (US, CA)",
       "Bet Builder (UK)",
       "Crear Apuesta (ES)"
     ],
-    "note": "US: max 12 selections, max 6 players per team; help URL slug is still `bet-builder` (https://help.bet365.com/s/en-us/sports/bet-builder)."
+    "note": "Both flags and participant BetBuilderExclusions matter; a single boolean is insufficient.",
+    "transform": "combine flags and exclusion rules"
   },
   "Market.cashOutEligible": {
     "bet365": {
@@ -541,9 +559,10 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
   },
   "Selection.id": {
     "bet365": {
-      "name": "ID on PA / participantID",
-      "confidence": "observed",
-      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+      "name": "StaticParticipant.FixtureParticipantID (fixtureParticipantID) / request pi",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI participant"
     },
     "aliases": [
       "PA.ID",
@@ -553,7 +572,7 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
       "id",
       "external_id"
     ],
-    "note": "bet365 calls selections 'participants'. e.g. 989758353 (https://betsapi.com/docs/samples/bet365_inplay.json)."
+    "note": "Stable participant ID within the fixture; pair with FixtureID where needed."
   },
   "Selection.marketId": {
     "bet365": {
@@ -569,9 +588,10 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
   },
   "Selection.eventId": {
     "bet365": {
-      "name": "FI / fixtureID",
-      "confidence": "observed",
-      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+      "name": "ParticipantSelection.FixtureID (fi)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI load request"
     },
     "aliases": [
       "FI (FIXTURE_PARENT_ID)",
@@ -580,13 +600,14 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
       "f (slip key)",
       "eventId"
     ],
-    "note": "FI on PA records can differ between markets of the same match (https://betsapi.com/docs/samples/bet365_event.basketball.json), so it is a fixture *parent* id; EV records carry C3 equal to FI (https://betsapi.com/docs/samples/bet365_inplay.json, observed). Providers' own `id` fields are not bet365 id"
+    "note": "Fixture ID is distinct from ParentFixtureID."
   },
   "Selection.name": {
     "bet365": {
-      "name": "NA",
-      "confidence": "observed",
-      "source": "https://betsapi.com/docs/samples/bet365_inplay.json"
+      "name": "StaticParticipant.FixtureParticipantDescription (fixtureParticipantDescription)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI static participant"
     },
     "aliases": [
       "name",
@@ -594,13 +615,15 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
       "label / name",
       "value",
       "header / name"
-    ]
+    ],
+    "note": "Raw participant description; customer slip display has a separate BetSlipDisplay field."
   },
   "Selection.label": {
     "bet365": {
-      "name": "NA",
-      "confidence": "observed",
-      "source": "https://betsapi.com/docs/samples/bet365_inplay.json"
+      "name": "StaticParticipant.BetSlipDisplay (betSlipDisplay)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI static participant"
     },
     "aliases": [
       "name",
@@ -608,26 +631,24 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
       "label / name",
       "value",
       "header / name"
-    ]
+    ],
+    "note": "Customer-facing slip label. Do not substitute playerId or fixtureParticipantDescription without checking the display rules."
   },
   "Selection.side": {
-    "bet365": {
-      "name": "OR (order) / IR",
-      "confidence": "guess"
-    },
     "aliases": [
       "normalized_selection",
       "sideID",
       "home/draw/away/over/under keys"
     ],
-    "note": "PA order (OR) is home, draw, away (https://betsapi.com/docs/bet365/faq.html). `IR:\"O\"` appears on an Over selection (https://betsapi.com/docs/samples/bet365_event.basketball.json) - meaning inferred.",
+    "note": "No verified internal selection side field in the reviewed contracts. Order and part codes do not by themselves establish home/away semantics.",
     "transform": "enumMap: bet365 codes to the canonical values"
   },
   "Selection.line": {
     "bet365": {
-      "name": "HA (raw) / HD (formatted) / ln (slip)",
-      "confidence": "observed",
-      "source": "https://betsapi.com/docs/bet365/fields.html"
+      "name": "VolatileParticipant.Handicap (Handicap)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI volatile participant"
     },
     "aliases": [
       "point",
@@ -635,31 +656,35 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
       "handicap",
       "name '+1.0' (asian)"
     ],
-    "note": "Sportmonks keeps `original_label` because for bet365 the away handicap is the inverse of the home one (https://docs.sportmonks.com/v3/endpoints-and-entities/entities/odd-and-prediction). HD may hold split lines 'a,b' (https://github.com/alxrdk/bet365-websocket-parser/blob/main/proto.py)."
+    "note": "The receipt also has participant DisplayHandicap (hd); raw and display handicap differ.",
+    "transform": "parse and format handicap per market"
   },
   "Selection.price": {
     "bet365": {
-      "name": "o",
-      "confidence": "observed",
-      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+      "name": "VolatileParticipant.Odds (Odds)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI volatile participant"
     },
     "aliases": [
       "od"
     ],
-    "note": "Base odds if boosted (see price.base).",
-    "transform": "fractionalToPrice: bet365's native odds are fractional (feed OD / slip o)"
+    "note": "Volatile participant odds may change; this is the placement-facing field, not a durable quoted price.",
+    "transform": "parse source odds and validate at placement"
   },
   "Selection.status": {
     "bet365": {
-      "name": "SU",
-      "confidence": "observed",
-      "source": "https://betsapi.com/docs/bet365/faq.html"
+      "name": "VolatileParticipant betting/active/suspend flags",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/betslipdataapi/betslipdataapi_data.go",
+      "context": "BetslipDataAPI volatile participant"
     },
     "aliases": [
       "suspended",
       "active=false"
     ],
-    "note": "'SU=1 you can NOT bet on it' (https://betsapi.com/docs/bet365/faq.html). SU appears on MA and PA records."
+    "note": "There is no single SU flag in the reviewed internal model. Combine FixtureActive, ParticipantActive, BettingSuspended, SuspendFlags and related flags.",
+    "transform": "derive open/suspended/closed from owned rules"
   },
   "Price.decimal": {
     "bet365": {
@@ -991,50 +1016,45 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
     "note": "Computed by this server; nothing to map."
   },
   "Bet.betId": {
-    "bet365": {
-      "name": "br",
-      "confidence": "observed",
-      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/controllers/nodelay.controller.ts#L1208-L1227"
-    },
     "aliases": [
       "bt[0].tr used as bet id (2024)"
     ],
-    "note": "2026 code: `br` = bet receipt. Conflicts with 2024 code; tr is also the to-return key."
+    "note": "No verified stable bet ID mapping in the reviewed receipt analysis. BetReference (br) is a display reference, not proven to be the service lookup key."
   },
   "Bet.reference": {
     "bet365": {
-      "name": "br",
-      "confidence": "observed",
-      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/controllers/nodelay.controller.ts#L1208-L1227"
+      "name": "Receipt.BetReference (br)",
+      "confidence": "internal",
+      "source": "https://confluence/spaces/SiteS/pages/350882289/Standard+Receipt+Analysis",
+      "context": "standard betslip receipt"
     },
     "aliases": [
       "bt[0].tr used as bet id (2024)"
     ],
-    "note": "2026 code: `br` = bet receipt. Conflicts with 2024 code; tr is also the to-return key."
+    "note": "br is the displayed betting reference; a bet item also has BetItemReference (br) in its own scope. Do not assume this equals an internal bet ID."
   },
   "Bet.betType": {
     "bet365": {
-      "name": "(multiples in mo[])",
-      "confidence": "guess"
+      "name": "Receipt.BetTypeId (bt)",
+      "confidence": "internal",
+      "source": "https://confluence/spaces/SiteS/pages/350882289/Standard+Receipt+Analysis",
+      "context": "standard receipt bet item"
     },
     "aliases": [
       "Straight / Parlay / Round Robin (2-8 Play Parlay)",
       "Teaser",
       "Banker / If Bet / Reverse If Bet"
     ],
-    "note": "Receipt carries `mo[]` with bt/st/re per multiple (https://github.com/willowTank/SuperbetPlacer/blob/main/NewBet365Leader/Controller/BetController.cs#L930-L947). Feed/config keys OB = BANKER_OPTION (https://betsapi.com/docs/bet365/fields.html), EM = complex multiples (https://github.com/victorratts1"
+    "note": "Numeric bet type ID requires a maintained code table; the same JSON tag has other meanings at other nesting levels.",
+    "transform": "bet type ID lookup"
   },
   "Bet.status": {
-    "bet365": {
-      "name": "betStatus",
-      "confidence": "guess"
-    },
     "aliases": [
       "pending wagers",
       "push / no action",
       "Cashed Out"
     ],
-    "note": "No public open-bets payload. Config switches: CB/OP/OB/SB (my bets, open bets pull, open bets enabled, settled bets disabled) (https://github.com/victorratts13/betJs365/blob/master/index.js#L3377, https://betsapi.com/docs/bet365/fields.html). BO = OPEN_BETS_COUNT.",
+    "note": "Receipt SlipResult (sr) is a placement result, not a complete open/settled/cashed-out bet lifecycle. Use My Bets or settlement authority for canonical status.",
     "transform": "enumMap: bet365 codes to the canonical values"
   },
   "Bet.legs": {
@@ -1053,39 +1073,40 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
   },
   "Bet.stake": {
     "bet365": {
-      "name": "ts",
-      "confidence": "observed",
-      "source": "https://github.com/willowTank/SuperbetPlacer/blob/main/NewBet365Leader/Controller/BetUIController.cs#L705-L830"
+      "name": "Receipt.TotalStake (ts) / bet item Stake (st)",
+      "confidence": "internal",
+      "source": "https://confluence/spaces/SiteS/pages/350882289/Standard+Receipt+Analysis",
+      "context": "standard receipt"
     },
-    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+    "transform": "money(currency): verify source units before conversion",
+    "note": "Use ts for slip total and st for an individual bet item; do not conflate the two."
   },
   "Bet.price": {
     "bet365": {
-      "name": "bt[].od / bt[].pt[].hd|ha",
-      "confidence": "observed",
-      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+      "name": "Receipt bet item Odds (od) / GlobalOdds (go)",
+      "confidence": "internal",
+      "source": "https://confluence/spaces/SiteS/pages/350882289/Standard+Receipt+Analysis",
+      "context": "standard receipt"
     },
-    "transform": "fractionalToPrice: bet365's native odds are fractional (feed OD / slip o)"
+    "transform": "parse receipt odds format",
+    "note": "Odds and GlobalOdds differ; choose the customer accepted price with placement owners."
   },
   "Bet.potentialReturn": {
     "bet365": {
-      "name": "RE (BET_RETURNS)",
-      "confidence": "observed",
-      "source": "https://betsapi.com/docs/bet365/fields.html"
+      "name": "Receipt.ToReturn (re)",
+      "confidence": "internal",
+      "source": "https://confluence/spaces/SiteS/pages/350882289/Standard+Receipt+Analysis",
+      "context": "standard receipt"
     },
     "aliases": [
       "re (per multiple in mo[])"
     ],
-    "note": "Meaning of `re` inferred.",
-    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+    "note": "ToReturn is potential return on the placed receipt, not the later settled payout.",
+    "transform": "money(currency): verify source units before conversion"
   },
   "Bet.returned": {
-    "bet365": {
-      "name": "RE (BET_RETURNS)",
-      "confidence": "observed",
-      "source": "https://betsapi.com/docs/bet365/fields.html"
-    },
-    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+    "transform": "money(currency): major units to minor; minorMoney if already in cents",
+    "note": "The reviewed receipt ToReturn (re) is potential return, not the actual settled or cash-out amount. Map actual returned funds from settlement/cash-out source."
   },
   "Bet.placedAt": {
     "bet365": {
@@ -1108,7 +1129,7 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
       "confidence": "observed",
       "source": "https://betsapi.com/docs/bet365/fields.html"
     },
-    "note": "Value excludes any Bonus Bets stake (https://www.bet365.com/promos/en-us/home/open-account-global-offer)."
+    "note": "Feed-level close-bet fields do not constitute a current customer offer or an owned cash-out eligibility response."
   },
   "Bet.cashOut.available": {
     "bet365": {
@@ -1119,7 +1140,7 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
     "aliases": [
       "Cash Out"
     ],
-    "note": "bet365 internally calls cash out 'close bet' (inferred from keys). US: only if value > Bonus Bets used (https://help.bet365.com/s/en-us/sports/cash-out)."
+    "note": "The Cash Out Services document confirms internal 'close bet' terminology. This public feed flag is not an approved offer or eligibility decision."
   },
   "Bet.cashOut.amount": {
     "bet365": {
@@ -1127,7 +1148,7 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
       "confidence": "observed",
       "source": "https://betsapi.com/docs/bet365/fields.html"
     },
-    "note": "Value excludes any Bonus Bets stake (https://www.bet365.com/promos/en-us/home/open-account-global-offer).",
+    "note": "CR is a third-party feed value. The internal close-bet document distinguishes gross and net values, tolerance and bet-credit stakes; confirm the customer-facing amount with Cash Out owners.",
     "transform": "money(currency): major units to minor; minorMoney if already in cents"
   },
   "Bet.bonusBetUsed": {
@@ -1135,17 +1156,18 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
   },
   "Bet.channel": {
     "bet365": {
-      "name": "betsource / tagType",
-      "confidence": "observed",
-      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+      "name": "Bet Placement event BetSource / betsource",
+      "confidence": "internal",
+      "source": "https://confluence/spaces/MARTECH/pages/576400526/Bet+Placement",
+      "context": "Martech bet placement event"
     },
-    "note": "e.g. betsource=FlashInPLay, tagType=WindowsDesktopBrowser, bs=99, qb=1 (https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts)."
+    "note": "Source/channel is present in the event, but this is an analytics schema, not a placement API contract."
   },
   "CashOutOffer.offerId": {
-    "note": "Computed by this server; nothing to map."
+    "note": "The sandbox creates its own offer ID. No verified bet365 cash-out offer identifier or expiry contract is available yet."
   },
   "CashOutOffer.betId": {
-    "note": "Computed by this server; nothing to map."
+    "note": "Link an offer to the stable bet lookup key from the owning service; the receipt display reference is not proven to be that key."
   },
   "CashOutOffer.available": {
     "bet365": {
@@ -1156,7 +1178,7 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
     "aliases": [
       "Cash Out"
     ],
-    "note": "bet365 internally calls cash out 'close bet' (inferred from keys). US: only if value > Bonus Bets used (https://help.bet365.com/s/en-us/sports/cash-out)."
+    "note": "The Cash Out Services close-bet document confirms internal 'close bet' terminology, but this public feed flag is not an approved offer or eligibility decision. US: only if value > Bonus Bets used (https://help.bet365.com/s/en-us/sports/cash-out)."
   },
   "CashOutOffer.amount": {
     "bet365": {
@@ -1164,46 +1186,29 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
       "confidence": "observed",
       "source": "https://betsapi.com/docs/bet365/fields.html"
     },
-    "note": "Value excludes any Bonus Bets stake (https://www.bet365.com/promos/en-us/home/open-account-global-offer).",
+    "note": "CR is a third-party feed value, not a verified customer offer. The close-bet document distinguishes gross and net values, tolerance, taxes and bet-credit stakes. Confirm the customer-facing amount with Cash Out owners before mapping.",
     "transform": "money(currency): major units to minor; minorMoney if already in cents"
   },
   "CashOutOffer.partialAllowed": {
-    "bet365": {
-      "name": "PC (PARTIAL_CASHOUT_AVAILABLE)",
-      "confidence": "observed",
-      "source": "https://betsapi.com/docs/bet365/fields.html"
-    }
+    "note": "Cash Out Services documents full and partial close-bet paths, but does not define an offer-level partial-availability flag or prove the current product scope. Confirm with the owning service."
   },
   "CashOutOffer.minPartialStake": {
-    "bet365": {
-      "name": "partialCashOutValue",
-      "confidence": "guess"
-    },
-    "note": "After partial cash out only the remaining active stake counts for promos (https://www.bet365.com/promos/en-us/home/open-account-global-offer).",
-    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+    "note": "No verified minimum partial-stake field. PartialStakeValue in the close-bet request is the requested amount, not a minimum."
   },
   "CashOutOffer.expiresAt": {
-    "note": "Computed by this server; nothing to map.",
+    "note": "The sandbox sets an expiry. No verified production cash-out offer TTL or expiry field is available yet.",
     "transform": "epochToIso if the source sends epoch seconds or ms"
   },
   "CashOutOffer.reason": {
-    "bet365": {
-      "name": "(RC result code?)",
-      "confidence": "guess"
-    },
     "aliases": [
       "Cash Out request may be unsuccessful"
     ],
-    "note": "Help: request may fail if odds change or market suspends; cashed-out bets cannot be reinstated (https://help.bet365.com/s/en-us/sports/cash-out)."
+    "note": "No verified cash-out refusal code mapping. Help: request may fail if odds change or market suspends; cashed-out bets cannot be reinstated (https://help.bet365.com/s/en-us/sports/cash-out)."
   },
   "Promotion.id": {
-    "note": "Computed by this server; nothing to map."
+    "note": "No verified Promotion ID. The React Betslip's offerId identifies a per-bet Offer, not this generic Promotion. See https://confluence/spaces/~ubellamkonda/pages/716087384/Bet+Credits+Rewards+in+the+React+Betslip."
   },
   "Promotion.type": {
-    "bet365": {
-      "name": "offerType",
-      "confidence": "guess"
-    },
     "aliases": [
       "Bet Boost / Super Boost",
       "Profit Boost",
@@ -1212,19 +1217,14 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
       "First Bet Safety Net",
       "Early Payout"
     ],
-    "note": "User model has `offerType` (https://github.com/victorratts13/betJs365/blob/master/index.js#L2900) - meaning unknown.",
-    "transform": "enumMap: bet365 codes to the canonical values"
+    "note": "No verified promotion provider type field. The third-party offerType observation does not establish an internal contract; Bet Credits and per-bet Offers are separate systems."
   },
   "Promotion.title": {
-    "bet365": {
-      "name": "offerName",
-      "confidence": "guess"
-    },
     "aliases": [
       "Bet $10 Get $200 in Bonus Bets",
       "Bet £10 Get £30 in Free Bets"
     ],
-    "note": "Promo ids not public."
+    "note": "No verified promotion provider title field. The guessed offerName is not an owned contract."
   },
   "Promotion.description": {
     "bet365": {
@@ -1245,7 +1245,7 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
       "claim your promo within 30 days of registering",
       "player opt-in"
     ],
-    "note": "US: claim within 30 days, qualifying bets settle within 30 days (https://www.bet365.com/promos/en-us/home/open-account-global-offer)."
+    "note": "US public terms describe claiming an offer (https://www.bet365.com/promos/en-us/home/open-account-global-offer). RG Marketing Status and Allow Offer Status also restrict eligibility; neither is this opt-in field. See https://confluence/spaces/PRODMAN/pages/249699108/bet365+Status+Overview."
   },
   "Promotion.optedIn": {
     "bet365": {
@@ -1256,7 +1256,7 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
       "claim your promo within 30 days of registering",
       "player opt-in"
     ],
-    "note": "US: claim within 30 days, qualifying bets settle within 30 days (https://www.bet365.com/promos/en-us/home/open-account-global-offer)."
+    "note": "No verified opted-in field. Claimed status alone does not establish eligibility: RG Marketing Status and Allow Offer Status can restrict offers. See https://confluence/spaces/PRODMAN/pages/249699108/bet365+Status+Overview."
   },
   "Promotion.terms": {
     "bet365": {
@@ -1409,21 +1409,25 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
   },
   "SaferGambling.timeOutUntil": {
     "bet365": {
-      "name": "timeOut",
-      "confidence": "guess"
+      "name": "UserTimeOutStatus.TimeOutExpireDate",
+      "confidence": "internal",
+      "source": "https://confluence/spaces/CSUPRG/pages/161481781/RGDD+Service",
+      "context": "RGDD user timeout stored state"
     },
     "aliases": [
       "time-out 24h/1 week/1 month/up to 6 weeks (UK)",
       "break 1 day-3 months (ON)",
       "suspend no less than 72 hours (NJ)"
     ],
-    "note": "NJ 'cool-off period' cannot be reversed once started (https://www.nj.gov/oag/ge/docs/ProposedRules/oct2026/OnlineResponsibleGamingAdoption10192026.pdf).",
-    "transform": "epochToIso if the source sends epoch seconds or ms"
+    "note": "Use with TimeOutStatus and the owned code table; an expiry alone does not establish an active timeout. NJ 'cool-off period' cannot be reversed once started (https://www.nj.gov/oag/ge/docs/ProposedRules/oct2026/OnlineResponsibleGamingAdoption10192026.pdf).",
+    "transform": "normalize verified source date to ISO time"
   },
   "SaferGambling.selfExcluded": {
     "bet365": {
-      "name": "selfExclusion",
-      "confidence": "guess"
+      "name": "PlacementData.UserRGStatus (pd.rg) + SportsActivationStatus (pd.sa) + AllowPlaySports (pd.ps)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/user/user.go",
+      "context": "PlacementAPI placement data"
     },
     "aliases": [
       "6-12 months min, up to 5 years (UK)",
@@ -1432,7 +1436,8 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
       "RGIAJ (ES)",
       "BetStop, min 3 months (AU)"
     ],
-    "note": "Blocks login/betting; open bets refunded in Ontario (https://www.agco.ca/book/export/html/245361)."
+    "note": "Full-account and sports-only exclusions differ. Combine product status and RGDD permission, including current register data; no single selfExclusion boolean is authoritative.",
+    "transform": "owned RGDD and product-status mapping"
   },
   "SaferGambling.realityCheckMinutes": {
     "bet365": {
@@ -1706,13 +1711,17 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
   },
   "Availability.locationVerified": {
     "bet365": {
-      "name": "geoStatus",
-      "confidence": "guess"
+      "name": "Session.GeolocationState (se.gs), GeolocationTime (se.gt), GeolocationTTL (se.gl)",
+      "confidence": "internal",
+      "source": "https://sourcegraph.ab1.lb.local/spt-git-prod.lb.local/golang/placementapi/-/blob/user/user.go",
+      "context": "PlacementAPI session model"
     },
     "aliases": [
       "We are confirming your location (app message)",
       "located at login and at approved frequency (NJ)"
-    ]
+    ],
+    "note": "A state flag alone is not verification. Check the location result, age and customer session for the specific action.",
+    "transform": "validate state and TTL"
   },
   "Availability.can": {
     "note": "Computed by this server; nothing to map."
@@ -1724,11 +1733,8 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
     "note": "Computed by this server; nothing to map."
   },
   "Bet.autoCashOutAt": {
-    "bet365": {
-      "name": "autoCashOut",
-      "confidence": "guess"
-    },
-    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+    "transform": "money(currency): major units to minor; minorMoney if already in cents",
+    "note": "The reviewed 2025 Cash Out replacement scope excluded Auto Cash Out. No current service field or availability was verified."
   },
   "AssistantAllowance.enabled": {
     "note": "No public source found: bet365 to map."

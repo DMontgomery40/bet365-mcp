@@ -1,17 +1,14 @@
 // /mcp/chatgpt: ChatGPT (and Codex) plugins. Source: docs/research/openai.md (checked 2026-11-20).
-import type { PlatformProfile } from './types.js'
+import type { PlatformProfile } from './types'
 // All sets are imported so any commented-out choice works when uncommented.
-import { ALL_TOOLS, NO_BETTING_TOOLS, ODDS_TOOLS } from './tools.js'
+import { ALL_TOOLS, NO_BETTING_TOOLS, ODDS_TOOLS } from './tools'
 
 export const chatgpt: PlatformProfile = {
   id: 'chatgpt',
   name: 'ChatGPT',
 
-  // Real money already moves through MCP in ChatGPT: the Robinhood MCP places real trades, even
-  // though plugin guidelines §5.2 lists "investment trades" next to "sportsbook wagers" as
-  // prohibited. So that list governs what OpenAI lists and approves, not what a connector can do:
-  // a public listing needs OpenAI's sign-off as a partner, as Robinhood's did. The endpoint is on
-  // with every tool, and every bet is still approved by the customer on bet365.
+  // All tools are available for synthetic development accounts. This does not establish that a
+  // real-money gambling connector is permitted on ChatGPT; see docs/research/openai.md.
   tools: ALL_TOOLS,
   // tools: NO_BETTING_TOOLS,       // odds and the account only, if OpenAI's review asks for that
   // tools: ODDS_TOOLS,             // odds only
@@ -39,8 +36,8 @@ export const chatgpt: PlatformProfile = {
   oauthRedirectUris: ['https://chatgpt.com/connector_platform_oauth_redirect'],
   listing: {
     directory: 'ChatGPT Plugin Directory (replaced the App Directory 2026-07-09)',
-    status: "On. A public listing needs OpenAI's sign-off as a partner, the route Robinhood's real-money trading MCP took; customers can add it as a connector meanwhile.",
-    policy: 'Plugin guidelines §5.2 list sportsbook wagers and investment trades alike; Robinhood shows the partner route. Also: no promotions in listings, no ads.',
+    status: 'Prototype only. No public listing or exception has been obtained.',
+    policy: 'Current OpenAI policy prohibits real-money gambling, including custom connectors, without an explicit approved exception. Financial-trading examples do not grant a sportsbook exception.',
     sources: ['https://developers.openai.com/plugins', 'https://openai.com/policies/usage-policies'],
   },
 }

@@ -1,22 +1,20 @@
 // bet365's internal services. Every method is a stub that throws NOT_WIRED until it's connected.
-// Each one lists the bet365 call it stands for and the mapping to fill in. Mappings are declared
-// in ./mappings.ts using the canonical field table (src/canonical/fields.ts), and `mapFrom` turns
-// a bet365 response into the canonical shape the tools expect.
+// Comments describe proposed integration points, not confirmed service endpoints. Use the sourced
+// field table to design mappings with the owning teams; no internal mapping module exists yet.
 //
 // To wire a service:
-//   1. Set BET365_ODDS_PROVIDER=internal and/or BET365_ACCOUNT_PROVIDER=internal.
+//   1. Implement and validate the owned service calls and mappings before selecting internal.
 //   2. Replace a stub body with the call to your service.
-//   3. Fill in its mapping in ./mappings.ts (start from the `bet365` guesses in the field table).
-//   4. Run `npm test`: the provider conformance suite (test/conformance.test.ts) checks the shapes.
-import { Bet365Error } from '../../canonical/errors.js'
-import type { ActivitySummary, Boost, Meeting, OddsFormat, PricePoint, Race, Transaction } from '../../canonical/schemas.js'
-import { SPORT_CATALOG } from '../../canonical/sports.js'
-import type { Account, AssistantAllowance, Balance, Bet, BonusBet, CashOutOffer, Event, Market, Money, Promotion, SaferGambling } from '../../canonical/schemas.js'
+//   3. Implement mappings from approved contracts, preserving service context and source units.
+//   4. Add and run contract tests for the implementation and the full prototype test suite.
+import { Bet365Error } from '../../canonical/errors'
+import type { ActivitySummary, Boost, Meeting, OddsFormat, PricePoint, Race, Transaction } from '../../canonical/schemas'
+import type { Account, AssistantAllowance, Balance, Bet, BonusBet, CashOutOffer, Event, Market, Money, Promotion, SaferGambling } from '../../canonical/schemas'
 import type {
   AccountLinks, AccountProvider, AllowanceChange, BettingProvider, Caller, EventQuery, LocationProvider, OddsProvider, PlaceBetInput,
   PlayerPropsMatch, PromotionsProvider, ResolvedSelection, Restriction, SaferGamblingProvider, VerifiedLocation,
-} from '../types.js'
-import { bet365Links } from '../../config.js'
+} from '../types'
+import { bet365Links } from '../../config'
 
 const notWired = (what: string): never => {
   throw new Bet365Error('NOT_WIRED', `${what} is not connected to bet365 yet.`)
@@ -24,9 +22,9 @@ const notWired = (what: string): never => {
 
 export class InternalOdds implements OddsProvider {
   readonly name = 'internal'
-  readonly priceRegion = process.env.BET365_PRICE_REGION || 'bet365'
-  // Declare what your odds service can do; tools adapt (e.g. same game parlays are priced here).
-  readonly capabilities = { sports: SPORT_CATALOG.map((s) => s.slug), inPlayPrices: true, playerProps: true, alternateLines: true, sameGameParlayPricing: true, teaserPricing: true, futures: true, priceHistory: true, racing: true }
+  readonly priceRegion = 'not connected'
+  // No capability is advertised until a service contract and implementation are verified.
+  readonly capabilities = { sports: [], inPlayPrices: false, playerProps: false, alternateLines: false, sameGameParlayPricing: false, teaserPricing: false, futures: false, priceHistory: false, racing: false }
   // bet365: event search over the sports tree / coupon service. Map with EVENT_MAPPING.
   async searchEvents(_q: EventQuery): Promise<Event[]> { return notWired('Event search') }
   // bet365: fixture lookup by fixture id (FI). Map with EVENT_MAPPING.
@@ -54,9 +52,9 @@ export class InternalOdds implements OddsProvider {
 export class InternalAccounts implements AccountProvider {
   // bet365: customer profile for the token's subject. Map with ACCOUNT_MAPPING.
   async getAccount(_c: Caller): Promise<Account> { return notWired('Account') }
-  // bet365: balance service (cash, withdrawable, bonus bets). Map with BALANCE_MAPPING.
+  // Candidate total/withdrawable balance fields are sourced; bonus bets need another owner.
   async getBalance(_c: Caller): Promise<Balance> { return notWired('Balance') }
-  // bet365: the assistant allowance the customer set in the app. Map with ALLOWANCE_MAPPING.
+  // Proposed assistant allowance; no customer setting or service contract is verified.
   async getAssistantAllowance(_c: Caller): Promise<AssistantAllowance> { return notWired('Assistant allowance') }
   // bet365: display preference.
   async setOddsFormat(_c: Caller, _f: OddsFormat): Promise<Account> { return notWired('Preferences') }
@@ -64,17 +62,17 @@ export class InternalAccounts implements AccountProvider {
   async getTransactions(_c: Caller, _q: { limit: number }): Promise<Transaction[]> { return notWired('Transactions') }
   // bet365: activity statement (staked, returned, deposits, withdrawals over a period).
   async getActivitySummary(_c: Caller, _p: ActivitySummary['period']): Promise<ActivitySummary> { return notWired('Activity statement') }
-  // bet365: lower the allowance or pause it. Never raise it from here.
+  // Proposed assistant allowance change, contingent on a product-owned setting.
   async tightenAssistantAllowance(_c: Caller, _x: AllowanceChange): Promise<AssistantAllowance> { return notWired('Assistant allowance changes') }
   links(): AccountLinks { return bet365Links() }
 }
 
 export class InternalBetting implements BettingProvider {
   readonly name = 'internal'
-  readonly capabilities = { betTypes: ['single', 'parlay', 'same_game_parlay', 'round_robin', 'teaser', 'system'] as Bet['betType'][], maxLegs: 20, partialCashOut: true, minStake: { minor: 10, currency: 'USD' } }
+  readonly capabilities = { betTypes: [] as Bet['betType'][], maxLegs: 0, partialCashOut: false, minStake: { minor: 0, currency: 'USD' } }
   // bet365: bet slip refresh (add selections, get combined odds, max stake, boosts). Authoritative when present.
   async priceSlip(): Promise<never> { return notWired('Bet slip pricing') }
-  // bet365: raise a pending approval in the bet365 app (push). The target design: see BettingProvider.requestApproval.
+  // Proposed in-app approval; no approved bet365 contract is verified.
   async requestApproval(): Promise<never> { return notWired('In-app approval') }
   // bet365: place bet. Send the idempotency key as your request id; place only at the given prices. Map with BET_MAPPING.
   async placeBet(_c: Caller, _i: PlaceBetInput): Promise<Bet> { return notWired('Bet placement') }
@@ -88,7 +86,7 @@ export class InternalBetting implements BettingProvider {
   async getCashOutOffer(_c: Caller, _id: string): Promise<CashOutOffer> { return notWired('Cash out') }
   // bet365: Auto Cash Out rule on a bet.
   async setAutoCashOut(): Promise<Bet> { return notWired('Auto Cash Out') }
-  // bet365: Edit Bet (remove, add or swap legs). Without it the server composes cash out + re-stake.
+  // Proposed Edit Bet integration; current global contract and fallback semantics need review.
   async editBet(): Promise<Bet> { return notWired('Edit Bet') }
   // bet365: cash out (full or partial) at the offered value.
   async cashOut(_c: Caller, _i: { betId: string; offerId: string; amount?: Money; idempotencyKey: string }): Promise<Bet> { return notWired('Cash out') }

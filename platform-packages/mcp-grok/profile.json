@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "platform": "Grok",
+  "coreRepository": "https://gitlab.com/hillsidetech/innovation/bet365-mcp/mcp-core",
+  "route": "/mcp/grok",
+  "proposedCorporateDevOrigin": "https://bet365-mcp.innovation3.dev.lb.local",
+  "deploymentStatus": "not deployed",
+  "externalConnectorStatus": "not registered",
+  "authentication": "Sign-in required for the endpoint",
+  "cards": "Text-only tool responses"
+}

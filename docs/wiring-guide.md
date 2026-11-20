@@ -1,52 +1,44 @@
 # Wiring the bet365 MCP server to bet365
 
-This server already works end to end with development stand-ins. Moving it onto bet365's systems
-is configuration plus six provider interfaces. Nothing in the tools, the approval flow, the
-jurisdiction gate or the platform profiles needs to change.
+The development sandbox exercises the prototype flows with synthetic accounts. Integration with
+bet365 services is unfinished. Every method in `src/providers/internal/index.ts` throws
+`NOT_WIRED`, and `AUTH_ISSUER` currently causes all bearer tokens to be rejected. Changes to the
+provider implementations, token verifier, approval flow and possibly the canonical model will be
+required after service owners confirm contracts. See [Search365 internal evidence](research/search365-internal.md).
 
 ## 1. The seams
 
-`src/providers/types.ts` defines what the tools call. Each one is a bet365 service:
+`src/providers/types.ts` defines proposed interfaces. They do not each identify one confirmed
+bet365 service:
 
 | Interface | What it is at bet365 | Development stand-in | Stub to fill in |
 |---|---|---|---|
-| `OddsProvider` | Sports tree, fixtures, markets, prices (pre-match and in-play), Bet Builder pricer, teaser tables | `dev-feed` (live bet365 prices) | `src/providers/internal/index.ts` `InternalOdds` |
-| `AccountProvider` | Customer profile, balance service, the assistant allowance | `sandbox` | `InternalAccounts` |
+| `OddsProvider` | Sports tree, fixtures, markets, prices (pre-match and in-play), Bet Builder pricer, teaser tables | `dev-feed` (configured development feed) | `src/providers/internal/index.ts` `InternalOdds` |
+| `AccountProvider` | Customer profile, balance; assistant allowance is a proposed feature | `sandbox` | `InternalAccounts` |
 | `BettingProvider` | Bet slip refresh, placement, My Bets, cash out, in-app approvals | `sandbox` | `InternalBetting` |
 | `PromotionsProvider` | Offers, opt-ins, bonus bets wallet, boosts | `sandbox` | `InternalPromotions` |
 | `SaferGamblingProvider` | Limits, time-outs, self-exclusion, pre-bet checks | `sandbox` | `InternalSaferGambling` |
 | `LocationProvider` | Certified geolocation result for the customer's device session | `sandbox` | `InternalLocation` |
 
-Switch each family with `BET365_ODDS_PROVIDER` and `BET365_ACCOUNT_PROVIDER`.
+`BET365_ODDS_PROVIDER` and `BET365_ACCOUNT_PROVIDER` select implementations; selecting `internal`
+before wiring them produces `NOT_WIRED` errors.
 
 ## 2. Map responses with the canonical table
 
-Every canonical field is listed in the field table, [docs/canonical-fields.md](canonical-fields.md), generated from
+Every canonical field is listed in the field table: the website's Wiring kit section, generated from
 `src/canonical/fields.ts`. Each row gives the field's type, the names it goes by elsewhere, and our
-best guess at bet365's own name with a confidence:
+source-specific bet365 name where there is evidence, plus its source and context:
 
+- **internal:** documented in an internal bet365 service or data model. Confirm the contract and its owning service before use elsewhere.
 - **confirmed:** from a public bet365 source.
 - **observed:** seen in third-party material about bet365, such as odds providers or public write-ups of its web app.
 - **guess:** inferred; check it before relying on it.
 
-Turn a response into a canonical object with `mapFrom` (`src/canonical/map.ts`). The output is
-validated, so a wrong mapping fails at the field it broke:
-
-```ts
-import { mapFrom, money, epochToIso } from '../../canonical/map'
-import { Balance } from '../../canonical/schemas'
-
-async getBalance(c: Caller) {
-  const r = await balanceService.get(c.userId)          // your call
-  return mapFrom(Balance, r, {
-    currency: 'CurrencyCode',
-    total: { from: 'Balance.Cash', transform: money('CurrencyCode') },
-    withdrawable: { from: 'Balance.Withdrawable', transform: money('CurrencyCode') },
-    bonusBets: { from: 'Balance.BonusBets', transform: money('CurrencyCode') },
-    updatedAt: { from: 'Timestamp', transform: epochToIso },
-  })
-}
-```
+Use `mapFrom` (`src/canonical/map.ts`) after the owning service and source units are confirmed.
+For example, ECDB `UserTotalBalance.TotalBalance` and `WithdrawableBalance` are candidates for
+canonical `Balance.total` and `Balance.withdrawable`. `Balance.bonusBets` needs a separate bonus
+bet wallet source, and `Balance.updatedAt` needs a verified timestamp source. The current
+`Balance` schema requires those fields, so this partial mapping is not ready to execute.
 
 Transforms cover the usual differences: major units versus cents (`money`, `minorMoney`),
 fractional, American or decimal odds (`fractionalToPrice` and friends), epoch versus ISO times,
@@ -54,19 +46,14 @@ flag values (`toBool`) and code tables (`enumMap`).
 
 ## 3. Rules that are bet365's call
 
-- **Approval surface (most important).** Implement `BettingProvider.requestApproval` so a requested bet appears as a pending approval in the bet365 app, like Robinhood's trade approvals. bet365 already has the pattern: the bet365 Authenticator lets customers approve bets from their phone (see `docs/research/bet365-public.md`). That is where step-up sign-in and certified geolocation run, on the customer's device, and then your side calls `executeQuote`. Until then, set `CONFIRM_URL_TEMPLATE` to a bet365 web page that does the same.
-- **Assistant allowance.** `AccountProvider.getAssistantAllowance` returns the customer's settings from the bet365 app:
-  - It is off until the customer turns it on.
-  - It sets per-slip and per-day budgets, in-play on or off, and allowed bet types.
-  - It is a budget on the main balance, not a second wallet, so winnings never top it up.
-  - It is stricter than, and counts towards, the account's own limits.
-  - Every bet still needs approval: there is no unattended mode.
+- **Approval surface.** The sandbox confirmation page is only for synthetic accounts. Obtain an approved bet365 customer approval contract and enforce identity, step-up, device location, consent and idempotency there. `requestApproval` is a stub; setting `CONFIRM_URL_TEMPLATE` alone does not create such a contract.
+- **Assistant allowance.** This is a proposed feature modeled in the sandbox. No bet365 customer setting, storage owner or API for it has been verified. Decide whether to build it with product and regulatory owners before using it as a control.
 - **Ceilings.** `ASSISTANT_MAX_STAKE` and `ASSISTANT_DAILY_STAKE` cap the whole channel.
-- **Jurisdictions.** `src/jurisdiction/data.ts` comes from `docs/research/legal.md`. Counsel can override any cell with `JURISDICTION_OVERRIDES`, without a deploy of code.
-- **Auth.** Point `AUTH_ISSUER` at bet365's authorization server and verify its tokens in `src/auth/verify.ts` (JWKS or introspection; audience = this server's MCP URL). Keep the scopes in `src/auth/scopes.ts`: read and write are separate, and deposits, withdrawals and raising limits are deliberately absent.
+- **Jurisdictions.** `src/jurisdiction/data.ts` is public research, not an approval. Internal wagering, cash out and promotions require an explicit reviewed `yes` override for each capability. Have the appropriate owners review the jurisdiction and product flow.
+- **Auth.** The current customer sign-in estate is session and cookie based; there is no verified OAuth issuer for this MCP. Design a scoped token exchange with the authentication owner and implement verification in `src/auth/verify.ts` before setting `AUTH_ISSUER`. Keep deposits, withdrawals and raising limits out of tool scopes.
 
 ## 4. Check it
 
-`npm test` runs the end-to-end suite through a real MCP client: approvals, idempotency, price moves,
-jurisdiction blocks, allowance, safer gambling, cash out, and the negative cases. Point the provider
-factory at your implementations and the same suite becomes your conformance test.
+`npm test` runs the prototype suite when the required packages are available. Current dependency
+resolution is blocked by the configured registry, so a green full suite has not yet been obtained.
+Provider integrations need separate contract and system tests against approved development services.

@@ -5,8 +5,8 @@
 // Its description names exactly when to use it. "Help" alone must never trigger it: help with the
 // app, a bet, odds or an account is not this tool.
 import * as z from 'zod'
-import { helplineFor } from '../jurisdiction/index.js'
-import { defineTool, ok } from './define.js'
+import { helplineFor } from '../jurisdiction'
+import { defineTool, ok } from './define'
 
 const NEEDS = {
   urgent: 'They might be in danger or thinking about harming themselves',

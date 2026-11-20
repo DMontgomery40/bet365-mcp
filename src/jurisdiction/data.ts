@@ -1,7 +1,7 @@
 // Generated from docs/research/jurisdictions.json (legal research, 2026-11-20). Not legal advice:
 // a starting point for bet365's legal and compliance teams, who can override any cell with
 // JURISDICTION_OVERRIDES. Grades: yes / likely allow; unclear / no block (see ./index.ts).
-import type { Capability, Helpline } from '../canonical/schemas.js'
+import type { Capability, Helpline } from '../canonical/schemas'
 
 export type Grade = 'yes' | 'likely' | 'unclear' | 'no'
 

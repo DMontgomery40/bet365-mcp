@@ -1,6 +1,6 @@
 // Price and money arithmetic. Decimal odds are the source of truth; American and fractional
 // are derived for display. Money is integer minor units, so payouts never drift by a cent.
-import type { Money, Price } from './schemas.js'
+import type { Money, Price } from './schemas'
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 

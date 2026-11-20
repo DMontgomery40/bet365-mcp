@@ -1,15 +1,19 @@
-// Builds the card script: widgets/bridge.ts + widgets/main.ts, types stripped by the TypeScript
-// compiler (plain JS, no native binaries) and joined into one inline script, then written with the
-// stylesheet to src/widgets/generated.ts. Cards load nothing from the network.
+// Bundles widgets/main.ts (with the MCP Apps client) into one inline script, and writes it with
+// the stylesheet to src/widgets/generated.ts. Widgets load nothing from the network.
+import { build } from 'esbuild'
 import { readFile, writeFile } from 'node:fs/promises'
-import ts from 'typescript'
 
-const bridge = (await readFile('widgets/bridge.ts', 'utf8')).replace(/^export /gm, '')
-const main = (await readFile('widgets/main.ts', 'utf8')).replace(/^import .* from '\.\/bridge(\.js)?'\n/m, '')
-const { outputText } = ts.transpileModule(`${bridge}\n${main}`, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, removeComments: true },
+const out = await build({
+  entryPoints: ['widgets/main.ts'],
+  bundle: true,
+  minify: true,
+  format: 'iife',
+  target: 'es2022',
+  write: false,
+  legalComments: 'none',
 })
-const js = `(()=>{${outputText}})();`.replace(/<\/script/gi, '<\\/script')
+const logoData = `data:image/png;base64,${(await readFile('public/bet365-logo.png')).toString('base64')}`
+const js = out.outputFiles[0].text.replace('__BET365_LOGO_DATA__', logoData).replace(/<\/script/gi, '<\\/script')
 const css = (await readFile('widgets/style.css', 'utf8')).replace(/\s*\n\s*/g, ' ')
 await writeFile(
   'src/widgets/generated.ts',

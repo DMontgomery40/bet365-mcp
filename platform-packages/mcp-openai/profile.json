@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "platform": "OpenAI / ChatGPT",
+  "coreRepository": "https://gitlab.com/hillsidetech/innovation/bet365-mcp/mcp-core",
+  "route": "/mcp/chatgpt",
+  "proposedCorporateDevOrigin": "https://bet365-mcp.innovation3.dev.lb.local",
+  "deploymentStatus": "not deployed",
+  "externalConnectorStatus": "not registered",
+  "authentication": "MCP result challenge for scoped tools",
+  "cards": "MCP Apps on supported ChatGPT surfaces"
+}

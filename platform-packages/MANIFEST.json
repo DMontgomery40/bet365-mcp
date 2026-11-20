@@ -1,0 +1,31 @@
+{
+  "created_at_denver": "2026-11-20T16:38:16.770103-07:00",
+  "source_group": "https://gitlab.com/hillsidetech/innovation/bet365-mcp",
+  "branch": "main",
+  "repositories": [
+    {
+      "name": "mcp-core",
+      "url": "https://gitlab.com/hillsidetech/innovation/bet365-mcp/mcp-core",
+      "commit": "4529ef187da4b60f195d892fbd9f60e47772fb28",
+      "files": 104
+    },
+    {
+      "name": "mcp-claude",
+      "url": "https://gitlab.com/hillsidetech/innovation/bet365-mcp/mcp-claude",
+      "commit": "d56a7b989ac507f923828fcaba5aaa2df3b1bce2",
+      "files": 4
+    },
+    {
+      "name": "mcp-openai",
+      "url": "https://gitlab.com/hillsidetech/innovation/bet365-mcp/mcp-openai",
+      "commit": "7ff0c713d51960eb887cb6552930e12c4673d490",
+      "files": 4
+    },
+    {
+      "name": "mcp-grok",
+      "url": "https://gitlab.com/hillsidetech/innovation/bet365-mcp/mcp-grok",
+      "commit": "2a11f27f461c10886fd5e29420b3215026f948f5",
+      "files": 4
+    }
+  ]
+}

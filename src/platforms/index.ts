@@ -1,8 +1,8 @@
-import type { PlatformProfile } from './types.js'
-import { generic } from './generic.js'
-import { claude } from './claude.js'
-import { chatgpt } from './chatgpt.js'
-import { grok } from './grok.js'
+import type { PlatformProfile } from './types'
+import { generic } from './generic'
+import { claude } from './claude'
+import { chatgpt } from './chatgpt'
+import { grok } from './grok'
 
 export const PLATFORMS: Record<PlatformProfile['id'], PlatformProfile> = { generic, claude, chatgpt, grok }
 

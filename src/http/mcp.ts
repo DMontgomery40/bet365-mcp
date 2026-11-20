@@ -1,10 +1,10 @@
 // HTTP face of the MCP endpoints: auth gate, per-tool sign-in challenges, CORS, then the SDK.
 import { createMcpHandler } from '@modelcontextprotocol/server'
-import { config } from '../config.js'
-import { authenticate, signInChallenge } from '../auth/verify.js'
-import { buildServer } from '../server.js'
-import { toolByName } from '../tools/index.js'
-import type { PlatformProfile } from '../platforms/types.js'
+import { config } from '../config'
+import { authenticate, signInChallenge } from '../auth/verify'
+import { buildServer } from '../server'
+import { toolByName } from '../tools'
+import type { PlatformProfile } from '../platforms/types'
 
 const handlers = new Map<string, ReturnType<typeof createMcpHandler>>()
 

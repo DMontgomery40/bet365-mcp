@@ -2,11 +2,13 @@
 // rides along in results so the assistant can say plainly what isn't available and why.
 //
 // The matrix (./data.ts) comes from the legal research in docs/research/legal.md. It is a starting
-// point for bet365's legal and compliance teams, not legal advice. A capability is allowed when
-// its grade is "yes" or "likely"; "unclear" and "no" block. Counsel can override any cell without
-// a code change through JURISDICTION_OVERRIDES, e.g. {"GB":{"place_in_play":"no"}}.
-import type { Availability, Capability, Helpline } from '../canonical/schemas.js'
-import { JURISDICTIONS, type Grade, type JurisdictionRule } from './data.js'
+// point for bet365's legal and compliance teams, not legal advice. The development sandbox uses
+// research grades; internal wagering, cash out and promotions require explicit reviewed "yes"
+// overrides. JURISDICTION_OVERRIDES can tighten or record reviewed decisions.
+import type { Availability, Capability, Helpline } from '../canonical/schemas'
+import { JURISDICTIONS, type Grade, type JurisdictionRule } from './data'
+import { isCapabilityEnabled } from './approvalGate'
+import { accountProviderMode } from '../providers/mode'
 
 export type { JurisdictionRule, Grade }
 export { JURISDICTIONS }
@@ -89,7 +91,9 @@ export function availability(input: {
   } else if (!r) {
     reasons.push(`bet365 is not available through assistants in ${input.jurisdiction}.`)
   } else {
-    for (const c of CAPABILITIES) can[c] = allowed(r.capabilities[c])
+    const reviewed = overrides()[input.jurisdiction]
+    const provider = accountProviderMode(process.env.BET365_ACCOUNT_PROVIDER)
+    for (const c of CAPABILITIES) can[c] = isCapabilityEnabled(c, r.capabilities[c], provider, reviewed?.[c])
     const off = CAPABILITIES.filter((c) => !can[c])
     if (off.length)
       reasons.push(`${r.name}: not available through an assistant: ${off.map((c) => LABEL[c] + (r.notes?.[c] ? ` (${r.notes[c]})` : '')).join(', ')}. Use bet365's own app for these.`)

@@ -1,7 +1,7 @@
 // Lists every field path in the canonical schemas (e.g. "Balance.withdrawable.minor"), with its
 // type and description. The field table must cover all of them: test/fields.test.ts checks it.
 import * as z from 'zod'
-import * as S from './schemas.js'
+import * as S from './schemas'
 
 export const ENTITIES = {
   Account: S.Account,

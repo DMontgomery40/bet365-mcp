@@ -1,13 +1,14 @@
 // The development approval page. bet365's own page (or, better, the bet365 app) replaces it: same
 // slip, plus real step-up sign-in as the quote's owner and certified geolocation, before approve().
 // It never acts on GET: hosts and link scanners prefetch URLs. Only the Approve button's POST does.
-import { isBet365Error } from '../canonical/errors.js'
-import { PAGE_CSS } from '../auth/devServer.js'
-import { approve, decline, loadForConfirmation, type Pending } from './confirm.js'
-import { quoteState } from './quote.js'
-import { helplineFor } from '../jurisdiction/index.js'
-import { getProviders } from '../config.js'
-import type { Bet, Quote } from '../canonical/schemas.js'
+import { isBet365Error } from '../canonical/errors'
+import { PAGE_CSS } from '../auth/devServer'
+import { approve, decline, loadForConfirmation, type Pending } from './confirm'
+import { quoteState } from './quote'
+import { helplineFor } from '../jurisdiction'
+import { config, getProviders } from '../config'
+import { readDevBrowserId } from '../auth/devBrowser'
+import type { Bet, Quote } from '../canonical/schemas'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const page = (body: string, status = 200) =>
@@ -74,10 +75,10 @@ const done = (kind: Pending['kind'], bet: Bet) =>
  * that went through the development sign-in carries its account in a cookie. A link alone (which
  * the model has seen) is never enough.
  */
-const browserUser = (request: Request) => /(?:^|;\s*)dev_sub=([\w.-]+)/.exec(request.headers.get('cookie') ?? '')?.[1] ?? null
+const browserUser = (request: Request) => readDevBrowserId(request.headers.get('cookie'), config.signingSecret)
 
 function refuseUnlessOwner(request: Request, owner: string) {
-  if (process.env.BET365_ACCOUNT_PROVIDER === 'internal')
+  if (config.accountProvider === 'internal')
     return page(`<h1>Approve in bet365</h1><p>This development page is switched off: approvals happen in bet365.</p>`, 404)
   if (browserUser(request) !== owner)
     return page(`<h1>Open this where you're signed in</h1><p>Approve this on the device and browser you used to connect your assistant to bet365. For your security, a link alone isn't enough.</p>`, 403)

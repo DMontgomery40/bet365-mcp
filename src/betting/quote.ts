@@ -1,13 +1,13 @@
 // Quoting and placing. A quote pins the exact legs, prices, stake and customer on the server;
 // placing only ever takes a quote id, so nothing the model says later can change what is bet.
 // Placement happens in one place, `executeQuote`, after the customer has confirmed.
-import { Bet365Error } from '../canonical/errors.js'
-import { money, moneyFromMajor, parlayPrice, returnFor } from '../canonical/price.js'
-import type { Bet, BetType, Money, Price, Quote, QuoteRequest, QuotedLeg } from '../canonical/schemas.js'
-import { config } from '../config.js'
-import { getStore, withLock } from '../store/index.js'
-import type { Caller, Providers, ResolvedSelection } from '../providers/types.js'
-import { availabilityFor } from '../tools/define.js'
+import { Bet365Error } from '../canonical/errors'
+import { money, moneyFromMajor, parlayPrice, returnFor } from '../canonical/price'
+import type { Bet, BetType, Money, Price, Quote, QuoteRequest, QuotedLeg } from '../canonical/schemas'
+import { config } from '../config'
+import { getStore, withLock } from '../store'
+import type { Caller, Providers, ResolvedSelection } from '../providers/types'
+import { availabilityFor } from '../tools/define'
 
 export interface QuoteRecord {
   quote: Quote

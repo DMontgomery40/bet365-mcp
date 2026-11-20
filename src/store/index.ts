@@ -1,6 +1,6 @@
 // Small key-value store for quotes, idempotency keys, confirmations and the development ledger.
 // Serverless functions don't share memory, so production (and any shared dev deploy) uses Redis
-// over its REST API (Upstash / Vercel KV). Memory is for local runs and tests.
+// over an approved Redis REST API. Memory is for local runs and tests.
 export interface Store {
   get<T>(key: string): Promise<T | null>
   set(key: string, value: unknown, ttlSeconds?: number): Promise<void>

@@ -3,12 +3,13 @@
 // indicators). It exists so AI platforms can connect end to end before bet365's own login is
 // wired. It never asks for a password: it creates a development account, and says so.
 // With AUTH_ISSUER set (bet365's authorization server) every route here answers 404.
-import { config } from '../config.js'
-import { JURISDICTIONS } from '../jurisdiction/index.js'
-import { createSandboxAccount, setSandboxAllowance } from '../providers/sandbox/index.js'
-import { getStore } from '../store/index.js'
-import { ACCESS_TOKEN_TTL, ALL_SCOPES, SCOPES, WRITE_SCOPES, type Scope } from './scopes.js'
-import { pkceMatches, randomId, sign, verify } from './tokens.js'
+import { config } from '../config'
+import { JURISDICTIONS } from '../jurisdiction'
+import { createSandboxAccount, setSandboxAllowance } from '../providers/sandbox'
+import { getStore } from '../store'
+import { ACCESS_TOKEN_TTL, ALL_SCOPES, SCOPES, WRITE_SCOPES, type Scope } from './scopes'
+import { readDevBrowserId, signDevBrowserId } from './devBrowser'
+import { pkceMatches, randomId, sign, verify } from './tokens'
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*', ...headers } })
@@ -131,10 +132,8 @@ async function readAuthzParams(p: URLSearchParams): Promise<{ params?: AuthzPara
   if (p.get('code_challenge_method') !== 'S256' || !p.get('code_challenge')) return { error: 'PKCE with S256 is required', redirectable: true }
   const requested = (p.get('scope') ?? ALL_SCOPES.join(' ')).split(/\s+/).filter(Boolean)
   const scope = requested.filter((s): s is Scope => (ALL_SCOPES as string[]).includes(s))
-  // Clients that don't send a resource indicator get a token for this server as a whole (its
-  // origin), which every endpoint here accepts; clients that do get one bound to that endpoint.
-  const resource = p.get('resource') ?? config.baseUrl
-  if (![...resources(), config.baseUrl].includes(resource.replace(/\/$/, ''))) return { error: 'Unknown resource', redirectable: true }
+  const resource = p.get('resource') ?? config.mcpUrl
+  if (!resources().includes(resource.replace(/\/$/, ''))) return { error: 'Unknown resource', redirectable: true }
   return { client, params: { clientId, redirectUri, state: p.get('state') ?? '', codeChallenge: p.get('code_challenge')!, scope: scope.length ? scope : ALL_SCOPES, resource: resource.replace(/\/$/, '') } }
 }
 
@@ -204,7 +203,7 @@ export async function authorizeDecision(request: Request) {
     return Response.redirect(back.toString(), 302)
   }
   // One development account per browser: reuse it, moving it if a different location was picked.
-  const cookie = /(?:^|;\s*)dev_sub=([\w.-]+)/.exec(request.headers.get('cookie') ?? '')?.[1]
+  const cookie = readDevBrowserId(request.headers.get('cookie'), config.signingSecret)
   const jurisdiction = String(form.get('jurisdiction') ?? '')
   if (!/^[A-Z]{2}(-[A-Z]+)?$/.test(jurisdiction)) return html('<h1>Choose where the account is</h1><p>Go back and pick a location.</p>', 400)
   // The development account id carries its location (dev.GB.x1y2...), so it can be rebuilt if the
@@ -222,7 +221,7 @@ export async function authorizeDecision(request: Request) {
   const code = sign({ typ: 'code', jti: randomId(), c: r.params.clientId, r: r.params.redirectUri, cc: r.params.codeChallenge, s: r.params.scope.join(' '), sub, aud: r.params.resource }, 300)
   back.searchParams.set('code', code)
   // The browser that signed in is the one that can approve (the development stand-in for bet365's login).
-  return new Response(null, { status: 302, headers: { location: back.toString(), 'set-cookie': `dev_sub=${sub}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000` } })
+  return new Response(null, { status: 302, headers: { location: back.toString(), 'set-cookie': `dev_sub=${signDevBrowserId(sub, config.signingSecret)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000` } })
 }
 
 // ── Token endpoint ───────────────────────────────────────────────────────────────────────────

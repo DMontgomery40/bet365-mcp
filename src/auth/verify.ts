@@ -2,8 +2,8 @@
 // anonymous (odds and public promotions work logged out); a request with a bad token is refused.
 // Tools that need an account check the caller's scopes themselves (requireCaller in src/tools/define.ts).
 import { OAuthError, bearerAuthChallengeResponse, getOAuthProtectedResourceMetadataUrl, verifyBearerToken, type AuthInfo } from '@modelcontextprotocol/server'
-import { config } from '../config.js'
-import { verify } from './tokens.js'
+import { config } from '../config'
+import { verify } from './tokens'
 
 export interface AccessTokenClaims extends Record<string, unknown> {
   sub: string
@@ -43,10 +43,7 @@ export async function authenticate(request: Request, resourceUrl: string): Promi
   const resourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(new URL(resourceUrl))
   if (!header) return { ok: true, auth: undefined }
   try {
-    // Tokens are bound to this endpoint, or to the server as a whole when the client didn't name one.
-    const auth = await verifyBearerToken(header, { verifier: { verifyAccessToken }, resourceMetadataUrl })
-    const aud = auth.resource?.toString().replace(/\/$/, '')
-    if (aud !== resourceUrl.replace(/\/$/, '') && aud !== new URL(resourceUrl).origin) throw new OAuthError('invalid_token', 'Token was issued for a different resource')
+    const auth = await verifyBearerToken(header, { verifier: { verifyAccessToken }, resourceMetadataUrl, expectedResource: new URL(resourceUrl) })
     return { ok: true, auth }
   } catch (e) {
     return { ok: false, response: bearerAuthChallengeResponse(e, { resourceMetadataUrl }) }

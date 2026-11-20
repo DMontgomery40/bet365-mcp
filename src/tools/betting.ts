@@ -1,13 +1,13 @@
 // Bet slips, placement, approvals and cash out. The assistant can quote, request and cancel; only
 // the customer approves, on bet365 (see src/betting/confirm.ts).
 import * as z from 'zod'
-import { Bet365Error } from '../canonical/errors.js'
-import { money, moneyFromMajor, parlayPrice, returnFor } from '../canonical/price.js'
-import { Availability, Bet, CashOutOffer, PriceChangePolicy, Quote, QuoteRequest } from '../canonical/schemas.js'
-import { buildQuote, claimQuote, loadQuote, quoteState, saveQuote, audit } from '../betting/quote.js'
-import { confirmUrl, loadCashOutRequest, newCashOutRequest, pendingIndex, saveCashOutRequest, trackPending } from '../betting/confirm.js'
-import { loadEditRequest, newEditId, saveEditRequest, type EditRequest } from '../betting/edit.js'
-import { availabilityFor, defineTool, ok, requireCaller, type InputRequired, type ToolContext, type ToolResult } from './define.js'
+import { Bet365Error } from '../canonical/errors'
+import { money, moneyFromMajor, parlayPrice, returnFor } from '../canonical/price'
+import { Availability, Bet, CashOutOffer, PriceChangePolicy, Quote, QuoteRequest } from '../canonical/schemas'
+import { buildQuote, claimQuote, loadQuote, quoteState, saveQuote, audit } from '../betting/quote'
+import { confirmUrl, loadCashOutRequest, newCashOutRequest, pendingIndex, saveCashOutRequest, trackPending } from '../betting/confirm'
+import { loadEditRequest, newEditId, saveEditRequest, type EditRequest } from '../betting/edit'
+import { availabilityFor, defineTool, ok, requireCaller, type InputRequired, type ToolContext, type ToolResult } from './define'
 
 const describeQuote = (q: Quote) => {
   const legs = q.legs.map((l) => `${l.label} ${l.price.american}`).join(' + ')
@@ -251,7 +251,7 @@ export const cashOut = defineTool({
     if (amount && amount.minor > offer.amount.minor) throw new Bet365Error('CASH_OUT_UNAVAILABLE', `The most available is ${offer.amount.display}.`)
     // One request per offer the assistant was shown, so a retry doesn't make a second one.
     const key = `cashout-for:${caller.userId}:${args.offerId}`
-    const { getStore } = await import('../store/index.js')
+    const { getStore } = await import('../store')
     const existingId = await getStore().get<string>(key)
     let req = existingId ? await loadCashOutRequest(existingId) : null
     if (!req) {

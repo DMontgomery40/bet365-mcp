@@ -17,7 +17,8 @@ const pill = (s: Any) =>
 
 const market = (m: Any) => `<section class="market"><h3>${esc(m.name)}${m.status !== 'open' ? ' <em>suspended</em>' : ''}</h3><div class="pills">${m.selections.map(pill).join('')}</div></section>`
 
-const header = (title: string, sub = '') => `<header><div class="logo">bet<b>365</b></div><div><div class="title">${title}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></header>`
+const brandLogo = '__BET365_LOGO_DATA__'
+const header = (title: string, sub = '') => `<header><div class="logo"><img src="${brandLogo}" alt="bet365" width="91" height="20"></div><div><div class="title">${title}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></header>`
 
 const notes = (a?: Any) => (a?.reasons?.length ? `<p class="notice">${a.reasons.map(esc).join(' ')}</p>` : '')
 
@@ -54,7 +55,7 @@ const VIEWS: Record<string, (d: Any) => string> = {
       ${q.boost ? `<div class="line"><span>${esc(q.boost.description)}</span><b>+${money(q.boost.extraReturn)}</b></div>` : ''}
       <div class="line big"><span>Potential return</span><b>${money(q.potentialReturn)}</b></div></div>` +
       (q.warnings ?? []).map((w: string) => `<p class="sub">${esc(w)}</p>`).join('') +
-      `<p class="sub">Not placed. Ask to place it and you'll confirm on bet365.</p>` +
+      `<p class="sub">Not placed. Development approval is on this prototype's confirmation page.</p>` +
       notes(d.availability)
     )
   },
@@ -62,10 +63,10 @@ const VIEWS: Record<string, (d: Any) => string> = {
   receipt: (d) => {
     if (d.status === 'pending_approval')
       return (
-        header('Approve on bet365') +
+        header(d.demo ? 'Development approval preview' : 'Approval pending') +
         `<p>${esc(d.quote ? `${d.quote.legs.map((l: Any) => l.label).join(' + ')} · ${d.quote.totalStake.display} to return ${d.quote.potentialReturn.display}` : '')}</p>` +
-        (d.approveUrl ? `<button class="go" data-open="${esc(d.approveUrl)}">Approve on bet365</button>` : '<p class="notice">Waiting for your approval in the bet365 app.</p>') +
-        `<p class="sub">Nothing is placed until you approve it.</p>`
+        (d.demo ? '<p class="notice">Synthetic preview. No customer approval or wager is available.</p>' : d.approveUrl ? `<button class="go" data-open="${esc(d.approveUrl)}">Open approval page</button>` : '<p class="notice">Waiting for approval.</p>') +
+        `<p class="sub">Nothing is placed until approval completes.</p>`
       )
     if (d.status && d.status !== 'placed' && !d.bet) return header('Bet') + `<p>${esc(d.message)}</p>`
     const b = d.bet
@@ -75,7 +76,7 @@ const VIEWS: Record<string, (d: Any) => string> = {
 
   bets: (d) => {
     if (d.offer) return header('Cash out', '') + (d.offer.available ? `<div class="line big"><span>Cash out now</span><b>${money(d.offer.amount)}</b></div><p class="sub">Offers change with the game.</p>` : `<p>${esc(d.offer.reason)}</p>`)
-    if (d.status === 'pending_approval') return header('Approve cash out') + `<p>${esc(d.message)}</p>${d.approveUrl ? `<button class="go" data-open="${esc(d.approveUrl)}">Approve on bet365</button>` : ''}`
+    if (d.status === 'pending_approval') return header('Approve cash out') + `<p>${esc(d.message)}</p>${d.approveUrl ? `<button class="go" data-open="${esc(d.approveUrl)}">Open approval page</button>` : ''}`
     if (d.bet) return header(d.status === 'cashed_out' ? 'Cashed out' : 'Cash out', `Ref ${esc(d.bet.reference)}`) + `<p>${esc(d.message)}</p>`
     return (
       header('My bets', `${d.bets?.length ?? 0}`) +

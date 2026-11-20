@@ -1,15 +1,15 @@
-// The seams bet365 wires. Each interface is one internal service; the MCP tools only ever call
+// Proposed provider seams. They do not each correspond to one confirmed internal service. Tools call
 // these, with canonical shapes in and out. Pick implementations with env vars (see ../config.ts):
-//   dev-feed  live bet365 prices for development (odds only)
+//   dev-feed  configured development odds feed
 //   sandbox   a development account and bet ledger, so every tool works end to end
 //   internal  bet365's own services: stubs that throw NOT_WIRED, with the mapping to fill in
 import type {
   ActivitySummary, Boost, Meeting, PricePoint, Race, Transaction, OddsFormat,
   Account, AssistantAllowance, Balance, Bet, BetType, BonusBet, CashOutOffer, Event, Market, MarketType, Money, Price,
   Promotion, Quote, QuoteRequest, QuotedLeg, SaferGambling, Selection, Sport,
-} from '../canonical/schemas.js'
+} from '../canonical/schemas'
 
-/** Who is calling: the bet365 customer behind the assistant, from the verified access token. */
+/** Identity of the caller; production customer token verification is not implemented. */
 export interface Caller {
   userId: string
   scopes: string[]
@@ -93,12 +93,11 @@ export interface AccountProvider {
   getAccount(c: Caller): Promise<Account>
   getBalance(c: Caller): Promise<Balance>
   /**
-   * What the customer lets assistants do, set in bet365's own app: off by default, a per-bet and
-   * per-day budget, in-play on/off, allowed bet types. Stricter than the account's own limits and
-   * counted towards them. `usedToday` covers bets placed through any assistant.
+   * Proposed customer allowance modeled by the sandbox. No bet365 setting or API is verified.
+   * An owned implementation must define budget semantics and cross-assistant accounting.
    */
   getAssistantAllowance(c: Caller): Promise<AssistantAllowance>
-  /** Tighten only: lower the budgets, turn in-play off, or pause. Loosening happens in bet365's app. */
+  /** Proposed tighten-only operation; ownership and authorization need a product contract. */
   tightenAssistantAllowance(c: Caller, change: AllowanceChange): Promise<AssistantAllowance>
   /** Display preference only: how odds are shown. */
   setOddsFormat(c: Caller, format: OddsFormat): Promise<Account>
@@ -136,10 +135,8 @@ export interface BettingProvider {
   /** Max stake bet365 would accept for this slip, if it limits per customer or selection. */
   maxStake?(c: Caller, legs: ResolvedSelection[], betType: BetType): Promise<Money | null>
   /**
-   * Optional, and the target design: put the bet in front of the customer as a pending approval in
-   * the bet365 app (push notification), where step-up sign-in and geolocation run on their device.
-   * When bet365 approves it, its side calls executeQuote. Without it, the customer confirms on a
-   * bet365 web page reached by link.
+   * Proposed customer approval handoff. No bet365 app or web approval contract is verified.
+   * The development confirmation page serves synthetic accounts only.
    */
   requestApproval?(c: Caller, quote: Quote): Promise<{ approvalId: string; expiresAt: string }>
   placeBet(c: Caller, input: PlaceBetInput): Promise<Bet>
@@ -149,7 +146,7 @@ export interface BettingProvider {
   listBets(c: Caller, q: { status: 'open' | 'settled' | 'all'; limit: number }): Promise<Bet[]>
   getCashOutOffer(c: Caller, betId: string): Promise<CashOutOffer>
   cashOut(c: Caller, input: { betId: string; offerId: string; amount?: Money; idempotencyKey: string }): Promise<Bet>
-  /** Auto cash out: cash out automatically when the value reaches `target` (null clears it). bet365 runs the rule. */
+  /** Proposed Auto Cash Out contract; service ownership and current support need confirmation. */
   setAutoCashOut?(c: Caller, betId: string, target: Money | null): Promise<Bet>
   /**
    * Optional: bet365's own Edit Bet (remove legs from an open bet). Without it the server does what

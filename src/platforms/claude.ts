@@ -1,8 +1,8 @@
 // /mcp/claude: Claude (claude.ai web, Desktop, iOS, Android, Cowork; Claude Code text only).
 // Source: docs/research/anthropic.md (checked 2026-11-20).
-import type { PlatformProfile } from './types.js'
+import type { PlatformProfile } from './types'
 // All sets are imported so any commented-out choice works when uncommented.
-import { ALL_TOOLS, NO_BETTING_TOOLS, ODDS_TOOLS } from './tools.js'
+import { ALL_TOOLS, NO_BETTING_TOOLS, ODDS_TOOLS } from './tools'
 
 export const claude: PlatformProfile = {
   id: 'claude',
@@ -10,7 +10,7 @@ export const claude: PlatformProfile = {
 
   // No Anthropic policy names gambling. The Software Directory Policy §4.A (2026-10-27) excludes
   // software that "executes financial transactions autonomously on behalf of users, without
-  // human-in-the-loop safeguards": every bet here is confirmed by the customer on bet365.
+  // human-in-the-loop safeguards". This prototype uses development approval only.
   tools: ALL_TOOLS,
   // tools: NO_BETTING_TOOLS,      // if directory review holds to the older "transfer money" checklist line
 
@@ -22,8 +22,7 @@ export const claude: PlatformProfile = {
   // MCP Apps render on web, Desktop, Cowork, iOS and Android. Claude Code shows text.
   widgets: 'mcp-apps',
 
-  // Purchases in in-chat views aren't supported, so cards never place bets: approval happens on
-  // bet365 (URL elicitation where the client has it, otherwise a link). See src/betting/confirm.ts.
+  // Cards never place bets. The development confirmation page is not a bet365 customer approval.
 
   // Every tool needs a title and readOnlyHint or destructiveHint (set on all tools already).
   toolMeta: () => ({}),
@@ -31,7 +30,7 @@ export const claude: PlatformProfile = {
   oauthRedirectUris: ['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback'],
   listing: {
     directory: 'Claude Connectors Directory',
-    status: 'Designed to §4.A (every bet approved by the customer on bet365). A written exception is still needed: the review checklist says connectors that transfer money aren\'t accepted.',
+    status: 'Prototype only. Directory acceptance and any exception are unverified.',
     policy: 'Usage Policy has no industry ban; Software Directory Policy §4.A (human in the loop for financial transactions), §4.C (no ads or promotional vehicles), §1.B (high-risk use disclosure).',
     sources: ['https://www.anthropic.com/legal/aup', 'https://support.claude.com/en/articles/11697096-anthropic-mcp-directory-policy'],
   },

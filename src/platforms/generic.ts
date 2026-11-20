@@ -1,6 +1,6 @@
 // /mcp: any MCP host that follows the standard (2026-07-28, MCP Apps). The reference profile.
-import type { PlatformProfile } from './types.js'
-import { ALL_TOOLS } from './tools.js'
+import type { PlatformProfile } from './types'
+import { ALL_TOOLS } from './tools'
 
 export const generic: PlatformProfile = {
   id: 'generic',

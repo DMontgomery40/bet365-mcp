@@ -2,7 +2,7 @@
 // HS256 JWTs with node:crypto. In production bet365's authorization server issues the access
 // tokens and ./verify.ts checks them against it instead (JWKS or introspection).
 import { createHmac, timingSafeEqual, createHash, randomBytes } from 'node:crypto'
-import { config } from '../config.js'
+import { config } from '../config'
 
 const b64url = (b: Buffer | string) => Buffer.from(b).toString('base64url')
 const unb64url = (s: string) => Buffer.from(s, 'base64url')

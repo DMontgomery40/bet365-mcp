@@ -1,14 +1,14 @@
-import { getEventMarkets, getPlayerProps, searchEvents } from './odds.js'
-import { cancelPendingBet, cashOut, editBet, getBetStatus, getCashOutOffer, listBets, listPendingApprovals, placeBet, quoteBetSlip, setAutoCashOut } from './betting.js'
+import { getEventMarkets, getPlayerProps, searchEvents } from './odds'
+import { cancelPendingBet, cashOut, editBet, getBetStatus, getCashOutOffer, listBets, listPendingApprovals, placeBet, quoteBetSlip, setAutoCashOut } from './betting'
 import {
   getAccountProfile, getActivitySummary, getAssistantAllowance, getBalance, getLocationStatus, getPromotionTerms, getSaferGambling,
   getSelfExclusionOptions, getTransactions, listBonusBets, listPromotions, optInPromotion, setOddsFormat, setRealityCheck, setSaferGamblingLimit,
-} from './account.js'
+} from './account'
 import {
   calculateReturns, convertOdds, getAlternateLines, getBetBoosts, getFutures, getLiveScores, getPriceHistory, getRacecard, listRaceMeetings, listSports, searchMarkets,
-} from './sports.js'
-import { gamblingHarmSupport } from './support.js'
-import type { ToolDef } from './define.js'
+} from './sports'
+import { gamblingHarmSupport } from './support'
+import type { ToolDef } from './define'
 
 /** Every tool, in a fixed order (MCP 2026-07-28: list results SHOULD be deterministic). */
 export const TOOLS: ToolDef[] = [

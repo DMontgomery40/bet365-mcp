@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "platform": "Claude",
+  "coreRepository": "https://gitlab.com/hillsidetech/innovation/bet365-mcp/mcp-core",
+  "route": "/mcp/claude",
+  "proposedCorporateDevOrigin": "https://bet365-mcp.innovation3.dev.lb.local",
+  "deploymentStatus": "not deployed",
+  "externalConnectorStatus": "not registered",
+  "authentication": "HTTP 401 on protected tools",
+  "cards": "MCP Apps on supported Claude surfaces; text in Claude Code"
+}

@@ -1,25 +1,21 @@
-// How a customer approves a bet or a cash out. The model can never approve anything:
+// Prototype approval orchestration. The model cannot approve a sandbox bet or cash out:
 //
-//   1. In the bet365 app (the target design, after Robinhood's trade approvals): with
-//      BettingProvider.requestApproval wired, the bet appears as a pending approval in the
-//      customer's bet365 app, where step-up sign-in and certified geolocation run on their device.
-//      Nothing travels through the model, so injected content can't swap the approval for a fake.
-//   2. On a bet365 web page (the fallback, and what development uses): a signed, single-use link
-//      to a page showing the exact slip. Hosts with URL elicitation open it inside the tool call;
-//      others show the link. The page never acts on GET (hosts prefetch links): only an explicit
-//      POST places the bet. In production it's bet365's page (CONFIRM_URL_TEMPLATE), which signs
-//      the customer in as the quote's owner and runs geolocation before calling executeQuote.
+//   1. The proposed bet365 app handoff through BettingProvider.requestApproval has no verified
+//      service contract or implementation yet.
+//   2. Development uses a signed, single-use link to this server's synthetic-account page.
+//      Hosts may open or show the link. GET never places a bet; only an authenticated POST does.
+//      CONFIRM_URL_TEMPLATE alone does not provide a production customer approval contract.
 //
 // There is no in-chat form for money: a host-rendered form can't check identity or location.
-import { config, getProviders } from '../config.js'
-import { randomId, sign, verify } from '../auth/tokens.js'
-import { recordSandboxLocationCheck } from '../providers/sandbox/index.js'
-import { claimQuote, executeQuote, loadQuote, saveQuote, audit, type QuoteRecord } from './quote.js'
-import { Bet365Error } from '../canonical/errors.js'
-import type { Bet, Money } from '../canonical/schemas.js'
-import type { Caller } from '../providers/types.js'
-import { getStore } from '../store/index.js'
-import { executeEdit, loadEditRequest, saveEditRequest, type EditRequest } from './edit.js'
+import { config, getProviders } from '../config'
+import { randomId, sign, verify } from '../auth/tokens'
+import { recordSandboxLocationCheck } from '../providers/sandbox'
+import { claimQuote, executeQuote, loadQuote, saveQuote, audit, type QuoteRecord } from './quote'
+import { Bet365Error } from '../canonical/errors'
+import type { Bet, Money } from '../canonical/schemas'
+import type { Caller } from '../providers/types'
+import { getStore } from '../store'
+import { executeEdit, loadEditRequest, saveEditRequest, type EditRequest } from './edit'
 
 export interface ConfirmClaims extends Record<string, unknown> {
   typ: 'confirm'
@@ -103,7 +99,7 @@ async function consume(claims: ConfirmClaims) {
 
 /** Production: bet365's page signs the customer in as this owner and runs geolocation here. */
 async function stepUpAndLocate(caller: Caller) {
-  if (process.env.BET365_ACCOUNT_PROVIDER !== 'internal') await recordSandboxLocationCheck(caller.userId)
+  if (config.accountProvider !== 'internal') await recordSandboxLocationCheck(caller.userId)
 }
 
 export async function approve(id: string, token: string): Promise<{ kind: Pending['kind']; bet: Bet }> {
