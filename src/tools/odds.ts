@@ -1,0 +1,162 @@
+// Odds tools: work logged out, pre-match and in-play. They never suggest a bet; they answer.
+import * as z from 'zod'
+import { Bet365Error } from '../canonical/errors'
+import { Availability, Event, Market, MarketType, Sport } from '../canonical/schemas'
+import { teamMatches } from '../lib/names'
+import { availabilityFor, defineTool, ok, type ToolContext } from './define'
+
+const kickoff = (iso: string, tz = 'America/New_York') =>
+  new Date(iso).toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+
+const EventRow = Event.extend({
+  kickoff: z.string().describe('Start time in US Eastern, e.g. "Sun, Nov 22, 1:00 PM EST"'),
+  headline: z.array(Market).describe('Money line (or full time result) and main total'),
+})
+
+const HEADLINE: MarketType[] = ['moneyline', 'result_1x2', 'total']
+const MAIN: MarketType[] = ['moneyline', 'result_1x2', 'spread', 'total']
+
+async function findEvent(ctx: ToolContext, args: { eventId?: string; team?: string; sport?: z.infer<typeof Sport> }) {
+  const { odds } = ctx.providers
+  if (args.eventId) {
+    const e = await odds.getEvent(args.eventId)
+    if (!e) throw new Bet365Error('NOT_FOUND', 'No event with that id. Search with search_events.')
+    return { event: e, others: [] as z.infer<typeof Event>[] }
+  }
+  if (!args.team) throw new Bet365Error('NOT_FOUND', 'Give an eventId (from search_events) or a team name.')
+  const hits = (await odds.searchEvents({ text: args.team, sport: args.sport, status: 'all', limit: 10 })).filter((e) => e.status !== 'finished')
+  if (!hits.length) throw new Bet365Error('NOT_FOUND', `No upcoming or live ${args.sport ? args.sport.replace('_', ' ') + ' ' : ''}event for "${args.team}" on bet365 right now.`)
+  return { event: hits[0], others: hits.slice(1) }
+}
+
+export const searchEvents = defineTool({
+  name: 'search_events',
+  title: 'Search events',
+  description:
+    'Find sporting events on bet365, pre-match or live (in-play), with headline prices. Search by team, league or sport; with no filters it lists what is coming up soonest. Use the returned event id with get_event_markets.',
+  input: z.object({
+    query: z.string().max(100).optional().describe('Team or event name, e.g. "Broncos", "man city", "Lakers Kings"'),
+    sport: Sport.optional(),
+    league: z.string().max(50).optional().describe('e.g. "NFL", "NBA", "Premier League"'),
+    status: z.enum(['upcoming_and_live', 'in_play', 'all']).optional().describe('Default upcoming_and_live'),
+    limit: z.number().int().min(1).max(30).optional(),
+  }),
+  output: z.object({ events: z.array(EventRow), priceRegion: z.string(), inPlayPrices: z.boolean(), availability: Availability }),
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  scope: null,
+  widget: 'events',
+  async run(args, ctx) {
+    const { odds } = ctx.providers
+    const events = await odds.searchEvents({
+      text: args.query,
+      sport: args.sport,
+      league: args.league,
+      status: args.status === 'in_play' ? 'in_play' : args.status === 'all' ? 'all' : 'pre_match',
+      limit: args.limit ?? 12,
+    })
+    const rows = await Promise.all(
+      events.map(async (e) => ({ ...e, kickoff: kickoff(e.startsAt), headline: (await odds.getMarkets(e.id, { types: HEADLINE })).filter((m) => m.isMainLine !== false) })),
+    )
+    const availability = await availabilityFor(ctx.caller, ctx.providers)
+    const text = rows.length
+      ? rows
+          .map((e) => {
+            const ml = e.headline.find((m) => m.type === 'moneyline' || m.type === 'result_1x2')
+            const prices = ml ? ' ' + ml.selections.map((s) => `${s.name} ${s.price.american}`).join(', ') : ''
+            return `${e.name} (${e.league.name}, ${e.status === 'in_play' ? 'LIVE' : e.kickoff}) [${e.id}]${prices}`
+          })
+          .join('\n')
+      : 'No matching events on bet365 right now.'
+    return ok({ events: rows, priceRegion: odds.priceRegion, inPlayPrices: odds.capabilities.inPlayPrices, availability }, `${text}\nPrices: ${odds.priceRegion}.`)
+  },
+})
+
+export const getEventMarkets = defineTool({
+  name: 'get_event_markets',
+  title: 'Get event odds',
+  description:
+    "Current bet365 odds for one event: money line, spread and total by default, or any market types you ask for, pre-match or in-play. Give the event id from search_events, or just a team name. Selection ids in the result are what quote_bet_slip takes; quote only prices returned here.",
+  input: z.object({
+    eventId: z.string().max(200).optional(),
+    team: z.string().max(100).optional().describe('Use instead of eventId: the next or live game for this team'),
+    sport: Sport.optional(),
+    marketTypes: z.array(MarketType).max(10).optional().describe('Default: moneyline, result_1x2, spread, total'),
+    includeAlternates: z.boolean().optional().describe('Include alternate spreads and totals (default false)'),
+  }),
+  output: z.object({
+    event: Event.extend({ kickoff: z.string() }),
+    markets: z.array(Market),
+    playerPropsAvailable: z.boolean(),
+    otherEvents: z.array(z.object({ id: z.string(), name: z.string(), startsAt: z.string() })),
+    priceRegion: z.string(),
+    inPlayPrices: z.boolean(),
+    availability: Availability,
+  }),
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  scope: null,
+  widget: 'event',
+  async run(args, ctx) {
+    const { odds } = ctx.providers
+    const { event, others } = await findEvent(ctx, args)
+    const markets = await odds.getMarkets(event.id, { types: args.marketTypes?.length ? args.marketTypes : MAIN, includeAlternates: args.includeAlternates })
+    const availability = await availabilityFor(ctx.caller, ctx.providers)
+    const lines = markets
+      .filter((m) => m.isMainLine !== false)
+      .slice(0, 12)
+      .map((m) => `${m.name}${m.status !== 'open' ? ' (suspended)' : ''}: ` + m.selections.map((s) => `${s.name} ${s.price.american}`).join(', '))
+    const live = event.status === 'in_play' ? `LIVE${event.inPlay?.score ? ` ${event.away.name} ${event.inPlay.score.away}-${event.inPlay.score.home} ${event.home.name}` : ''}` : kickoff(event.startsAt)
+    const stale = event.status === 'in_play' && !odds.capabilities.inPlayPrices ? ' In-play prices are not available from the connected odds service, so these markets are suspended.' : ''
+    return ok(
+      {
+        event: { ...event, kickoff: kickoff(event.startsAt) },
+        markets,
+        playerPropsAvailable: odds.capabilities.playerProps && (event.marketCount ?? 0) > markets.length,
+        otherEvents: others.map((e) => ({ id: e.id, name: e.name, startsAt: e.startsAt })),
+        priceRegion: odds.priceRegion,
+        inPlayPrices: odds.capabilities.inPlayPrices,
+        availability,
+      },
+      `${event.name} (${event.league.name}, ${live}) [${event.id}]\n${lines.join('\n')}\nPrices: ${odds.priceRegion}.${stale}`,
+    )
+  },
+})
+
+export const getPlayerProps = defineTool({
+  name: 'get_player_props',
+  title: 'Get player props',
+  description:
+    "bet365 player prop odds (touchdowns, yards, points, rebounds, shots and so on) for a player's next or live game. Tolerates misspelled or misheard names and suggests close matches.",
+  input: z.object({
+    player: z.string().min(2).max(80),
+    team: z.string().max(100).optional(),
+    eventId: z.string().max(200).optional(),
+    stat: z.string().max(60).optional().describe('e.g. "passing yards", "touchdown", "points"'),
+  }),
+  output: z.object({
+    player: z.string().nullable(),
+    event: Event.extend({ kickoff: z.string() }).nullable(),
+    markets: z.array(Market),
+    didYouMean: z.array(z.string()),
+    priceRegion: z.string(),
+    note: z.string().optional(),
+  }),
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  scope: null,
+  widget: 'props',
+  async run(args, ctx) {
+    const { odds } = ctx.providers
+    if (!odds.capabilities.playerProps) throw new Bet365Error('NOT_PRICED_BY_PROVIDER', 'Player props are not available from the connected odds service.')
+    const { matches, didYouMean } = await odds.findPlayerProps(args)
+    const hit = matches.find((m) => !args.team || teamMatches(args.team, m.event.home.name) || teamMatches(args.team, m.event.away.name)) ?? matches[0]
+    if (!hit)
+      return ok(
+        { player: null, event: null, markets: [], didYouMean, priceRegion: odds.priceRegion, note: 'bet365 lists no props for that player in upcoming games right now.' },
+        didYouMean.length ? `No exact match. Did you mean: ${didYouMean.join(', ')}?` : 'bet365 lists no props for that player in upcoming games right now.',
+      )
+    const lines = hit.markets.map((m) => `${m.name}: ` + m.selections.map((s) => `${s.name} ${s.price.american}`).join(', '))
+    return ok(
+      { player: hit.player, event: { ...hit.event, kickoff: kickoff(hit.event.startsAt) }, markets: hit.markets, didYouMean: [], priceRegion: odds.priceRegion },
+      `${hit.player}, ${hit.event.name} (${kickoff(hit.event.startsAt)})\n${lines.join('\n')}\nPrices: ${odds.priceRegion}.`,
+    )
+  },
+})

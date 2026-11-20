@@ -1,0 +1,2482 @@
+[
+  {
+    "group": "Account",
+    "canonical": "account.id",
+    "type": "string",
+    "description": "Operator's stable identifier for the customer account.",
+    "aliases": [
+      {
+        "name": "patron account",
+        "source": "https://www.nj.gov/lps/ge/docs/Regulations/CHAPTER69O.pdf"
+      },
+      {
+        "name": "player account",
+        "source": "https://www.agco.ca/book/export/html/245361"
+      }
+    ],
+    "bet365": {
+      "name": "accountId",
+      "confidence": "guess"
+    },
+    "notes": "Public user model shows `username` and `telephoneAccountNumber` (https://github.com/victorratts13/betJs365/blob/master/index.js#L2900) but no numeric account id."
+  },
+  {
+    "group": "Account",
+    "canonical": "account.username",
+    "type": "string",
+    "description": "Login name shown to the customer.",
+    "aliases": [
+      {
+        "name": "unem (login form field)",
+        "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/account.ts"
+      }
+    ],
+    "bet365": {
+      "name": "username",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L2900"
+    },
+    "notes": ""
+  },
+  {
+    "group": "Account",
+    "canonical": "account.countryCode",
+    "type": "string (ISO 3166-1 alpha-2)",
+    "description": "Country of the account's licence/registration.",
+    "aliases": [],
+    "bet365": {
+      "name": "countryCode",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L2900"
+    },
+    "notes": "Same model also has `countryId` and `countryGroupId`."
+  },
+  {
+    "group": "Account",
+    "canonical": "account.regionCode",
+    "type": "string (ISO 3166-2, e.g. US-NJ, CA-ON)",
+    "description": "State or province the account is licensed in; drives US/Canada rules.",
+    "aliases": [
+      {
+        "name": "bet365-nj (bookmaker slug)",
+        "source": "https://oddspapi.io/blog/?p=44"
+      },
+      {
+        "name": "bet365_au (bookmaker key)",
+        "source": "https://the-odds-api.com/sports-odds-data/bookmaker-apis.html"
+      }
+    ],
+    "bet365": {
+      "name": "countryStateId",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L2900"
+    },
+    "notes": "Meaning of `countryStateId` inferred from its name. US sites are per-state subdomains (nj.bet365.com etc.)."
+  },
+  {
+    "group": "Account",
+    "canonical": "account.locale",
+    "type": "object {language, timeZone}",
+    "description": "Display language and time zone.",
+    "aliases": [],
+    "bet365": {
+      "name": "languageId / timeZoneId",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L2900"
+    },
+    "notes": "Also `timeZoneAdjustment`, `timeZoneInitials`. Feed times such as TU are London time (https://betsapi.com/docs/bet365/faq.html). Feed topics carry a language suffix, e.g. `OVInPlay_1_3` (https://github.com/Chiang97912/bet365.com/blob/master/bet365.py)."
+  },
+  {
+    "group": "Account",
+    "canonical": "account.oddsFormat",
+    "type": "enum fractional|decimal|american",
+    "description": "Customer's preferred odds display format.",
+    "aliases": [
+      {
+        "name": "oddsFormat",
+        "source": "https://the-odds-api.com/liveapi/guides/v4/"
+      },
+      {
+        "name": "odds_format",
+        "source": "https://developer.opticodds.com/docs/odds-api-getting-started-guide.md"
+      }
+    ],
+    "bet365": {
+      "name": "oddsTypeId",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L2900"
+    },
+    "notes": "Numeric values of oddsTypeId not public. The slip can carry `oto` (oddsTypeOverride) (https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158)."
+  },
+  {
+    "group": "Account",
+    "canonical": "account.status",
+    "type": "enum active|unverified|restricted|suspended|timed_out|self_excluded|closed|dormant",
+    "description": "Whether the account may bet, deposit or withdraw, and why not.",
+    "aliases": [
+      {
+        "name": "suspended mode",
+        "source": "https://www.nj.gov/lps/ge/docs/Regulations/CHAPTER69O.pdf"
+      },
+      {
+        "name": "dormant / deactivated",
+        "source": "https://www.agco.ca/book/export/html/245361"
+      },
+      {
+        "name": "Verification pending",
+        "source": "https://www.flashscore.co.uk/betting/bet365/account-restricted/"
+      }
+    ],
+    "bet365": {
+      "name": "accountStatus",
+      "confidence": "guess"
+    },
+    "notes": "User model has booleans `restrictedBettingEnabled` and `phoneOnlyEnabled` and `lastLoginTime` (https://github.com/victorratts13/betJs365/blob/master/index.js#L2900); meanings inferred. Commercial restriction message 'We cannot accept this bet' (https://www.flashscore.co.uk/betting/bet365/account-restricted/)."
+  },
+  {
+    "group": "Account",
+    "canonical": "account.kycStatus",
+    "type": "enum not_started|pending|verified|failed",
+    "description": "Identity/age verification state.",
+    "aliases": [
+      {
+        "name": "Verification pending",
+        "source": "https://www.flashscore.co.uk/betting/bet365/account-restricted/"
+      },
+      {
+        "name": "age and identity verification",
+        "source": "https://www.gamblingcommission.gov.uk/print/changes-to-the-licence-conditions-and-codes-of-practice-on-age-and-identity"
+      }
+    ],
+    "bet365": {
+      "name": "verificationStatus",
+      "confidence": "guess"
+    },
+    "notes": "UK: age verified before deposit or any betting; ES: unverified accounts cancelled after 1 month (https://www.boe.es/eli/es/rd/2011/11/14/1613/con); US asks last 4 SSN digits (https://www.topendsports.com/en-us/sports-betting/reviews/bet365-review/)."
+  },
+  {
+    "group": "Balance",
+    "canonical": "balance.total",
+    "type": "decimal",
+    "description": "Total funds shown as the account balance.",
+    "aliases": [
+      {
+        "name": "totalBalance via Locator.user.getBalance()",
+        "source": "https://github.com/willowTank/SuperbetPlacer/blob/main/NewBet365Leader/Controller/BetController.cs#L529"
+      }
+    ],
+    "bet365": {
+      "name": "totalBalance",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5073-L5077"
+    },
+    "notes": "Legacy pull endpoint `/balancedataapi/pullbalance` returns a `$`-delimited string; position 1 = totalBalance (https://github.com/victorratts13/betJs365/blob/master/index.js#L5073-L5077, https://github.com/victorratts13/betJs365/blob/master/index.js#L5023)."
+  },
+  {
+    "group": "Balance",
+    "canonical": "balance.spendable",
+    "type": "decimal",
+    "description": "Cash that can be staked right now.",
+    "aliases": [],
+    "bet365": {
+      "name": "SG",
+      "confidence": "confirmed",
+      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/account.ts"
+    },
+    "notes": "2026 Brazil endpoint `/pam/balanceapi/balance` response `...;SG=50.62;WD=50.62;SO=100.62;SP=50;` - code states SG = 'spendable'. SO/SP undocumented (SO = SG + SP in the sample)."
+  },
+  {
+    "group": "Balance",
+    "canonical": "balance.withdrawable",
+    "type": "decimal",
+    "description": "Cash that can be withdrawn (excludes bonus funds).",
+    "aliases": [
+      {
+        "name": "Withdrawable Balance (UI label)",
+        "source": "https://www.addictionhelp.com/gambling/apps/bet365/withdrawals/"
+      },
+      {
+        "name": "WD",
+        "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/account.ts"
+      }
+    ],
+    "bet365": {
+      "name": "withdrableBalance (sic)",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5073-L5077"
+    },
+    "notes": "Note bet365's misspelling. Bonus-bet winnings are credited to the withdrawable balance (https://www.addictionhelp.com/gambling/apps/bet365/withdrawals/)."
+  },
+  {
+    "group": "Balance",
+    "canonical": "balance.bonusBets",
+    "type": "decimal",
+    "description": "Promotional bet balance (non-withdrawable, stake not returned).",
+    "aliases": [
+      {
+        "name": "Bonus Bets (US label)",
+        "source": "https://www.bet365.com/promos/en-us/home/open-account-global-offer"
+      },
+      {
+        "name": "Bet Credits (UK label)",
+        "source": "https://news.bet365.com/en-gb/article/bet365-bonus-code-uk365-liverpool-v-man-utd/2025101710183071529"
+      },
+      {
+        "name": "créditos de apuesta (ES)",
+        "source": "https://www.eurosport.es/apuestas/bet365/"
+      }
+    ],
+    "bet365": {
+      "name": "bonusBetsBalance / betCreditsBalance",
+      "confidence": "guess"
+    },
+    "notes": "No public field name. Legacy `bonusBalance` may be this or a casino bonus; Brazil `SP` unexplained. Regional label differs - map by jurisdiction."
+  },
+  {
+    "group": "Balance",
+    "canonical": "balance.bonus",
+    "type": "decimal",
+    "description": "Bonus funds still subject to a wagering (rollover) requirement.",
+    "aliases": [],
+    "bet365": {
+      "name": "bonusBalance",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5073-L5077"
+    },
+    "notes": "Position 3 of the pullbalance string."
+  },
+  {
+    "group": "Balance",
+    "canonical": "balance.gaming",
+    "type": "decimal",
+    "description": "Casino/games wallet where separate from sports.",
+    "aliases": [],
+    "bet365": {
+      "name": "gamingBalance",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5073-L5077"
+    },
+    "notes": "Only present when the pullbalance string has 11 parts. Italy-specific fields also exist (italianSportsWithdrableBalance)."
+  },
+  {
+    "group": "Balance",
+    "canonical": "balance.currency",
+    "type": "string (ISO 4217)",
+    "description": "Account currency.",
+    "aliases": [
+      {
+        "name": "currency",
+        "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/account.ts"
+      }
+    ],
+    "bet365": {
+      "name": "currencyCode",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L2900"
+    },
+    "notes": "Also `currencyRate`, `currencyDecimalSeparator`. Ontario must show CAD (https://www.agco.ca/book/export/html/245361 5.76). No currency-symbol field seen publicly."
+  },
+  {
+    "group": "Balance",
+    "canonical": "balance.rollover",
+    "type": "object {staked, required, depositStaked, depositRequired}",
+    "description": "Progress toward bonus wagering requirements.",
+    "aliases": [],
+    "bet365": {
+      "name": "stakeRollover / stakeRolloverRequirement",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5073-L5077"
+    },
+    "notes": "Also `depositRollover`, `depositRolloverRequirement`. UK caps wagering requirements at 10x from 19 Jan 2026 (https://www.gamblingcommission.gov.uk/news/article/gambling-promotions-to-be-safer-and-simpler)."
+  },
+  {
+    "group": "Balance",
+    "canonical": "balance.updatedAt",
+    "type": "datetime",
+    "description": "When the balance snapshot was taken.",
+    "aliases": [],
+    "bet365": {
+      "name": "(push via PB config)",
+      "confidence": "guess"
+    },
+    "notes": "bet365 pushes balance updates when config `PB` = PUSH_BALANCE_ENABLED (https://betsapi.com/docs/bet365/fields.html, https://github.com/victorratts13/betJs365/blob/master/index.js#L3329); otherwise pulled. No timestamp field seen."
+  },
+  {
+    "group": "Event",
+    "canonical": "event.id",
+    "type": "string",
+    "description": "bet365 fixture identifier.",
+    "aliases": [
+      {
+        "name": "FI (FIXTURE_PARENT_ID)",
+        "source": "https://betsapi.com/docs/bet365/fields.html"
+      },
+      {
+        "name": "bet365_id",
+        "source": "https://betsapi.com/docs/samples/event_view.json"
+      },
+      {
+        "name": "bookmaker_event_id",
+        "source": "https://docs.sportmonks.com/v3/tutorials-and-guides/tutorials/odds-and-predictions/bookmakers"
+      },
+      {
+        "name": "f (slip key)",
+        "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+      },
+      {
+        "name": "eventId",
+        "source": "https://github.com/KleberBarilli/slip-mate/blob/main/url-builder.js"
+      }
+    ],
+    "bet365": {
+      "name": "FI / fixtureID",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+    },
+    "notes": "FI on PA records can differ between markets of the same match (https://betsapi.com/docs/samples/bet365_event.basketball.json), so it is a fixture *parent* id; EV records carry C3 equal to FI (https://betsapi.com/docs/samples/bet365_inplay.json, observed). Providers' own `id` fields are not bet365 ids."
+  },
+  {
+    "group": "Event",
+    "canonical": "event.name",
+    "type": "string",
+    "description": "Display name, e.g. 'Home v Away'.",
+    "aliases": [
+      {
+        "name": "EX (pre-match coupon)",
+        "source": "https://github.com/dalimoussa/scrape-test/blob/main/local_api.py"
+      }
+    ],
+    "bet365": {
+      "name": "NA",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/samples/bet365_inplay.json"
+    },
+    "notes": "bet365 uses ' v ' between teams."
+  },
+  {
+    "group": "Event",
+    "canonical": "event.participants",
+    "type": "array {role: home|away, name, id}",
+    "description": "Teams/players in the fixture.",
+    "aliases": [
+      {
+        "name": "home{id,name} / away{id,name}",
+        "source": "https://betsapi.com/docs/samples/bet365_inplay_filter.json"
+      },
+      {
+        "name": "home_team / away_team",
+        "source": "https://the-odds-api.com/liveapi/guides/v4/"
+      },
+      {
+        "name": "home / homeId / away / awayId",
+        "source": "https://docs.odds-api.io/api-reference/odds/get-event-odds"
+      }
+    ],
+    "bet365": {
+      "name": "TG / TE records",
+      "confidence": "guess"
+    },
+    "notes": "TG = team group, TE = team record types (https://betsapi.com/docs/bet365/fields.html); exact home/away keys not public."
+  },
+  {
+    "group": "Event",
+    "canonical": "event.sportId",
+    "type": "string",
+    "description": "Sport classification.",
+    "aliases": [
+      {
+        "name": "sport_key",
+        "source": "https://the-odds-api.com/liveapi/guides/v4/"
+      },
+      {
+        "name": "sport_id (1 Soccer, 13 Tennis, 18 Basketball, 12 American Football)",
+        "source": "https://betsapi.com/docs/GLOSSARY.html"
+      },
+      {
+        "name": "sport{slug}",
+        "source": "https://docs.odds-api.io/api-reference/odds/get-event-odds"
+      }
+    ],
+    "bet365": {
+      "name": "CL / classificationID (slip key c)",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+    },
+    "notes": "bet365 calls sports 'classifications'. 16 = baseball per https://github.com/alxrdk/bet365-websocket-parser/blob/main/proto.py."
+  },
+  {
+    "group": "Event",
+    "canonical": "event.competition",
+    "type": "object {id, name}",
+    "description": "League or tournament.",
+    "aliases": [
+      {
+        "name": "league{id,name}",
+        "source": "https://betsapi.com/docs/samples/bet365_inplay_filter.json"
+      },
+      {
+        "name": "league{name,slug}",
+        "source": "https://docs.odds-api.io/api-reference/odds/get-event-odds"
+      },
+      {
+        "name": "sport_title",
+        "source": "https://the-odds-api.com/liveapi/guides/v4/"
+      }
+    ],
+    "bet365": {
+      "name": "CT (COMPETITION_NAME) / CC (COMPETITION_CODE)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "notes": ""
+  },
+  {
+    "group": "Event",
+    "canonical": "event.startTime",
+    "type": "datetime (UTC)",
+    "description": "Scheduled start.",
+    "aliases": [
+      {
+        "name": "commence_time",
+        "source": "https://the-odds-api.com/liveapi/guides/v4/"
+      },
+      {
+        "name": "time (epoch)",
+        "source": "https://betsapi.com/docs/samples/bet365_inplay_filter.json"
+      },
+      {
+        "name": "date",
+        "source": "https://docs.odds-api.io/api-reference/odds/get-event-odds"
+      },
+      {
+        "name": "fixture.date / timestamp",
+        "source": "https://www.api-football.com/documentation-v3"
+      }
+    ],
+    "bet365": {
+      "name": "BC",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "notes": "https://betsapi.com/docs/bet365/fields.html lists BC = BOOK_CLOSES; a pre-match parser uses it as the scheduled start (YYYYMMDDHHMMSS) (https://github.com/dalimoussa/scrape-test/blob/main/local_api.py) - meaning inferred. Also DD = DISPLAY_DATE."
+  },
+  {
+    "group": "Event",
+    "canonical": "event.status",
+    "type": "enum scheduled|live|ended|postponed|cancelled",
+    "description": "Lifecycle state, including whether in-play.",
+    "aliases": [
+      {
+        "name": "time_status (0 Not Started, 1 InPlay, 3 Ended, 4 Postponed, 5 Cancelled...)",
+        "source": "https://betsapi.com/docs/GLOSSARY.html"
+      },
+      {
+        "name": "status pending|live|settled|cancelled",
+        "source": "https://docs.odds-api.io/api-reference/odds/get-event-odds"
+      },
+      {
+        "name": "completed",
+        "source": "https://the-odds-api.com/liveapi/guides/v4/"
+      }
+    ],
+    "bet365": {
+      "name": "IF (IN_PLAY) / FS (FIXTURE_STARTED) / MP (MATCH_POSTPONED)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "notes": "Pre-match and in-play come from different feed topics; in-play records carry SS/TU/TT/TM/TS (see report 2.2)."
+  },
+  {
+    "group": "Event",
+    "canonical": "event.score",
+    "type": "string | object",
+    "description": "Current score.",
+    "aliases": [
+      {
+        "name": "ss",
+        "source": "https://betsapi.com/docs/samples/bet365_inplay_filter.json"
+      },
+      {
+        "name": "scores",
+        "source": "https://the-odds-api.com/liveapi/guides/v4/"
+      }
+    ],
+    "bet365": {
+      "name": "SS (SHORT_SCORE)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "notes": "Detailed scores in SC/SL records; SS is split on '-' by parsers (https://github.com/alxrdk/bet365-websocket-parser/blob/main/proto.py)."
+  },
+  {
+    "group": "Event",
+    "canonical": "event.clock",
+    "type": "object {minutes, seconds, running, periodStartedAt, period}",
+    "description": "Match clock and period for in-play.",
+    "aliases": [],
+    "bet365": {
+      "name": "TM / TS / TT / TU / CP",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/faq.html"
+    },
+    "notes": "TU = period kick-off time in London time (YYYYMMDDHHMMSS); TT = ticking; TM/TS = minutes/seconds (https://betsapi.com/docs/bet365/faq.html). CP = CURRENT_PERIOD (https://betsapi.com/docs/bet365/fields.html)."
+  },
+  {
+    "group": "Event",
+    "canonical": "event.feedRef",
+    "type": "string",
+    "description": "Internal subscription/topic key for live updates.",
+    "aliases": [
+      {
+        "name": "pd (native path descriptor)",
+        "source": "https://apify.com/crawloop/bet365-odds-scraper.md"
+      }
+    ],
+    "bet365": {
+      "name": "IT (TOPIC_ID)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "notes": "Event topic pattern `6V<FI>C<sport>A_<lang>` (https://github.com/Chiang97912/bet365.com/blob/master/bet365.py). Useful only inside bet365."
+  },
+  {
+    "group": "Market",
+    "canonical": "market.id",
+    "type": "string",
+    "description": "bet365 market (group) id.",
+    "aliases": [
+      {
+        "name": "market_id",
+        "source": "https://developer.opticodds.com/reference/get_fixtures-odds"
+      },
+      {
+        "name": "market_id",
+        "source": "https://docs.sportmonks.com/v3/endpoints-and-entities/entities/odd-and-prediction"
+      },
+      {
+        "name": "bets[].id",
+        "source": "https://www.api-football.com/documentation-v3"
+      }
+    ],
+    "bet365": {
+      "name": "MG / MA ID",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/samples/bet365_inplay.json"
+    },
+    "notes": "e.g. 1777 'Fulltime Result' (in-play), 1446 'Handicap 2-Way', 1450 'Total 2-Way' (https://betsapi.com/docs/samples/bet365_event.basketball.json); parsed pre-match id 40 'Full Time Result' (https://betsapi.com/docs/samples/bet365_prematch_odds.json). MG = market group, MA = market column layout (https://betsapi.com/docs/bet365/faq.html)."
+  },
+  {
+    "group": "Market",
+    "canonical": "market.name",
+    "type": "string",
+    "description": "Display name of the market.",
+    "aliases": [
+      {
+        "name": "market",
+        "source": "https://developer.opticodds.com/reference/get_fixtures-odds"
+      },
+      {
+        "name": "name",
+        "source": "https://odds-api.io/integrations/bet365"
+      },
+      {
+        "name": "market_description",
+        "source": "https://docs.sportmonks.com/v3/endpoints-and-entities/entities/odd-and-prediction"
+      },
+      {
+        "name": "marketName",
+        "source": "https://sportsgameodds.com/docs/data-types/odds"
+      },
+      {
+        "name": "bets[].name",
+        "source": "https://www.api-football.com/documentation-v3"
+      }
+    ],
+    "bet365": {
+      "name": "NA",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/samples/bet365_inplay.json"
+    },
+    "notes": "Pre-match 'Full Time Result' vs in-play 'Fulltime Result' (https://betsapi.com/docs/samples/bet365_prematch_odds.json vs https://betsapi.com/docs/samples/bet365_inplay.json) - do not key on names."
+  },
+  {
+    "group": "Market",
+    "canonical": "market.key",
+    "type": "enum moneyline|spread|total|player_prop|outright|...",
+    "description": "Normalized market type for the assistant.",
+    "aliases": [
+      {
+        "name": "h2h / spreads / totals / outrights / player_points",
+        "source": "https://the-odds-api.com/liveapi/guides/v4/"
+      },
+      {
+        "name": "ML / Spread / Totals / Player Props",
+        "source": "https://odds-api.io/integrations/bet365"
+      },
+      {
+        "name": "betTypeID ml|sp|ou",
+        "source": "https://sportsgameodds.com/docs/data-types/odds"
+      },
+      {
+        "name": "full_time_result / asian_lines",
+        "source": "https://betsapi.com/docs/samples/bet365_prematch_odds.json"
+      }
+    ],
+    "bet365": {
+      "name": "mt (market type code)",
+      "confidence": "confirmed",
+      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+    },
+    "notes": "bet365 has no public normalized key. Slip `mt` = 7 (1X2), 13 (total goals) per https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts; a 2024 bot uses 16/13 (https://github.com/willowTank/SuperbetPlacer/blob/main/NewBet365Leader/Controller/BetController.cs#L713-L761); bet365's own 2020 BetConstructor writes `betsource` into `mt=` (https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158). Feed `MT` = MARKET_TYPE (https://betsapi.com/docs/bet365/fields.html). Conflicting - verify internally."
+  },
+  {
+    "group": "Market",
+    "canonical": "market.period",
+    "type": "enum full_game|1h|2h|q1..q4|p1..p3|...",
+    "description": "Part of the game the market covers.",
+    "aliases": [
+      {
+        "name": "periodID",
+        "source": "https://sportsgameodds.com/docs/data-types/odds"
+      }
+    ],
+    "bet365": {
+      "name": "(encoded in market id/name)",
+      "confidence": "guess"
+    },
+    "notes": ""
+  },
+  {
+    "group": "Market",
+    "canonical": "market.line",
+    "type": "decimal",
+    "description": "Main handicap/total line of the market.",
+    "aliases": [
+      {
+        "name": "point",
+        "source": "https://the-odds-api.com/liveapi/guides/v4/"
+      },
+      {
+        "name": "hdp",
+        "source": "https://odds-api.io/integrations/bet365"
+      },
+      {
+        "name": "selection_line / points",
+        "source": "https://developer.opticodds.com/reference/get_fixtures-odds"
+      },
+      {
+        "name": "handicap / total",
+        "source": "https://docs.sportmonks.com/v3/endpoints-and-entities/entities/odd-and-prediction"
+      },
+      {
+        "name": "handicap",
+        "source": "https://www.api-football.com/documentation-v3"
+      }
+    ],
+    "bet365": {
+      "name": "HA / HD",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/samples/bet365_event.basketball.json"
+    },
+    "notes": "bet365 puts the line on each PA (selection) record: HA raw, HD formatted (e.g. ' -6.5')."
+  },
+  {
+    "group": "Market",
+    "canonical": "market.isMain",
+    "type": "boolean",
+    "description": "Whether this is the main (headline) line.",
+    "aliases": [
+      {
+        "name": "is_main",
+        "source": "https://developer.opticodds.com/reference/get_fixtures-odds"
+      },
+      {
+        "name": "main",
+        "source": "https://www.api-football.com/documentation-v3"
+      }
+    ],
+    "bet365": {
+      "name": "isMainLine",
+      "confidence": "guess"
+    },
+    "notes": ""
+  },
+  {
+    "group": "Market",
+    "canonical": "market.eachWay",
+    "type": "object {places, fraction}",
+    "description": "Each-way terms (racing/outrights).",
+    "aliases": [],
+    "bet365": {
+      "name": "EW (EACH_WAY)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "notes": "Sub-fields not public. Each Way available in US horse racing too."
+  },
+  {
+    "group": "Selection",
+    "canonical": "selection.id",
+    "type": "string",
+    "description": "bet365 participant (selection) id.",
+    "aliases": [
+      {
+        "name": "PA.ID",
+        "source": "https://betsapi.com/docs/samples/bet365_inplay.json"
+      },
+      {
+        "name": "fp (slip key)",
+        "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+      },
+      {
+        "name": "selectionId",
+        "source": "https://github.com/KleberBarilli/slip-mate/blob/main/url-builder.js"
+      },
+      {
+        "name": "sid",
+        "source": "https://the-odds-api.com/releases/deep-links.html"
+      },
+      {
+        "name": "id",
+        "source": "https://developer.opticodds.com/reference/get_fixtures-odds"
+      },
+      {
+        "name": "external_id",
+        "source": "https://docs.sportmonks.com/v3/endpoints-and-entities/entities/odd-and-prediction"
+      }
+    ],
+    "bet365": {
+      "name": "ID on PA / participantID",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+    },
+    "notes": "bet365 calls selections 'participants'. e.g. 989758353 (https://betsapi.com/docs/samples/bet365_inplay.json)."
+  },
+  {
+    "group": "Selection",
+    "canonical": "selection.ref",
+    "type": "string 'BS{FI}-{ID}'",
+    "description": "Composite key that ties a feed selection to a slip entry.",
+    "aliases": [
+      {
+        "name": "ZW = FI-ID",
+        "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L2619"
+      },
+      {
+        "name": "deep link {FI}-{ID}~{odds}",
+        "source": "https://github.com/KleberBarilli/slip-mate/blob/main/url-builder.js"
+      }
+    ],
+    "bet365": {
+      "name": "TP=BS{fixtureID}-{participantID}",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+    },
+    "notes": "Same key used by edit bet (https://github.com/victorratts13/betJs365/blob/master/index.js#L5104). Deep link: https://www.bet365.com/dl/sportsbookredirect?bet=1&bs=%7C<FI>-<ID>~<fractional> (https://github.com/KleberBarilli/slip-mate/blob/main/url-builder.js)."
+  },
+  {
+    "group": "Selection",
+    "canonical": "selection.name",
+    "type": "string",
+    "description": "Display name of the selection.",
+    "aliases": [
+      {
+        "name": "name",
+        "source": "https://the-odds-api.com/liveapi/guides/v4/"
+      },
+      {
+        "name": "selection",
+        "source": "https://developer.opticodds.com/reference/get_fixtures-odds"
+      },
+      {
+        "name": "label / name",
+        "source": "https://docs.sportmonks.com/v3/endpoints-and-entities/entities/odd-and-prediction"
+      },
+      {
+        "name": "value",
+        "source": "https://www.api-football.com/documentation-v3"
+      },
+      {
+        "name": "header / name",
+        "source": "https://betsapi.com/docs/samples/bet365_prematch_odds.json"
+      }
+    ],
+    "bet365": {
+      "name": "NA",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/samples/bet365_inplay.json"
+    },
+    "notes": ""
+  },
+  {
+    "group": "Selection",
+    "canonical": "selection.side",
+    "type": "enum home|draw|away|over|under|yes|no|other",
+    "description": "Normalized outcome side.",
+    "aliases": [
+      {
+        "name": "normalized_selection",
+        "source": "https://developer.opticodds.com/reference/get_fixtures-odds"
+      },
+      {
+        "name": "sideID",
+        "source": "https://sportsgameodds.com/docs/data-types/odds"
+      },
+      {
+        "name": "home/draw/away/over/under keys",
+        "source": "https://odds-api.io/integrations/bet365"
+      }
+    ],
+    "bet365": {
+      "name": "OR (order) / IR",
+      "confidence": "guess"
+    },
+    "notes": "PA order (OR) is home, draw, away (https://betsapi.com/docs/bet365/faq.html). `IR:\"O\"` appears on an Over selection (https://betsapi.com/docs/samples/bet365_event.basketball.json) - meaning inferred."
+  },
+  {
+    "group": "Selection",
+    "canonical": "selection.line",
+    "type": "decimal",
+    "description": "Handicap or total for this selection.",
+    "aliases": [
+      {
+        "name": "point",
+        "source": "https://the-odds-api.com/liveapi/guides/v4/"
+      },
+      {
+        "name": "hdp",
+        "source": "https://odds-api.io/integrations/bet365"
+      },
+      {
+        "name": "handicap",
+        "source": "https://docs.sportmonks.com/v3/endpoints-and-entities/entities/odd-and-prediction"
+      },
+      {
+        "name": "name '+1.0' (asian)",
+        "source": "https://betsapi.com/docs/samples/bet365_prematch_odds.json"
+      }
+    ],
+    "bet365": {
+      "name": "HA (raw) / HD (formatted) / ln (slip)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "notes": "Sportmonks keeps `original_label` because for bet365 the away handicap is the inverse of the home one (https://docs.sportmonks.com/v3/endpoints-and-entities/entities/odd-and-prediction). HD may hold split lines 'a,b' (https://github.com/alxrdk/bet365-websocket-parser/blob/main/proto.py)."
+  },
+  {
+    "group": "Selection",
+    "canonical": "selection.isSuspended",
+    "type": "boolean",
+    "description": "Selection (or its market) cannot currently be bet.",
+    "aliases": [
+      {
+        "name": "suspended",
+        "source": "https://docs.sportmonks.com/v3/endpoints-and-entities/entities/odd-and-prediction"
+      },
+      {
+        "name": "active=false",
+        "source": "https://oddspapi.io/blog/?p=44"
+      }
+    ],
+    "bet365": {
+      "name": "SU",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/faq.html"
+    },
+    "notes": "'SU=1 you can NOT bet on it' (https://betsapi.com/docs/bet365/faq.html). SU appears on MA and PA records."
+  },
+  {
+    "group": "Selection",
+    "canonical": "selection.player",
+    "type": "object {id, name}",
+    "description": "Player for player-prop selections.",
+    "aliases": [
+      {
+        "name": "player_id",
+        "source": "https://developer.opticodds.com/reference/get_fixtures-odds"
+      },
+      {
+        "name": "description (player name)",
+        "source": "https://the-odds-api.com/liveapi/guides/v4/"
+      },
+      {
+        "name": "label 'Jalen Brunson (Points)'",
+        "source": "https://odds-api.io/integrations/bet365"
+      },
+      {
+        "name": "statEntityID",
+        "source": "https://sportsgameodds.com/docs/data-types/odds"
+      }
+    ],
+    "bet365": {
+      "name": "pid / mid (playerID / matchId)",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+    },
+    "notes": "bet365's slip builder adds `pid=` and `mid=` when partType is 'S' - meaning inferred from variable names. Player-prop market naming on bet365 not verified."
+  },
+  {
+    "group": "Price",
+    "canonical": "price.fractional",
+    "type": "string 'n/d'",
+    "description": "Native bet365 price (e.g. '11/10', '2/1').",
+    "aliases": [
+      {
+        "name": "fractional",
+        "source": "https://docs.sportmonks.com/v3/endpoints-and-entities/entities/odd-and-prediction"
+      },
+      {
+        "name": "oddsFractional",
+        "source": "https://apify.com/crawloop/bet365-odds-scraper.md"
+      },
+      {
+        "name": "odds_fractional",
+        "source": "https://apify.com/zen-studio/bet365-real-time-odds"
+      }
+    ],
+    "bet365": {
+      "name": "OD (feed) / o (slip) / od (slip response)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/faq.html"
+    },
+    "notes": "bet365's feed and slip carry fractional strings in every region. 'EVS'/evens handled as 1/1 (https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts)."
+  },
+  {
+    "group": "Price",
+    "canonical": "price.decimal",
+    "type": "decimal",
+    "description": "Decimal odds.",
+    "aliases": [
+      {
+        "name": "price (default decimal)",
+        "source": "https://the-odds-api.com/liveapi/guides/v4/"
+      },
+      {
+        "name": "odds",
+        "source": "https://betsapi.com/docs/samples/bet365_prematch_odds.json"
+      },
+      {
+        "name": "value / dp3",
+        "source": "https://docs.sportmonks.com/v3/endpoints-and-entities/entities/odd-and-prediction"
+      },
+      {
+        "name": "odd",
+        "source": "https://www.api-football.com/documentation-v3"
+      },
+      {
+        "name": "oddsDecimal",
+        "source": "https://apify.com/crawloop/bet365-odds-scraper.md"
+      }
+    ],
+    "bet365": {
+      "name": "(derived 1 + n/d)",
+      "confidence": "guess"
+    },
+    "notes": "Derived: 2/1 -> 3.0 (https://betsapi.com/docs/bet365/faq.html). Parsers differ on rounding (3 dp https://github.com/alxrdk/bet365-websocket-parser/blob/main/proto.py; 2 dp https://github.com/dalimoussa/scrape-test/blob/main/local_api.py) - keep the fraction as source of truth."
+  },
+  {
+    "group": "Price",
+    "canonical": "price.american",
+    "type": "integer",
+    "description": "American (moneyline) odds.",
+    "aliases": [
+      {
+        "name": "price with oddsFormat=american",
+        "source": "https://the-odds-api.com/liveapi/guides/v4/"
+      },
+      {
+        "name": "american",
+        "source": "https://docs.sportmonks.com/v3/endpoints-and-entities/entities/odd-and-prediction"
+      },
+      {
+        "name": "odds '-108'",
+        "source": "https://sportsgameodds.com/bookmakers/bet365"
+      },
+      {
+        "name": "price (AMERICAN default)",
+        "source": "https://developer.opticodds.com/docs/odds-api-getting-started-guide.md"
+      },
+      {
+        "name": "oddsAmerican",
+        "source": "https://apify.com/crawloop/bet365-odds-scraper.md"
+      }
+    ],
+    "bet365": {
+      "name": "(derived)",
+      "confidence": "guess"
+    },
+    "notes": "US site displays American; no public bet365 field. Promo terms quote American thresholds (-500, -1000)."
+  },
+  {
+    "group": "Price",
+    "canonical": "price.base",
+    "type": "string 'n/d'",
+    "description": "Pre-boost price when a Bet Boost/Super Boost applies.",
+    "aliases": [
+      {
+        "name": "BOdds (boosted odds in slip)",
+        "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+      }
+    ],
+    "bet365": {
+      "name": "BO (BASE_ODDS) / baseOdds",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "notes": "Slip sends base odds as `o=` and current odds as `BOdds=` when they differ (https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158)."
+  },
+  {
+    "group": "Price",
+    "canonical": "price.previous",
+    "type": "string",
+    "description": "Earlier price, for showing movement and price-change checks.",
+    "aliases": [
+      {
+        "name": "pv (slip; equals o in captures)",
+        "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+      }
+    ],
+    "bet365": {
+      "name": "OH (ODDS_HISTORY)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "notes": ""
+  },
+  {
+    "group": "Price",
+    "canonical": "price.updatedAt",
+    "type": "datetime",
+    "description": "When the price last changed.",
+    "aliases": [
+      {
+        "name": "last_update",
+        "source": "https://the-odds-api.com/liveapi/guides/v4/"
+      },
+      {
+        "name": "updatedAt",
+        "source": "https://odds-api.io/integrations/bet365"
+      },
+      {
+        "name": "timestamp",
+        "source": "https://developer.opticodds.com/reference/get_fixtures-odds"
+      },
+      {
+        "name": "latest_bookmaker_update",
+        "source": "https://docs.sportmonks.com/v3/endpoints-and-entities/entities/odd-and-prediction"
+      }
+    ],
+    "bet365": {
+      "name": "TI",
+      "confidence": "guess"
+    },
+    "notes": "Feed deltas carry no per-price time; TI is a server timestamp on some records (https://github.com/alxrdk/bet365-websocket-parser/blob/main/proto.py)."
+  },
+  {
+    "group": "BetSlip/Leg",
+    "canonical": "slip.legs",
+    "type": "array<Leg>",
+    "description": "Selections on the slip.",
+    "aliases": [
+      {
+        "name": "bt[] (slip response)",
+        "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+      }
+    ],
+    "bet365": {
+      "name": "ns",
+      "confidence": "confirmed",
+      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+    },
+    "notes": "`ns` is a compact string: legs joined by `||`, pairs by `#`, `key=value`; part before `|TP=` describes the selection, after it carries stake (https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts, https://github.com/KleberBarilli/slip-mate/blob/main/test/bet365-parser.test.js)."
+  },
+  {
+    "group": "BetSlip/Leg",
+    "canonical": "leg.eventId",
+    "type": "string",
+    "description": "Fixture id of the leg.",
+    "aliases": [
+      {
+        "name": "FI",
+        "source": "https://betsapi.com/docs/bet365/fields.html"
+      }
+    ],
+    "bet365": {
+      "name": "f",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+    },
+    "notes": ""
+  },
+  {
+    "group": "BetSlip/Leg",
+    "canonical": "leg.selectionId",
+    "type": "string",
+    "description": "Participant id of the leg.",
+    "aliases": [
+      {
+        "name": "PA.ID",
+        "source": "https://betsapi.com/docs/samples/bet365_inplay.json"
+      }
+    ],
+    "bet365": {
+      "name": "fp",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+    },
+    "notes": ""
+  },
+  {
+    "group": "BetSlip/Leg",
+    "canonical": "leg.sportId",
+    "type": "string",
+    "description": "Classification (sport) id of the leg.",
+    "aliases": [
+      {
+        "name": "sport_id",
+        "source": "https://betsapi.com/docs/GLOSSARY.html"
+      }
+    ],
+    "bet365": {
+      "name": "c (classificationID)",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+    },
+    "notes": "Third-party code hard-codes c=1 for soccer (https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts)."
+  },
+  {
+    "group": "BetSlip/Leg",
+    "canonical": "leg.odds",
+    "type": "string 'n/d'",
+    "description": "Price the customer is taking for this leg.",
+    "aliases": [
+      {
+        "name": "od",
+        "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+      }
+    ],
+    "bet365": {
+      "name": "o",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+    },
+    "notes": "Base odds if boosted (see price.base)."
+  },
+  {
+    "group": "BetSlip/Leg",
+    "canonical": "leg.line",
+    "type": "string",
+    "description": "Handicap/total taken for this leg.",
+    "aliases": [
+      {
+        "name": "hd / ha (slip response)",
+        "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+      }
+    ],
+    "bet365": {
+      "name": "ln",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+    },
+    "notes": "Omitted for 1X2. When a base handicap exists the current one goes in `Inc=` (https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158)."
+  },
+  {
+    "group": "BetSlip/Leg",
+    "canonical": "leg.partType",
+    "type": "enum normal|player|...",
+    "description": "Kind of selection.",
+    "aliases": [],
+    "bet365": {
+      "name": "pt (partType: N, S)",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+    },
+    "notes": "`pt=N` in every captured single; 'S' adds pid/mid."
+  },
+  {
+    "group": "BetSlip/Leg",
+    "canonical": "leg.selectionAuth",
+    "type": "string (opaque)",
+    "description": "Server token for the leg returned by add-to-slip; required to place.",
+    "aliases": [],
+    "bet365": {
+      "name": "sa",
+      "confidence": "confirmed",
+      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+    },
+    "notes": "Comes from addbet `bt[].sa` ('selection auth' per https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts)."
+  },
+  {
+    "group": "BetSlip/Leg",
+    "canonical": "leg.eachWay",
+    "type": "boolean",
+    "description": "Each-way flag.",
+    "aliases": [],
+    "bet365": {
+      "name": "ew",
+      "confidence": "confirmed",
+      "source": "https://github.com/willowTank/SuperbetPlacer/blob/main/NewBet365Leader/Controller/BetController.cs#L713-L761"
+    },
+    "notes": "`ew=1` (https://github.com/willowTank/SuperbetPlacer/blob/main/NewBet365Leader/Controller/BetController.cs#L713-L761)."
+  },
+  {
+    "group": "BetSlip/Leg",
+    "canonical": "slip.betType",
+    "type": "enum single|parlay|round_robin|system|teaser|if_bet|reverse_if_bet|sgp|sgp_plus",
+    "description": "Bet structure.",
+    "aliases": [
+      {
+        "name": "Straight / Parlay / Round Robin (2-8 Play Parlay)",
+        "source": "https://extra.nj.bet365.com/bet-calculator/us"
+      },
+      {
+        "name": "Double / Treble / Trixie / Yankee / Lucky 15 / Heinz / Goliath",
+        "source": "https://extra.z1.bet365.com/bet-calculator/en"
+      },
+      {
+        "name": "Teaser",
+        "source": "https://help.bet365.com/s/en/sports/placing-a-bet"
+      },
+      {
+        "name": "Banker / If Bet / Reverse If Bet",
+        "source": "https://extra.nj.bet365.com/features/us/bet365-bet-builder"
+      }
+    ],
+    "bet365": {
+      "name": "(multiples in mo[])",
+      "confidence": "guess"
+    },
+    "notes": "Receipt carries `mo[]` with bt/st/re per multiple (https://github.com/willowTank/SuperbetPlacer/blob/main/NewBet365Leader/Controller/BetController.cs#L930-L947). Feed/config keys OB = BANKER_OPTION (https://betsapi.com/docs/bet365/fields.html), EM = complex multiples (https://github.com/victorratts13/betJs365/blob/master/index.js#L3329)."
+  },
+  {
+    "group": "BetSlip/Leg",
+    "canonical": "slip.sameGameGroup",
+    "type": "object {eventId, legs[]}",
+    "description": "Same-event combination (Same Game Parlay / Bet Builder).",
+    "aliases": [
+      {
+        "name": "Same Game Parlay / Same Game Parlay+ (US, CA)",
+        "source": "https://help.bet365.com/s/en-us/sports/bet-builder"
+      },
+      {
+        "name": "Bet Builder (UK)",
+        "source": "https://help.bet365.com/s/en-gb/sports/bet-boost"
+      },
+      {
+        "name": "Crear Apuesta (ES)",
+        "source": "https://www.eurosport.es/apuestas/bet365/"
+      }
+    ],
+    "bet365": {
+      "name": "betBuilder",
+      "confidence": "guess"
+    },
+    "notes": "US: max 12 selections, max 6 players per team; help URL slug is still `bet-builder` (https://help.bet365.com/s/en-us/sports/bet-builder)."
+  },
+  {
+    "group": "BetSlip/Leg",
+    "canonical": "slip.id",
+    "type": "string",
+    "description": "Server-side slip session id issued on add-to-slip.",
+    "aliases": [
+      {
+        "name": "betGuid (placebet query param)",
+        "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+      }
+    ],
+    "bet365": {
+      "name": "bg",
+      "confidence": "confirmed",
+      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+    },
+    "notes": "Flow: POST /BetsWebAPI/addbet -> POST /BetsWebAPI/placebet?betGuid=<bg>&c=<cc>&p=<pc> (https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts; also https://github.com/victorratts13/bet365-api/blob/master/configs.php)."
+  },
+  {
+    "group": "BetSlip/Leg",
+    "canonical": "slip.tokens",
+    "type": "object {c, p}",
+    "description": "Opaque values echoed from add-to-slip into place-bet.",
+    "aliases": [],
+    "bet365": {
+      "name": "cc / pc",
+      "confidence": "confirmed",
+      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+    },
+    "notes": "Meaning not stated."
+  },
+  {
+    "group": "BetSlip/Leg",
+    "canonical": "slip.status",
+    "type": "enum ok|reoffer|rejected",
+    "description": "Outcome of add/refresh slip.",
+    "aliases": [],
+    "bet365": {
+      "name": "cs",
+      "confidence": "confirmed",
+      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+    },
+    "notes": "cs=1 OK; cs=2 with `mi:\"selections_changed\"` and a new bg = price/line changed, re-offer at bt[].od (https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts)."
+  },
+  {
+    "group": "BetSlip/Leg",
+    "canonical": "slip.stakeLimits",
+    "type": "object {min, max, maxWinnings}",
+    "description": "Stake bounds for this slip/leg.",
+    "aliases": [
+      {
+        "name": "limits",
+        "source": "https://developer.opticodds.com/reference/get_fixtures-odds"
+      },
+      {
+        "name": "MB (MAX_BET)",
+        "source": "https://betsapi.com/docs/bet365/fields.html"
+      },
+      {
+        "name": "Maximum Winnings ($5,000,000 US)",
+        "source": "https://help.bet365.com/s/en-us/house-rules"
+      },
+      {
+        "name": "min stake £0.10 / €0.10",
+        "source": "https://help.bet365.com/s/en/sports/min-max-stake"
+      }
+    ],
+    "bet365": {
+      "name": "ms / rs (in bt[])",
+      "confidence": "confirmed",
+      "source": "https://github.com/willowTank/SuperbetPlacer/blob/main/NewBet365Leader/Controller/BetUIController.cs#L705-L830"
+    },
+    "notes": "On sr=11, `bt[0].rs` = offered max stake; `ms`=0 means market suspended (https://github.com/willowTank/SuperbetPlacer/blob/main/NewBet365Leader/Controller/BetUIController.cs#L705-L830). US min wager $0.10 (https://help.bet365.com/s/en-us/house-rules)."
+  },
+  {
+    "group": "BetRequest",
+    "canonical": "request.stake",
+    "type": "object {perLine, total}",
+    "description": "Stake per line (unit) and total.",
+    "aliases": [],
+    "bet365": {
+      "name": "st / ust",
+      "confidence": "confirmed",
+      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+    },
+    "notes": "`st` = stake, `ust` = unit stake (always equal for singles in captures; meaning of ust inferred)."
+  },
+  {
+    "group": "BetRequest",
+    "canonical": "request.expectedReturn",
+    "type": "decimal",
+    "description": "To-return figure the client computed (stake x decimal odds).",
+    "aliases": [
+      {
+        "name": "to return (UI)",
+        "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+      }
+    ],
+    "bet365": {
+      "name": "tr",
+      "confidence": "confirmed",
+      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+    },
+    "notes": "Truncated not rounded: 0.50 @ 3/4 -> 0.87 (https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts)."
+  },
+  {
+    "group": "BetRequest",
+    "canonical": "request.acceptPriceChanges",
+    "type": "enum none|any|higher",
+    "description": "Whether to accept a changed price/line at placement.",
+    "aliases": [],
+    "bet365": {
+      "name": "aa",
+      "confidence": "confirmed",
+      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+    },
+    "notes": "`aa=y` accept; captures send literal `aa=null` otherwise (https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts). Server may also re-offer via cs=2."
+  },
+  {
+    "group": "BetRequest",
+    "canonical": "request.useBonusBets",
+    "type": "boolean | {amount}",
+    "description": "Fund the stake (partly) from Bonus Bets / Bet Credits.",
+    "aliases": [
+      {
+        "name": "Use Bonus Bet (slip label)",
+        "source": "https://rotogrinders.com/sports-betting/how-do-bet365-bonus-bets-work"
+      }
+    ],
+    "bet365": {
+      "name": "fb",
+      "confidence": "guess"
+    },
+    "notes": "`fb=` appears in a 2024 bot's slip string (https://github.com/willowTank/SuperbetPlacer/blob/main/NewBet365Leader/Controller/BetController.cs#L713-L761) but is filled with the returns value; 2026 code says the real request has no fb (https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts). Treat as unknown."
+  },
+  {
+    "group": "BetRequest",
+    "canonical": "request.channel",
+    "type": "string",
+    "description": "Client/channel tag.",
+    "aliases": [],
+    "bet365": {
+      "name": "betsource / tagType",
+      "confidence": "confirmed",
+      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+    },
+    "notes": "e.g. betsource=FlashInPLay, tagType=WindowsDesktopBrowser, bs=99, qb=1 (https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts)."
+  },
+  {
+    "group": "BetRequest",
+    "canonical": "request.idempotencyKey",
+    "type": "string (uuid)",
+    "description": "Client key so a retried placement cannot double-bet.",
+    "aliases": [
+      {
+        "name": "X-Request-Id (header)",
+        "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/account.ts"
+      }
+    ],
+    "bet365": {
+      "name": "(none public)",
+      "confidence": "guess"
+    },
+    "notes": "X-Request-Id is a per-page-load UUID in captures, not documented as idempotency. The canonical model should require one."
+  },
+  {
+    "group": "BetReceipt",
+    "canonical": "receipt.betRef",
+    "type": "string",
+    "description": "Bet reference / receipt id.",
+    "aliases": [
+      {
+        "name": "bt[0].tr used as bet id (2024)",
+        "source": "https://github.com/willowTank/SuperbetPlacer/blob/main/NewBet365Leader/Controller/BetUIController.cs#L705-L830"
+      }
+    ],
+    "bet365": {
+      "name": "br",
+      "confidence": "confirmed",
+      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/controllers/nodelay.controller.ts#L1208-L1227"
+    },
+    "notes": "2026 code: `br` = bet receipt. Conflicts with 2024 code; tr is also the to-return key."
+  },
+  {
+    "group": "BetReceipt",
+    "canonical": "receipt.resultCode",
+    "type": "integer",
+    "description": "Placement outcome code.",
+    "aliases": [
+      {
+        "name": "RC (RESULT_CODE) / EC (ERROR_CODE)",
+        "source": "https://betsapi.com/docs/bet365/fields.html"
+      }
+    ],
+    "bet365": {
+      "name": "sr",
+      "confidence": "confirmed",
+      "source": "https://github.com/willowTank/SuperbetPlacer/blob/main/NewBet365Leader/Controller/BetUIController.cs#L705-L830"
+    },
+    "notes": "sr: 0 success, -2 session locked, 10 not enough balance, 11 max stake exceeded, 14 odds changed, 19 logged out, 24 per-leg stake limit (https://github.com/willowTank/SuperbetPlacer/blob/main/NewBet365Leader/Controller/BetUIController.cs#L705-L830). `bt[].su`='true' = suspended."
+  },
+  {
+    "group": "BetReceipt",
+    "canonical": "receipt.message",
+    "type": "string",
+    "description": "Machine message accompanying status.",
+    "aliases": [],
+    "bet365": {
+      "name": "mi",
+      "confidence": "confirmed",
+      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+    },
+    "notes": "e.g. 'selections_changed'."
+  },
+  {
+    "group": "BetReceipt",
+    "canonical": "receipt.totalStake",
+    "type": "decimal",
+    "description": "Total stake accepted.",
+    "aliases": [],
+    "bet365": {
+      "name": "ts",
+      "confidence": "confirmed",
+      "source": "https://github.com/willowTank/SuperbetPlacer/blob/main/NewBet365Leader/Controller/BetUIController.cs#L705-L830"
+    },
+    "notes": ""
+  },
+  {
+    "group": "BetReceipt",
+    "canonical": "receipt.acceptedPrice",
+    "type": "object {odds, line}",
+    "description": "Price and line actually struck.",
+    "aliases": [],
+    "bet365": {
+      "name": "bt[].od / bt[].pt[].hd|ha",
+      "confidence": "confirmed",
+      "source": "https://github.com/Mateuus/arbprime_backend/blob/master/src/betbot/bet365/betslip.ts"
+    },
+    "notes": ""
+  },
+  {
+    "group": "BetReceipt",
+    "canonical": "receipt.potentialReturn",
+    "type": "decimal",
+    "description": "Potential return if all legs win.",
+    "aliases": [
+      {
+        "name": "re (per multiple in mo[])",
+        "source": "https://github.com/willowTank/SuperbetPlacer/blob/main/NewBet365Leader/Controller/BetController.cs#L930-L947"
+      }
+    ],
+    "bet365": {
+      "name": "RE (BET_RETURNS)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "notes": "Meaning of `re` inferred."
+  },
+  {
+    "group": "BetReceipt",
+    "canonical": "receipt.placedAt",
+    "type": "datetime",
+    "description": "Placement timestamp.",
+    "aliases": [],
+    "bet365": {
+      "name": "placedDate",
+      "confidence": "guess"
+    },
+    "notes": "No public field."
+  },
+  {
+    "group": "OpenBet/Settlement",
+    "canonical": "bet.status",
+    "type": "enum open|won|lost|void|push|cashed_out|partially_cashed_out|early_paid",
+    "description": "Current state of a placed bet.",
+    "aliases": [
+      {
+        "name": "pending wagers",
+        "source": "https://www.law.cornell.edu/regulations/new-jersey/N-J-A-C-13-69O-1-2"
+      },
+      {
+        "name": "push / no action",
+        "source": "https://www.bet365.com/promos/en-us/home/open-account-global-offer"
+      },
+      {
+        "name": "Cashed Out",
+        "source": "https://help.bet365.com/s/en-us/sports/cash-out"
+      }
+    ],
+    "bet365": {
+      "name": "betStatus",
+      "confidence": "guess"
+    },
+    "notes": "No public open-bets payload. Config switches: CB/OP/OB/SB (my bets, open bets pull, open bets enabled, settled bets disabled) (https://github.com/victorratts13/betJs365/blob/master/index.js#L3377, https://betsapi.com/docs/bet365/fields.html). BO = OPEN_BETS_COUNT."
+  },
+  {
+    "group": "OpenBet/Settlement",
+    "canonical": "bet.stake",
+    "type": "decimal",
+    "description": "Stake on the open/settled bet.",
+    "aliases": [],
+    "bet365": {
+      "name": "ST (STAKE)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "notes": "ST is overloaded (also STAT)."
+  },
+  {
+    "group": "OpenBet/Settlement",
+    "canonical": "bet.returns",
+    "type": "decimal",
+    "description": "Return paid or potential return.",
+    "aliases": [],
+    "bet365": {
+      "name": "RE (BET_RETURNS)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "notes": ""
+  },
+  {
+    "group": "OpenBet/Settlement",
+    "canonical": "bet.legs[].result",
+    "type": "enum pending|won|lost|void|push",
+    "description": "Per-leg result.",
+    "aliases": [
+      {
+        "name": "winning",
+        "source": "https://docs.sportmonks.com/v3/endpoints-and-entities/entities/odd-and-prediction"
+      }
+    ],
+    "bet365": {
+      "name": "legResult",
+      "confidence": "guess"
+    },
+    "notes": "SGP: any void/push leg voids the whole SGP, except recalculated player markets on some sports (https://help.bet365.com/s/en-us/sports/bet-builder)."
+  },
+  {
+    "group": "OpenBet/Settlement",
+    "canonical": "bet.settledAt",
+    "type": "datetime",
+    "description": "Settlement time.",
+    "aliases": [],
+    "bet365": {
+      "name": "settledDate",
+      "confidence": "guess"
+    },
+    "notes": ""
+  },
+  {
+    "group": "OpenBet/Settlement",
+    "canonical": "bet.history",
+    "type": "object {from, to, items[]}",
+    "description": "Settled-bet history / statements.",
+    "aliases": [
+      {
+        "name": "account statements",
+        "source": "https://www.law.cornell.edu/regulations/new-jersey/N-J-A-C-13-69O-1-2"
+      },
+      {
+        "name": "gaming history",
+        "source": "https://www.agco.ca/book/export/html/245361"
+      }
+    ],
+    "bet365": {
+      "name": "HI (BET_HISTORY)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "notes": "BD = PULL_BET_DATA (https://betsapi.com/docs/bet365/fields.html)."
+  },
+  {
+    "group": "OpenBet/Settlement",
+    "canonical": "bet.earlyPayout",
+    "type": "object {applied, rule}",
+    "description": "Whether an Early Payout offer settled the bet early.",
+    "aliases": [
+      {
+        "name": "2 Goals Ahead Early Payout",
+        "source": "https://www.bet365.com/promos/en-us/home/early-payout-offer"
+      },
+      {
+        "name": "Early Payout",
+        "source": "https://help.bet365.com/s/en-us/sports/early-payout-offer"
+      }
+    ],
+    "bet365": {
+      "name": "earlyPayout",
+      "confidence": "guess"
+    },
+    "notes": "Offer does not apply if the bet was cashed out (https://www.bet365.com/promos/en-us/home/early-payout-offer)."
+  },
+  {
+    "group": "CashOut",
+    "canonical": "cashOut.available",
+    "type": "boolean",
+    "description": "Cash out currently offered on the bet.",
+    "aliases": [
+      {
+        "name": "Cash Out",
+        "source": "https://help.bet365.com/s/en-us/sports/cash-out"
+      }
+    ],
+    "bet365": {
+      "name": "CB (CLOSE_BETS_ENABLED)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "notes": "bet365 internally calls cash out 'close bet' (inferred from keys). US: only if value > Bonus Bets used (https://help.bet365.com/s/en-us/sports/cash-out)."
+  },
+  {
+    "group": "CashOut",
+    "canonical": "cashOut.value",
+    "type": "decimal",
+    "description": "Current full cash-out amount.",
+    "aliases": [],
+    "bet365": {
+      "name": "CR (CLOSE_BET_RETURNS)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "notes": "Value excludes any Bonus Bets stake (https://www.bet365.com/promos/en-us/home/open-account-global-offer)."
+  },
+  {
+    "group": "CashOut",
+    "canonical": "cashOut.partialAvailable",
+    "type": "boolean",
+    "description": "Partial cash out offered.",
+    "aliases": [],
+    "bet365": {
+      "name": "PC (PARTIAL_CASHOUT_AVAILABLE)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "notes": ""
+  },
+  {
+    "group": "CashOut",
+    "canonical": "cashOut.partialAmount",
+    "type": "decimal",
+    "description": "Amount requested in a partial cash out.",
+    "aliases": [],
+    "bet365": {
+      "name": "partialCashOutValue",
+      "confidence": "guess"
+    },
+    "notes": "After partial cash out only the remaining active stake counts for promos (https://www.bet365.com/promos/en-us/home/open-account-global-offer)."
+  },
+  {
+    "group": "CashOut",
+    "canonical": "cashOut.autoRule",
+    "type": "object {targetValue}",
+    "description": "Automatic cash out when value reaches a target.",
+    "aliases": [
+      {
+        "name": "Auto Cash Out",
+        "source": "https://www.gambling.com/uk/news/bet365-launches-brand-new-auto-cash-out-feature-241900"
+      }
+    ],
+    "bet365": {
+      "name": "autoCashOut",
+      "confidence": "guess"
+    },
+    "notes": "No bet365 help text retrieved."
+  },
+  {
+    "group": "CashOut",
+    "canonical": "cashOut.result",
+    "type": "enum success|price_changed|suspended|unavailable",
+    "description": "Outcome of a cash-out request.",
+    "aliases": [
+      {
+        "name": "Cash Out request may be unsuccessful",
+        "source": "https://help.bet365.com/s/en-us/sports/cash-out"
+      }
+    ],
+    "bet365": {
+      "name": "(RC result code?)",
+      "confidence": "guess"
+    },
+    "notes": "Help: request may fail if odds change or market suspends; cashed-out bets cannot be reinstated (https://help.bet365.com/s/en-us/sports/cash-out)."
+  },
+  {
+    "group": "CashOut",
+    "canonical": "editBet",
+    "type": "object {available, add[], remove[], swap[]}",
+    "description": "Edit Bet: change selections; settles via cash out and re-places.",
+    "aliases": [
+      {
+        "name": "Edit Bet",
+        "source": "https://igamingbusiness.com/tech-innovation/bet365-unveils-new-edit-bet-option/"
+      },
+      {
+        "name": "Editar apuesta (ES)",
+        "source": "https://www.eurosport.es/apuestas/bet365/"
+      }
+    ],
+    "bet365": {
+      "name": "EE / editBetModel",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L3377"
+    },
+    "notes": "Config `EE` != '1' enables edit bets; `editBetsComplexMultiplesEnabled`; edit model keys legs by `BS{FI}-{ID}` (https://github.com/victorratts13/betJs365/blob/master/index.js#L5104). Edited qualifying bets may void promos (https://www.bet365.com/olpc/en/198/40/2/open-account)."
+  },
+  {
+    "group": "Promotion/BonusBet",
+    "canonical": "promo.name",
+    "type": "string",
+    "description": "Offer headline.",
+    "aliases": [
+      {
+        "name": "Bet $10 Get $200 in Bonus Bets",
+        "source": "https://www.bet365.com/promos/en-us/home/open-account-global-offer"
+      },
+      {
+        "name": "Bet £10 Get £30 in Free Bets",
+        "source": "https://www.tntsports.co.uk/betting/bet365/code/"
+      }
+    ],
+    "bet365": {
+      "name": "offerName",
+      "confidence": "guess"
+    },
+    "notes": "Promo ids not public."
+  },
+  {
+    "group": "Promotion/BonusBet",
+    "canonical": "promo.type",
+    "type": "enum welcome|bet_boost|super_boost|profit_boost|parlay_boost|early_payout|safety_net",
+    "description": "Offer family.",
+    "aliases": [
+      {
+        "name": "Bet Boost / Super Boost",
+        "source": "https://help.bet365.com/s/en-gb/sports/bet-boost"
+      },
+      {
+        "name": "Profit Boost",
+        "source": "https://help.bet365.com/s/en-us/sports/winnings-boost"
+      },
+      {
+        "name": "100% Parlay Boost",
+        "source": "https://help.bet365.com/s/en-us/sports/accumulator-offer"
+      },
+      {
+        "name": "100% Acca Boost",
+        "source": "https://help.bet365.com/s/en/sports/accumulator-offer"
+      },
+      {
+        "name": "First Bet Safety Net",
+        "source": "https://help.bet365.com/s/en-us/generic-snb-tcs"
+      },
+      {
+        "name": "Early Payout",
+        "source": "https://help.bet365.com/s/en-us/sports/early-payout-offer"
+      }
+    ],
+    "bet365": {
+      "name": "offerType",
+      "confidence": "guess"
+    },
+    "notes": "User model has `offerType` (https://github.com/victorratts13/betJs365/blob/master/index.js#L2900) - meaning unknown."
+  },
+  {
+    "group": "Promotion/BonusBet",
+    "canonical": "promo.claim",
+    "type": "object {optIn, claimWithinDays, settleWithinDays}",
+    "description": "How and when the offer must be claimed and qualified.",
+    "aliases": [
+      {
+        "name": "claim your promo within 30 days of registering",
+        "source": "https://www.bet365.com/promos/en-us/home/open-account-global-offer"
+      },
+      {
+        "name": "player opt-in",
+        "source": "https://www.agco.ca/book/export/html/245361"
+      }
+    ],
+    "bet365": {
+      "name": "(terms text)",
+      "confidence": "guess"
+    },
+    "notes": "US: claim within 30 days, qualifying bets settle within 30 days (https://www.bet365.com/promos/en-us/home/open-account-global-offer)."
+  },
+  {
+    "group": "Promotion/BonusBet",
+    "canonical": "promo.minOdds",
+    "type": "price",
+    "description": "Minimum odds of a qualifying bet/leg.",
+    "aliases": [
+      {
+        "name": "-500 or greater (US)",
+        "source": "https://www.bet365.com/promos/en-us/home/open-account-global-offer"
+      },
+      {
+        "name": "1/5 (1.20) (UK)",
+        "source": "https://news.bet365.com/en-gb/article/bet365-bonus-code-uk365-tottenham-v-chelsea/2025103108444274407"
+      },
+      {
+        "name": "1.50 (ES)",
+        "source": "https://www.eurosport.es/apuestas/bet365/"
+      }
+    ],
+    "bet365": {
+      "name": "minOdds",
+      "confidence": "guess"
+    },
+    "notes": "Expressed in each region's default format."
+  },
+  {
+    "group": "Promotion/BonusBet",
+    "canonical": "promo.qualifyingStake",
+    "type": "object {min, max}",
+    "description": "Qualifying stake bounds.",
+    "aliases": [
+      {
+        "name": "qualifying $10 bet",
+        "source": "https://apps.apple.com/app/id1465717844"
+      },
+      {
+        "name": "qualifying bet of up to $1,000",
+        "source": "https://help.bet365.com/s/en-us/generic-snb-tcs"
+      }
+    ],
+    "bet365": {
+      "name": "(terms text)",
+      "confidence": "guess"
+    },
+    "notes": ""
+  },
+  {
+    "group": "Promotion/BonusBet",
+    "canonical": "promo.reward",
+    "type": "object {amount, currency, kind: bonus_bets|bet_credits|boost_pct|refund}",
+    "description": "What the customer receives.",
+    "aliases": [
+      {
+        "name": "$200 in Bonus Bets",
+        "source": "https://www.bet365.com/promos/en-us/home/open-account-global-offer"
+      },
+      {
+        "name": "Free Bets paid as Bet Credits",
+        "source": "https://www.sportsmole.co.uk/online/bet365/code/"
+      }
+    ],
+    "bet365": {
+      "name": "(terms text)",
+      "confidence": "guess"
+    },
+    "notes": ""
+  },
+  {
+    "group": "Promotion/BonusBet",
+    "canonical": "promo.exclusions",
+    "type": "array enum cashed_out|edited|bonus_bet_funded|boosted|push|no_action|payment_method",
+    "description": "What disqualifies a bet.",
+    "aliases": [
+      {
+        "name": "cashed-out / Bonus Bets / boosted / push bets don't count",
+        "source": "https://www.bet365.com/promos/en-us/home/open-account-global-offer"
+      },
+      {
+        "name": "Edit Bet voids promo",
+        "source": "https://www.bet365.com/olpc/en/198/40/2/open-account"
+      },
+      {
+        "name": "PayPal / paysafecard exclusions (UK)",
+        "source": "https://www.tntsports.co.uk/betting/bet365/code/"
+      }
+    ],
+    "bet365": {
+      "name": "(terms text)",
+      "confidence": "guess"
+    },
+    "notes": ""
+  },
+  {
+    "group": "Promotion/BonusBet",
+    "canonical": "bonusBet.expiresAt",
+    "type": "datetime",
+    "description": "Expiry of a Bonus Bet / Bet Credit grant.",
+    "aliases": [
+      {
+        "name": "Bonus Bets expire 7 days after they are added",
+        "source": "https://www.bet365.com/promos/en-us/home/open-account-global-offer"
+      },
+      {
+        "name": "Bet Credits will expire 7 days after...",
+        "source": "https://news.bet365.com/en-gb/article/bet365-bonus-code-uk365-liverpool-v-man-utd/2025101710183071529"
+      }
+    ],
+    "bet365": {
+      "name": "expiryDate",
+      "confidence": "guess"
+    },
+    "notes": ""
+  },
+  {
+    "group": "Promotion/BonusBet",
+    "canonical": "bonusBet.stakeReturned",
+    "type": "boolean (false)",
+    "description": "Whether the bonus stake is included in returns.",
+    "aliases": [
+      {
+        "name": "Returns exclude Bet Credits stake",
+        "source": "https://www.sportsmole.co.uk/online/bet365/code/"
+      },
+      {
+        "name": "Bonus Bet wager excluded from returns",
+        "source": "https://rotogrinders.com/sports-betting/how-do-bet365-bonus-bets-work"
+      }
+    ],
+    "bet365": {
+      "name": "(rule)",
+      "confidence": "guess"
+    },
+    "notes": "Example: $20 bonus bet at +200 returns $40 (https://www.bet365.com/promos/en-us/home/open-account-global-offer)."
+  },
+  {
+    "group": "Promotion/BonusBet",
+    "canonical": "bonusBet.eligibility",
+    "type": "object {allowedOnBoosts, allowedInMultiples, cashOutRule, countries[]}",
+    "description": "Where a bonus bet may be used.",
+    "aliases": [
+      {
+        "name": "Super Boosts cannot be funded by Bet Credits",
+        "source": "https://help.bet365.com/s/en-gb/sports/bet-boost"
+      },
+      {
+        "name": "Profit Boost excludes Bonus Bets",
+        "source": "https://help.bet365.com/s/en-us/sports/winnings-boost"
+      }
+    ],
+    "bet365": {
+      "name": "freeBetCountries (config FC)",
+      "confidence": "guess"
+    },
+    "notes": "`freeBetCountries` from config FC exists (https://github.com/victorratts13/betJs365/blob/master/index.js#L3377) but other eligibility fields are not public."
+  },
+  {
+    "group": "Promotion/BonusBet",
+    "canonical": "boost.terms",
+    "type": "object {percentByLegs[], maxBoost, legMinOdds}",
+    "description": "Parlay/Acca boost schedule and limits.",
+    "aliases": [
+      {
+        "name": "2.5%-100% for 2-20 legs, max $150,000, legs below -1000 excluded",
+        "source": "https://help.bet365.com/s/en-us/sports/accumulator-offer"
+      },
+      {
+        "name": "max £100,000, legs below 1/10 excluded",
+        "source": "https://help.bet365.com/s/en/sports/accumulator-offer"
+      }
+    ],
+    "bet365": {
+      "name": "(terms text)",
+      "confidence": "guess"
+    },
+    "notes": "One regional page says 1.20 instead of 1.10 - conflict."
+  },
+  {
+    "group": "Promotion/BonusBet",
+    "canonical": "earlyPayout.trigger",
+    "type": "object {sport, margin, market}",
+    "description": "Lead that triggers Early Payout.",
+    "aliases": [
+      {
+        "name": "NFL 17 pts, NBA 20, MLB 5 runs, NHL 3 goals, soccer 2 goals",
+        "source": "https://news.bet365.com/en-us/article/bet365-early-payouts-rules-for-mlb-nfl-wnba-ncaaf-nhl-nba-ncaab-soccer-cfl/2025111918544324796"
+      }
+    ],
+    "bet365": {
+      "name": "(terms text)",
+      "confidence": "guess"
+    },
+    "notes": "Pre-game Money Line only (US)."
+  },
+  {
+    "group": "Promotion/BonusBet",
+    "canonical": "promo.wageringRequirement",
+    "type": "number (multiplier)",
+    "description": "Times bonus must be re-staked before withdrawal.",
+    "aliases": [
+      {
+        "name": "wagering requirement cap 10x (UK, 19 Jan 2026)",
+        "source": "https://www.gamblingcommission.gov.uk/news/article/gambling-promotions-to-be-safer-and-simpler"
+      },
+      {
+        "name": "requisitos de apuesta disclosure (ES)",
+        "source": "https://www.boe.es/eli/es/rd/2020/11/03/958/con"
+      }
+    ],
+    "bet365": {
+      "name": "stakeRolloverRequirement",
+      "confidence": "guess"
+    },
+    "notes": "Legacy balance field `stakeRolloverRequirement` (https://github.com/victorratts13/betJs365/blob/master/index.js#L5073-L5077) likely relates."
+  },
+  {
+    "group": "Limits/SaferGambling",
+    "canonical": "limits.deposit",
+    "type": "array {amount, period: day|week|month, currency}",
+    "description": "Deposit limits.",
+    "aliases": [
+      {
+        "name": "deposit limit 24h/7d/1 month",
+        "source": "https://www.gamblingcommission.gov.uk/manual/remote-gambling-and-software-technical-standards/rts-12-financial-limits"
+      },
+      {
+        "name": "daily/weekly/monthly deposit limit",
+        "source": "https://www.nj.gov/lps/ge/docs/Regulations/CHAPTER69O.pdf"
+      },
+      {
+        "name": "€600/€1,500/€3,000 defaults (ES)",
+        "source": "https://www.boe.es/eli/es/rd/2011/11/14/1614/con"
+      },
+      {
+        "name": "Mandatory voluntary deposit limits (AU)",
+        "source": "https://responsiblewagering.com.au/advocacy/national-consumer-protection-framework/"
+      }
+    ],
+    "bet365": {
+      "name": "depositLimit",
+      "confidence": "guess"
+    },
+    "notes": "Most restrictive limit applies (https://www.gamblingcommission.gov.uk/manual/remote-gambling-and-software-technical-standards/rts-12-financial-limits, https://www.agco.ca/book/export/html/245361 2.23)."
+  },
+  {
+    "group": "Limits/SaferGambling",
+    "canonical": "limits.pendingChange",
+    "type": "object {limitType, newAmount, effectiveAt, needsConfirmation}",
+    "description": "A requested limit increase waiting out its cooling-off period.",
+    "aliases": [
+      {
+        "name": "24h cooling-off + positive action (UK)",
+        "source": "https://www.gamblingcommission.gov.uk/manual/remote-gambling-and-software-technical-standards/rts-12-financial-limits"
+      },
+      {
+        "name": "effective after previous period + reaffirm (NJ)",
+        "source": "https://www.nj.gov/lps/ge/docs/Regulations/CHAPTER69O.pdf"
+      },
+      {
+        "name": "cooling-off at least 24 hours (ON)",
+        "source": "https://www.agco.ca/book/export/html/245361"
+      },
+      {
+        "name": "test + 3 days, once per 3 months (ES)",
+        "source": "https://www.boe.es/eli/es/rd/2011/11/14/1614/con"
+      }
+    ],
+    "bet365": {
+      "name": "pendingLimit",
+      "confidence": "guess"
+    },
+    "notes": "Decreases apply immediately everywhere. A connector must never confirm an increase on the user's behalf."
+  },
+  {
+    "group": "Limits/SaferGambling",
+    "canonical": "limits.loss",
+    "type": "array {amount, period}",
+    "description": "Loss limits.",
+    "aliases": [
+      {
+        "name": "loss limits (ON)",
+        "source": "https://www.agco.ca/book/export/html/245361"
+      },
+      {
+        "name": "loss limits (UK, optional)",
+        "source": "https://www.gamblingcommission.gov.uk/manual/remote-gambling-and-software-technical-standards/rts-12-financial-limits"
+      }
+    ],
+    "bet365": {
+      "name": "lossLimit",
+      "confidence": "guess"
+    },
+    "notes": ""
+  },
+  {
+    "group": "Limits/SaferGambling",
+    "canonical": "limits.wager",
+    "type": "array {kind: spend|stake, amount, period}",
+    "description": "Spend (wager) or per-bet stake limits.",
+    "aliases": [
+      {
+        "name": "spend limit (NJ)",
+        "source": "https://www.nj.gov/lps/ge/docs/Regulations/CHAPTER69O.pdf"
+      },
+      {
+        "name": "stake limits (UK, optional)",
+        "source": "https://www.gamblingcommission.gov.uk/manual/remote-gambling-and-software-technical-standards/rts-12-financial-limits"
+      }
+    ],
+    "bet365": {
+      "name": "spendLimit / stakeLimit",
+      "confidence": "guess"
+    },
+    "notes": ""
+  },
+  {
+    "group": "Limits/SaferGambling",
+    "canonical": "limits.time",
+    "type": "object {minutesPerDay}",
+    "description": "Time-based play limit.",
+    "aliases": [
+      {
+        "name": "time-based limit (NJ)",
+        "source": "https://www.nj.gov/lps/ge/docs/Regulations/CHAPTER69O.pdf"
+      }
+    ],
+    "bet365": {
+      "name": "timeLimit",
+      "confidence": "guess"
+    },
+    "notes": ""
+  },
+  {
+    "group": "Limits/SaferGambling",
+    "canonical": "realityCheck.intervalMinutes",
+    "type": "integer",
+    "description": "Reminder interval showing session time.",
+    "aliases": [
+      {
+        "name": "reality check (gaming)",
+        "source": "https://www.gamblingcommission.gov.uk/manual/remote-gambling-and-software-technical-standards/rts-13-time-requirements-and-reality-checks"
+      },
+      {
+        "name": "elapsed session time pop-up every 30 min (NJ)",
+        "source": "https://www.law.cornell.edu/regulations/new-jersey/N-J-A-C-13-69O-1-2"
+      }
+    ],
+    "bet365": {
+      "name": "realityCheckInterval",
+      "confidence": "guess"
+    },
+    "notes": "UK RTS 13 reality checks apply to gaming, not sports betting."
+  },
+  {
+    "group": "Limits/SaferGambling",
+    "canonical": "timeOut",
+    "type": "object {until}",
+    "description": "Short break from betting.",
+    "aliases": [
+      {
+        "name": "time-out 24h/1 week/1 month/up to 6 weeks (UK)",
+        "source": "https://www.gamblingcommission.gov.uk/licensees-and-businesses/lccp/condition/3-3-4-remote-time-out-facility"
+      },
+      {
+        "name": "break 1 day-3 months (ON)",
+        "source": "https://www.agco.ca/book/export/html/245361"
+      },
+      {
+        "name": "suspend no less than 72 hours (NJ)",
+        "source": "https://www.law.cornell.edu/regulations/new-jersey/N-J-A-C-13-69O-1-2"
+      }
+    ],
+    "bet365": {
+      "name": "timeOut",
+      "confidence": "guess"
+    },
+    "notes": "NJ 'cool-off period' cannot be reversed once started (https://www.nj.gov/oag/ge/docs/ProposedRules/oct2026/OnlineResponsibleGamingAdoption10192026.pdf)."
+  },
+  {
+    "group": "Limits/SaferGambling",
+    "canonical": "selfExclusion",
+    "type": "object {scope: operator|national, program, until}",
+    "description": "Self-exclusion state.",
+    "aliases": [
+      {
+        "name": "6-12 months min, up to 5 years (UK)",
+        "source": "https://www.gamblingcommission.gov.uk/licensees-and-businesses/lccp/condition/3-5-4-remote-ordinary-code"
+      },
+      {
+        "name": "BetGuard 6m/1y/5y (ON)",
+        "source": "https://igamingontario.ca/en/news/betguard-centralized-self-exclusion-ontario-igaming"
+      },
+      {
+        "name": "1 or 5 years, lifetime (NJ)",
+        "source": "https://njportal.com/DGE/SelfExclusion/OptIn/Instructions"
+      },
+      {
+        "name": "RGIAJ (ES)",
+        "source": "https://www.ordenacionjuego.es/participantes-juego/juego-seguro/rgiaj"
+      },
+      {
+        "name": "BetStop, min 3 months (AU)",
+        "source": "https://www.betstop.gov.au/what-to-expect/"
+      }
+    ],
+    "bet365": {
+      "name": "selfExclusion",
+      "confidence": "guess"
+    },
+    "notes": "Blocks login/betting; open bets refunded in Ontario (https://www.agco.ca/book/export/html/245361)."
+  },
+  {
+    "group": "Limits/SaferGambling",
+    "canonical": "activityStatement",
+    "type": "object {period, deposits, withdrawals, staked, won, net}",
+    "description": "Activity summary the customer can request or is sent.",
+    "aliases": [
+      {
+        "name": "activity statements (AU)",
+        "source": "https://responsiblewagering.com.au/advocacy/national-consumer-protection-framework/"
+      },
+      {
+        "name": "account statements (NJ)",
+        "source": "https://www.law.cornell.edu/regulations/new-jersey/N-J-A-C-13-69O-1-2"
+      },
+      {
+        "name": "total wagered and won per session (ON)",
+        "source": "https://www.agco.ca/book/export/html/245361"
+      }
+    ],
+    "bet365": {
+      "name": "activityStatement",
+      "confidence": "guess"
+    },
+    "notes": ""
+  },
+  {
+    "group": "Limits/SaferGambling",
+    "canonical": "limits.blockReason",
+    "type": "enum deposit_limit|spend_limit|time_limit|time_out|self_exclusion|cool_off|rg_intervention|location",
+    "description": "Why a bet or deposit was refused on safer-gambling grounds.",
+    "aliases": [
+      {
+        "name": "exceeded their spend or time-based limit (NJ)",
+        "source": "https://www.nj.gov/lps/ge/docs/Regulations/CHAPTER69O.pdf"
+      },
+      {
+        "name": "watch responsible-gaming video before further wagers (NJ)",
+        "source": "https://www.nj.gov/oag/ge/docs/ProposedRules/oct2026/OnlineResponsibleGamingAdoption10192026.pdf"
+      }
+    ],
+    "bet365": {
+      "name": "(result code)",
+      "confidence": "guess"
+    },
+    "notes": ""
+  },
+  {
+    "group": "Geolocation/Jurisdiction",
+    "canonical": "jurisdiction.code",
+    "type": "string (e.g. US-NJ, GB, CA-ON, AU, ES)",
+    "description": "Licensing jurisdiction for the session.",
+    "aliases": [
+      {
+        "name": "region us|uk|eu|au",
+        "source": "https://the-odds-api.com/liveapi/guides/v4/"
+      },
+      {
+        "name": "bet365_au",
+        "source": "https://the-odds-api.com/sports-odds-data/bookmaker-apis.html"
+      },
+      {
+        "name": "bet365-nj / bet365.de",
+        "source": "https://oddspapi.io/blog/?p=44"
+      }
+    ],
+    "bet365": {
+      "name": "countryCode + countryStateId",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L2900"
+    },
+    "notes": ""
+  },
+  {
+    "group": "Geolocation/Jurisdiction",
+    "canonical": "jurisdiction.licence",
+    "type": "object {domain, regulator, licensee}",
+    "description": "Site and regulator for the jurisdiction.",
+    "aliases": [
+      {
+        "name": "on.bet365.ca (iGO register)",
+        "source": "https://igamingontario.ca/en/player/regulated-market"
+      },
+      {
+        "name": "bet365.es (DGOJ register)",
+        "source": "https://www.ordenacionjuego.es/operadores-juego/operadores-licencia/operadores?page=3"
+      }
+    ],
+    "bet365": {
+      "name": "(per-domain site)",
+      "confidence": "guess"
+    },
+    "notes": "US uses {state}.bet365.com subdomains; AU bet365.com.au."
+  },
+  {
+    "group": "Geolocation/Jurisdiction",
+    "canonical": "jurisdiction.minAge",
+    "type": "integer",
+    "description": "Minimum age to bet.",
+    "aliases": [
+      {
+        "name": "21+ (18+ DC)",
+        "source": "https://apps.apple.com/app/id1465717844"
+      },
+      {
+        "name": "18 (UK)",
+        "source": "https://www.gamblingcommission.gov.uk/print/changes-to-the-licence-conditions-and-codes-of-practice-on-age-and-identity"
+      },
+      {
+        "name": "19+ (ON)",
+        "source": "https://igamingontario.ca/en/news/betguard-centralized-self-exclusion-ontario-igaming"
+      }
+    ],
+    "bet365": {
+      "name": "(rule)",
+      "confidence": "guess"
+    },
+    "notes": "Kentucky 18+ per https://www.topendsports.com/en-us/sports-betting/promo-codes/bet365-bonus-code/."
+  },
+  {
+    "group": "Geolocation/Jurisdiction",
+    "canonical": "jurisdiction.inPlayOnline",
+    "type": "boolean",
+    "description": "Whether online in-play betting is allowed.",
+    "aliases": [
+      {
+        "name": "online in-play sports betting prohibited (AU)",
+        "source": "https://responsiblewagering.com.au/advocacy/interactive-gambling-act-2001/"
+      }
+    ],
+    "bet365": {
+      "name": "(rule)",
+      "confidence": "guess"
+    },
+    "notes": "Related bet365 names: `_isBetCallAvailable`, `phoneOnlyEnabled`, `_isAusMultiplesAvailable` (https://github.com/victorratts13/betJs365/blob/master/index.js#L3329, https://github.com/victorratts13/betJs365/blob/master/index.js#L2900) - meaning inferred."
+  },
+  {
+    "group": "Geolocation/Jurisdiction",
+    "canonical": "jurisdiction.defaultOddsFormat",
+    "type": "enum",
+    "description": "Default odds display for the region.",
+    "aliases": [
+      {
+        "name": "American thresholds in US help",
+        "source": "https://help.bet365.com/s/en-us/sports/accumulator-offer"
+      },
+      {
+        "name": "fractional/decimal thresholds in UK help",
+        "source": "https://help.bet365.com/s/en/sports/accumulator-offer"
+      }
+    ],
+    "bet365": {
+      "name": "(oddsTypeId default)",
+      "confidence": "guess"
+    },
+    "notes": "Inferred: US American, UK fractional, ES/AU decimal."
+  },
+  {
+    "group": "Geolocation/Jurisdiction",
+    "canonical": "geo.status",
+    "type": "enum unknown|checking|allowed|blocked + checkedAt",
+    "description": "Result of the latest location check.",
+    "aliases": [
+      {
+        "name": "We are confirming your location (app message)",
+        "source": "https://apps.apple.com/app/id1465717844"
+      },
+      {
+        "name": "located at login and at approved frequency (NJ)",
+        "source": "https://www.law.cornell.edu/regulations/new-jersey/N-J-A-C-13-69O-1-2"
+      }
+    ],
+    "bet365": {
+      "name": "geoStatus",
+      "confidence": "guess"
+    },
+    "notes": ""
+  },
+  {
+    "group": "Geolocation/Jurisdiction",
+    "canonical": "geo.provider",
+    "type": "string",
+    "description": "Geolocation vendor.",
+    "aliases": [
+      {
+        "name": "GeoComply (review)",
+        "source": "https://www.topendsports.com/en-us/sports-betting/reviews/bet365-review/"
+      }
+    ],
+    "bet365": {
+      "name": "geoComplyUserId",
+      "confidence": "confirmed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L2900"
+    },
+    "notes": "Presence of `geoComplyUserId` in bet365's user model indicates GeoComply (inferred)."
+  },
+  {
+    "group": "Geolocation/Jurisdiction",
+    "canonical": "geo.deviceApproval",
+    "type": "boolean",
+    "description": "Bet/location approval via the companion app.",
+    "aliases": [
+      {
+        "name": "bet365 Authenticator: approve your bets from your phone",
+        "source": "https://apps.apple.com/us/app/bet365-authenticator/id1629704936"
+      }
+    ],
+    "bet365": {
+      "name": "(authenticator)",
+      "confidence": "guess"
+    },
+    "notes": "Matters for any connector that places bets away from the phone."
+  }
+]

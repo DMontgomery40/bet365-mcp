@@ -1,0 +1,114 @@
+// The development approval page. bet365's own page (or, better, the bet365 app) replaces it: same
+// slip, plus real step-up sign-in as the quote's owner and certified geolocation, before approve().
+// It never acts on GET: hosts and link scanners prefetch URLs. Only the Approve button's POST does.
+import { isBet365Error } from '../canonical/errors'
+import { PAGE_CSS } from '../auth/devServer'
+import { approve, decline, loadForConfirmation, type Pending } from './confirm'
+import { quoteState } from './quote'
+import { helplineFor } from '../jurisdiction'
+import { getProviders } from '../config'
+import type { Bet, Quote } from '../canonical/schemas'
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+const page = (body: string, status = 200) =>
+  new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Approve · bet365</title><style>${PAGE_CSS}</style></head><body><main class="card"><div class="brand">bet<b>365</b></div>${body}</main></body></html>`, {
+    status,
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" },
+  })
+
+const row = (a: string, b: string) => `<div><span>${a}</span><span>${b}</span></div>`
+
+const slip = (q: Pick<Quote, 'legs' | 'betType' | 'betCount' | 'combinedPrice' | 'totalStake' | 'potentialReturn' | 'bonusBet'>) =>
+  `<div class="slip">${q.legs.map((l) => row(`${esc(l.label)}<br><small>${esc(l.eventName)}</small>`, esc(l.price.american))).join('')}
+${row(esc(q.betType === 'single' && q.betCount > 1 ? `${q.betCount} singles` : q.betType.replace(/_/g, ' ')) + (q.combinedPrice ? ` at ${esc(q.combinedPrice.american)}` : ''), '')}
+${row(`Stake${q.bonusBet ? ' (bonus bet)' : ''}`, esc(q.totalStake.display ?? ''))}
+${row('Potential return', esc(q.potentialReturn.display ?? ''))}</div>`
+
+const helpline = (j: string | null | undefined) => {
+  const h = helplineFor(j)
+  return `<p style="font-size:13px">Gambling problem? ${esc(h.name)}${h.phone ? ` ${esc(h.phone)}` : ''}.</p>`
+}
+
+const note = '<div class="note"><strong>Development approval.</strong> On bet365 this step signs you in again and checks your location before anything is placed.</div>'
+
+async function describe(p: Pending) {
+  if (p.kind === 'bet') {
+    // Prices as they are now, next to the quoted ones, so the customer approves what will be placed.
+    const now = await getProviders().odds.resolveSelections(p.rec.quote.legs.map((l) => l.selectionId)).catch(() => new Map())
+    const moved = p.rec.quote.legs.filter((l) => now.get(l.selectionId) && now.get(l.selectionId)!.selection.price.decimal !== l.price.decimal)
+    const policy = p.rec.pending?.priceChange === 'accept_better' ? 'If a price has moved in your favour it is placed at the new price; if it has moved against you, nothing is placed.' : 'If any price has moved, nothing is placed.'
+    const movedText = moved.length ? `<p class="bad">Prices have moved: ${moved.map((l) => `${esc(l.label)} now ${esc(now.get(l.selectionId)!.selection.price.american)} (quoted ${esc(l.price.american)})`).join('; ')}.</p>` : ''
+    return { title: 'Approve your bet', body: slip(p.rec.quote) + movedText + `<p style="font-size:13px">${policy}</p>`, jurisdiction: p.rec.jurisdiction }
+  }
+  const r = p.req
+  return {
+    title: 'Approve your cash out',
+    body: `<div class="slip">${row('Bet', esc(r.reference))}${row('Cash out value now', esc(r.offerAmount.display ?? ''))}${r.amount ? row('Taking now (partial)', esc(r.amount.display ?? '')) : ''}</div><p>If the value drops below this before it goes through, nothing happens.</p>`,
+    jurisdiction: null,
+  }
+}
+
+const done = (kind: 'bet' | 'cash_out', bet: Bet) =>
+  kind === 'bet'
+    ? `<h1 class="ok">Bet placed</h1><p>Reference <strong>${esc(bet.reference)}</strong>. You can go back to your assistant.</p>`
+    : `<h1 class="ok">Cashed out</h1><p>${esc(bet.returned?.display ?? '')} to your balance. Reference <strong>${esc(bet.reference)}</strong>.</p>`
+
+/**
+ * Who is looking at the page. In production bet365's page signs the customer in; here, the browser
+ * that went through the development sign-in carries its account in a cookie. A link alone (which
+ * the model has seen) is never enough.
+ */
+const browserUser = (request: Request) => /(?:^|;\s*)dev_sub=([\w-]+)/.exec(request.headers.get('cookie') ?? '')?.[1] ?? null
+
+function refuseUnlessOwner(request: Request, owner: string) {
+  if (process.env.BET365_ACCOUNT_PROVIDER === 'internal')
+    return page(`<h1>Approve in bet365</h1><p>This development page is switched off: approvals happen in bet365.</p>`, 404)
+  if (browserUser(request) !== owner)
+    return page(`<h1>Open this where you're signed in</h1><p>Approve this on the device and browser you used to connect your assistant to bet365. For your security, a link alone isn't enough.</p>`, 403)
+  return null
+}
+
+const sameOrigin = (request: Request) => {
+  const origin = request.headers.get('origin')
+  return !origin || origin === new URL(request.url).origin
+}
+
+export async function confirmGet(id: string, token: string, request: Request) {
+  try {
+    const { pending, claims } = await loadForConfirmation(id, token)
+    const refused = refuseUnlessOwner(request, claims.u)
+    if (refused) return refused
+    const d = await describe(pending)
+    if (pending.kind === 'bet') {
+      const state = quoteState(pending.rec)
+      if (state === 'placed') return page(`<h1 class="ok">Bet placed</h1>${d.body}<p>You can go back to your assistant.</p>`)
+      if (state !== 'pending_approval') return page(`<h1>Nothing to approve</h1><p>This bet is ${esc(state.replace(/_/g, ' '))}. Nothing was placed.</p>`)
+    } else if (pending.req.status !== 'pending_approval') {
+      return page(`<h1>Nothing to approve</h1><p>This cash out is ${esc(pending.req.status.replace(/_/g, ' '))}.</p>`)
+    }
+    return page(`<h1>${d.title}</h1>${d.body}${note}
+<form method="post"><input type="hidden" name="t" value="${esc(token)}"><div class="row"><button name="decision" value="decline">Decline</button><button class="go" name="decision" value="approve">Approve</button></div></form>${helpline(d.jurisdiction)}`)
+  } catch (e) {
+    return page(`<h1>Can't open this</h1><p>${esc(isBet365Error(e) ? e.message : 'Something went wrong.')}</p>`, 400)
+  }
+}
+
+export async function confirmPost(id: string, request: Request) {
+  const form = await request.formData()
+  const token = String(form.get('t') ?? '')
+  try {
+    if (!sameOrigin(request)) return page('<h1>Not allowed</h1>', 403)
+    const { claims } = await loadForConfirmation(id, token)
+    const refused = refuseUnlessOwner(request, claims.u)
+    if (refused) return refused
+    if (form.get('decision') !== 'approve') {
+      await decline(id, token)
+      return page(`<h1>Declined</h1><p>Nothing happened. You can go back to your assistant.</p>`)
+    }
+    const { kind, bet } = await approve(id, token)
+    return page(done(kind, bet))
+  } catch (e) {
+    const msg = isBet365Error(e) ? e.message : 'Something went wrong.'
+    return page(`<h1 class="bad">Not done</h1><p>${esc(msg)}</p><p>Nothing was placed. Ask your assistant to try again.</p>`, 400)
+  }
+}

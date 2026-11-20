@@ -1,0 +1,64 @@
+# bet365 MCP
+
+bet365 for the AI assistants people already use. This is one [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28) server for Claude, ChatGPT and Grok. It covers:
+
+- pre-match and in-play odds, and player props;
+- bet slips: singles, parlays, same game parlays, round robins, teasers and system bets;
+- cash out;
+- promotions and bonus bets;
+- balance;
+- safer gambling tools.
+
+Every bet is approved by the customer on bet365, and every capability follows the rules where the customer is.
+
+## What's here
+
+| | |
+|---|---|
+| `src/tools/` | 15 MCP tools with input and output schemas, annotations, scopes and cards |
+| `src/canonical/` | The canonical data model, the field table bet365 engineers map against (`fields.ts`), and the mapping helper (`map.ts`) |
+| `src/providers/` | The six seams bet365 wires: odds, account, betting, promotions, safer gambling, location. Includes the development stand-ins and the `internal` stubs |
+| `src/betting/` | Quoting, approval on bet365, and placement that re-checks everything at the moment of the bet |
+| `src/jurisdiction/` | The capability matrix from the legal research, with counsel overrides |
+| `src/platforms/` | One profile per AI platform (Claude, ChatGPT, Grok, generic), each served at its own endpoint, with alternatives kept as commented-out options |
+| `src/auth/` | OAuth 2.1 resource server, plus a development authorization server (PKCE, dynamic registration, client ID metadata documents) |
+| `widgets/` | MCP Apps cards: one 8 KB bundle, no network access |
+| `app/` | The website and the HTTP routes (`/mcp`, `/mcp/{claude,chatgpt,grok}`, OAuth, approval pages) |
+| `docs/` | The wiring guide and the research behind every decision |
+
+## Endpoints
+
+| Path | For | Notes |
+|---|---|---|
+| `/mcp` | Any MCP host | All tools; sign-in prompted per tool (HTTP 401) |
+| `/mcp/claude` | Claude | All tools; cards; designed to Anthropic's Software Directory Policy §4.A (a written exception is still needed) |
+| `/mcp/chatgpt` | ChatGPT | **Switched off.** OpenAI's plugin guidelines §5.2 and Usage Policies prohibit real-money gambling connectors without a written exception |
+| `/mcp/grok` | Grok | All tools; text only; sign-in first |
+
+## How a bet happens
+
+1. `quote_bet_slip` prices the slip and pins it on the server.
+2. `place_bet(quoteId)` asks to place it. The assistant can't change it.
+3. The customer approves it on bet365. The target design is a pending approval in the bet365 app, like Robinhood's trade approvals; the fallback is a signed, single-use link. Step-up sign-in and geolocation happen there.
+4. At that moment the server re-checks jurisdiction, location, account status, self-exclusion, limits, the customer's assistant allowance, bet365's channel ceilings and live prices.
+5. One quote becomes at most one bet, and everything goes to an audit trail. The assistant can cancel a pending bet but never approve one.
+
+## Run it
+
+```bash
+npm install
+cp .env.example .env.local   # set ODDS_FEED_URL
+npm run dev                  # http://localhost:3365
+npm test                     # end-to-end through a real MCP client
+```
+
+To go live on bet365's systems, see [docs/wiring-guide.md](docs/wiring-guide.md).
+
+## Research
+
+All of it is in `docs/research/`, with sources, checked 20 November 2026:
+
+- `openai.md`, `anthropic.md`, `xai.md`: platform rules, widget runtimes and auth.
+- `legal.md` and `jurisdictions.json`: where an assistant may do what. This is not legal advice.
+- `bet365-public.md` and `bet365-fields.json`: what's publicly known about bet365's field names and products.
+- `operators-and-agent-wallets.md`: other operators' AI connectors, and agent-wallet designs such as Robinhood's.

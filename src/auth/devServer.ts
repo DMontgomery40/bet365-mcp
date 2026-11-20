@@ -1,0 +1,268 @@
+// The development authorization server: standard OAuth 2.1 (authorization code + PKCE S256,
+// dynamic client registration, client ID metadata documents, RFC 9207 `iss`, RFC 8707 resource
+// indicators). It exists so AI platforms can connect end to end before bet365's own login is
+// wired. It never asks for a password: it creates a development account, and says so.
+// With AUTH_ISSUER set (bet365's authorization server) every route here answers 404.
+import { config } from '../config'
+import { JURISDICTIONS } from '../jurisdiction'
+import { createSandboxAccount, setSandboxAllowance } from '../providers/sandbox'
+import { getStore } from '../store'
+import { ACCESS_TOKEN_TTL, ALL_SCOPES, SCOPES, WRITE_SCOPES, type Scope } from './scopes'
+import { pkceMatches, randomId, sign, verify } from './tokens'
+
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*', ...headers } })
+const oauthError = (error: string, description: string, status = 400) => json({ error, error_description: description }, status)
+const notFound = () => new Response('Not found', { status: 404 })
+
+export const MCP_PATHS = ['/mcp', '/mcp/claude', '/mcp/chatgpt', '/mcp/grok']
+const resources = () => MCP_PATHS.map((p) => config.baseUrl + p)
+
+export function authorizationServerMetadata() {
+  if (!config.usingDevAuth) return notFound()
+  const b = config.baseUrl
+  return json({
+    issuer: config.issuer,
+    authorization_endpoint: `${b}/oauth/authorize`,
+    token_endpoint: `${b}/oauth/token`,
+    registration_endpoint: `${b}/oauth/register`,
+    response_types_supported: ['code'],
+    grant_types_supported: ['authorization_code', 'refresh_token'],
+    code_challenge_methods_supported: ['S256'],
+    token_endpoint_auth_methods_supported: ['none'],
+    scopes_supported: ALL_SCOPES,
+    client_id_metadata_document_supported: true,
+    authorization_response_iss_parameter_supported: true,
+    service_documentation: b,
+  })
+}
+
+export function protectedResourceMetadata(path: string) {
+  const resource = config.baseUrl + (path.startsWith('/') ? path : `/${path}`)
+  if (!resources().includes(resource)) return notFound()
+  return json({
+    resource,
+    authorization_servers: [config.issuer],
+    scopes_supported: ALL_SCOPES,
+    bearer_methods_supported: ['header'],
+    resource_name: 'bet365',
+    resource_documentation: config.baseUrl,
+  })
+}
+
+// ── Clients: dynamic registration (stateless, signed) or a client ID metadata document ──────────
+
+interface ClientInfo {
+  clientId: string
+  name: string
+  redirectUris: string[]
+}
+
+const okRedirect = (u: string) => {
+  try {
+    const url = new URL(u)
+    return url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+  } catch {
+    return false
+  }
+}
+
+export async function register(request: Request) {
+  if (!config.usingDevAuth) return notFound()
+  const body = (await request.json().catch(() => null)) as { redirect_uris?: string[]; client_name?: string } | null
+  const uris = body?.redirect_uris
+  if (!Array.isArray(uris) || !uris.length || !uris.every((u) => typeof u === 'string' && okRedirect(u)))
+    return oauthError('invalid_redirect_uri', 'redirect_uris must be https (or http on localhost)')
+  const name = String(body?.client_name ?? 'AI assistant').slice(0, 80)
+  const clientId = sign({ typ: 'client', r: uris, n: name }, 10 * 365 * 86400)
+  return json(
+    { client_id: clientId, client_id_issued_at: Math.floor(Date.now() / 1000), client_name: name, redirect_uris: uris, token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] },
+    201,
+  )
+}
+
+const cimdCache = new Map<string, { at: number; info: ClientInfo }>()
+
+/** Client metadata documents are fetched from the open internet only, never internal addresses. */
+const publicHost = (h: string) =>
+  !/^(localhost|.*\.local|.*\.internal)$/i.test(h) &&
+  !/^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[?::1\]?$|\[?f[cd][0-9a-f]{2}:)/i.test(h)
+
+async function resolveClient(clientId: string): Promise<ClientInfo | null> {
+  if (/^https:\/\//.test(clientId)) {
+    if (!publicHost(new URL(clientId).hostname)) return null
+    const hit = cimdCache.get(clientId)
+    if (hit && Date.now() - hit.at < 3600e3) return hit.info
+    try {
+      const res = await fetch(clientId, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(5000), redirect: 'error' })
+      const text = await res.text()
+      if (text.length > 16_384) return null
+      const doc = JSON.parse(text) as { client_id?: string; client_name?: string; redirect_uris?: string[] }
+      if (doc.client_id !== clientId || !Array.isArray(doc.redirect_uris)) return null
+      const info = { clientId, name: String(doc.client_name ?? new URL(clientId).hostname), redirectUris: doc.redirect_uris.filter(okRedirect) }
+      cimdCache.set(clientId, { at: Date.now(), info })
+      return info
+    } catch {
+      return null
+    }
+  }
+  const c = verify<{ typ: string; r: string[]; n: string }>(clientId)
+  return c?.typ === 'client' ? { clientId, name: c.n, redirectUris: c.r } : null
+}
+
+// ── Authorize: a consent page, then a one-time code ──────────────────────────────────────────
+
+interface AuthzParams {
+  clientId: string
+  redirectUri: string
+  state: string
+  codeChallenge: string
+  scope: Scope[]
+  resource: string
+}
+
+async function readAuthzParams(p: URLSearchParams): Promise<{ params?: AuthzParams; client?: ClientInfo; error?: string; redirectable?: boolean }> {
+  const clientId = p.get('client_id') ?? ''
+  const client = await resolveClient(clientId)
+  if (!client) return { error: 'Unknown client. Register it first.' }
+  const redirectUri = p.get('redirect_uri') ?? client.redirectUris[0]
+  if (!client.redirectUris.includes(redirectUri)) return { error: 'redirect_uri is not registered for this client.' }
+  if (p.get('response_type') !== 'code') return { error: 'response_type must be code', redirectable: true }
+  if (p.get('code_challenge_method') !== 'S256' || !p.get('code_challenge')) return { error: 'PKCE with S256 is required', redirectable: true }
+  const requested = (p.get('scope') ?? ALL_SCOPES.join(' ')).split(/\s+/).filter(Boolean)
+  const scope = requested.filter((s): s is Scope => (ALL_SCOPES as string[]).includes(s))
+  const resource = p.get('resource') ?? config.mcpUrl
+  if (!resources().includes(resource.replace(/\/$/, ''))) return { error: 'Unknown resource', redirectable: true }
+  return { client, params: { clientId, redirectUri, state: p.get('state') ?? '', codeChallenge: p.get('code_challenge')!, scope: scope.length ? scope : ALL_SCOPES, resource: resource.replace(/\/$/, '') } }
+}
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+
+const html = (body: string, status = 200) =>
+  new Response(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in · bet365</title><style>${PAGE_CSS}</style></head><body><main class="card">${body}</main></body></html>`,
+    { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https: http://localhost:* http://127.0.0.1:*; frame-ancestors 'none'" } },
+  )
+
+export const PAGE_CSS = `:root{--bg:#0f1a14;--card:#14231b;--ink:#eef4f0;--muted:#9fb3a7;--line:#25392d;--accent:#ffdf1b;--green:#126e51}
+@media (prefers-color-scheme: light){:root{--bg:#eef2ef;--card:#fff;--ink:#14231b;--muted:#4b5f53;--line:#d5ded8;--green:#126e51}}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:16px}
+.card{width:100%;max-width:440px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px}
+.brand{font-weight:800;font-size:22px;letter-spacing:-.02em}.brand b{color:var(--accent)}
+h1{font-size:19px;margin:14px 0 6px}p{margin:8px 0;color:var(--muted)}ul{padding-left:18px;margin:8px 0}li{margin:3px 0}
+.note{font-size:13px;border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin:14px 0}
+label{display:block;font-size:14px;margin:14px 0 6px;color:var(--muted)}input[type=checkbox]{margin-right:6px}select{width:100%;padding:10px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
+.row{display:flex;gap:10px;margin-top:18px}button{flex:1;padding:12px;border-radius:10px;border:1px solid var(--line);font:inherit;font-weight:700;cursor:pointer;background:transparent;color:var(--ink)}
+button.go{background:var(--green);border-color:var(--green);color:#fff}.slip{border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0}
+.slip div{display:flex;justify-content:space-between;gap:12px;padding:3px 0}.slip span:last-child{font-weight:700;text-align:right}.ok{color:#3ecf8e}.bad{color:#ff7a7a}`
+
+const PER_BET = [1000, 2500, 10000]
+const PER_DAY = [2500, 10000, 50000]
+
+export async function authorizePage(request: Request) {
+  if (!config.usingDevAuth) return notFound()
+  const url = new URL(request.url)
+  const r = await readAuthzParams(url.searchParams)
+  if (!r.params) return html(`<div class="brand">bet<b>365</b></div><h1>Can't connect</h1><p>${esc(r.error ?? 'Invalid request')}</p>`, 400)
+  // The consent form only works from the browser that loaded it (nonce cookie), within 10 minutes.
+  const nonce = randomId(12)
+  const csrf = sign({ typ: 'consent', p: Object.fromEntries(url.searchParams), n: nonce }, 600)
+  const writes = r.params.scope.filter((s) => (WRITE_SCOPES as string[]).includes(s))
+  const options = JURISDICTIONS.filter((j) => j.bet365Live === true)
+    .map((j) => `<option value="${esc(j.code)}"${j.code === 'US-NJ' ? ' selected' : ''}>${esc(j.name)} (${esc(j.code)})</option>`)
+    .join('')
+  const res = html(`<div class="brand">bet<b>365</b></div>
+<h1>${esc(r.client!.name)} wants to connect to bet365</h1>
+<p>It will be able to:</p><ul>${r.params.scope.map((s) => `<li>${esc(SCOPES[s])}</li>`).join('')}</ul>
+${writes.length ? '<p>Every bet and cash out still needs your own approval on bet365.</p>' : ''}
+<div class="note"><strong>Development sign-in.</strong> This server isn't connected to bet365 accounts yet, so it creates a development account instead of asking for your bet365 login. In production, this page is bet365's own login.</div>
+<form method="post" action="/oauth/authorize"><input type="hidden" name="csrf" value="${esc(csrf)}">
+<label for="j">Development account location (sets which rules apply)</label><p style="font-size:13px">In US states, assistants can show odds and the account, but placing bets waits on each state approving assistant betting. Pick Great Britain or Ireland to try betting end to end.</p><select id="j" name="jurisdiction">${options}<option value="US-CA">California (US-CA): bet365 not licensed</option></select>
+${writes.includes('bets:place') ? `<label><input type="checkbox" name="allow_bets" value="1"> Let assistants ask to place bets, which I approve on bet365 each time</label>
+<label for="pb">Assistant allowance per slip</label><select id="pb" name="per_bet">${PER_BET.map((v) => `<option value="${v}"${v === 2500 ? ' selected' : ''}>$${v / 100}</option>`).join('')}</select>
+<label for="pd">Assistant allowance per day</label><select id="pd" name="per_day">${PER_DAY.map((v) => `<option value="${v}"${v === 10000 ? ' selected' : ''}>$${v / 100}</option>`).join('')}</select>` : ''}
+<div class="row"><button name="decision" value="deny">Cancel</button><button class="go" name="decision" value="allow">Allow</button></div></form>`)
+  res.headers.append('set-cookie', `consent_nonce=${nonce}; Path=/oauth; HttpOnly; Secure; SameSite=Lax; Max-Age=600`)
+  return res
+}
+
+export async function authorizeDecision(request: Request) {
+  if (!config.usingDevAuth) return notFound()
+  const form = await request.formData()
+  const consent = verify<{ typ: string; p: Record<string, string>; n: string }>(String(form.get('csrf') ?? ''))
+  const browserNonce = /(?:^|;\s*)consent_nonce=([\w-]+)/.exec(request.headers.get('cookie') ?? '')?.[1]
+  if (consent?.typ !== 'consent' || consent.n !== browserNonce) return html('<h1>This sign-in expired</h1><p>Start again from your assistant.</p>', 400)
+  const r = await readAuthzParams(new URLSearchParams(consent.p))
+  if (!r.params) return html(`<h1>Can't connect</h1><p>${esc(r.error ?? '')}</p>`, 400)
+  const back = new URL(r.params.redirectUri)
+  back.searchParams.set('iss', config.issuer)
+  if (r.params.state) back.searchParams.set('state', r.params.state)
+  if (form.get('decision') !== 'allow') {
+    back.searchParams.set('error', 'access_denied')
+    return Response.redirect(back.toString(), 302)
+  }
+  // One development account per browser: reuse it, moving it if a different location was picked.
+  const cookie = /(?:^|;\s*)dev_sub=([\w-]+)/.exec(request.headers.get('cookie') ?? '')?.[1]
+  const sub = cookie ?? `dev-${randomId(9)}`
+  const jurisdiction = String(form.get('jurisdiction') ?? 'US-NJ')
+  const existing = await getStore().get<{ jurisdiction: string }>(`acct:${sub}`)
+  if (!existing || existing.jurisdiction !== jurisdiction) await createSandboxAccount(sub, jurisdiction)
+  // The assistant allowance: off unless the customer ticks it (bet365's app does this in production).
+  if (r.params.scope.includes('bets:place'))
+    await setSandboxAllowance(sub, {
+      enabled: form.get('allow_bets') === '1',
+      perBetMinor: PER_BET.includes(Number(form.get('per_bet'))) ? Number(form.get('per_bet')) : 2500,
+      perDayMinor: PER_DAY.includes(Number(form.get('per_day'))) ? Number(form.get('per_day')) : 10000,
+    })
+  const code = sign({ typ: 'code', jti: randomId(), c: r.params.clientId, r: r.params.redirectUri, cc: r.params.codeChallenge, s: r.params.scope.join(' '), sub, aud: r.params.resource }, 300)
+  back.searchParams.set('code', code)
+  // The browser that signed in is the one that can approve (the development stand-in for bet365's login).
+  return new Response(null, { status: 302, headers: { location: back.toString(), 'set-cookie': `dev_sub=${sub}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000` } })
+}
+
+// ── Token endpoint ───────────────────────────────────────────────────────────────────────────
+
+/** Write scopes survive refreshes for 12 hours after the customer granted them, then need a reconnect. */
+const WRITE_GRANT_SECONDS = 12 * 3600
+
+function issue(sub: string, clientId: string, scope: string, aud: string, grantedAt: number) {
+  const write = scope.split(' ').some((s) => (WRITE_SCOPES as string[]).includes(s))
+  const ttl = write ? ACCESS_TOKEN_TTL.write : ACCESS_TOKEN_TTL.read
+  return json({
+    access_token: sign({ typ: 'access', sub, scope, aud, iss: config.issuer, client_id: clientId }, ttl),
+    token_type: 'Bearer',
+    expires_in: ttl,
+    refresh_token: sign({ typ: 'refresh', jti: randomId(), sub, c: clientId, s: scope, aud, g: grantedAt }, 30 * 86400),
+    scope,
+  })
+}
+
+export async function token(request: Request) {
+  if (!config.usingDevAuth) return notFound()
+  const form = new URLSearchParams(await request.text())
+  const grant = form.get('grant_type')
+  if (grant === 'authorization_code') {
+    const code = verify<{ typ: string; jti: string; c: string; r: string; cc: string; s: string; sub: string; aud: string }>(form.get('code') ?? '')
+    if (code?.typ !== 'code') return oauthError('invalid_grant', 'Invalid or expired code')
+    if (form.get('client_id') !== code.c) return oauthError('invalid_grant', 'client_id is required and must match the code')
+    if (form.get('redirect_uri') && form.get('redirect_uri') !== code.r) return oauthError('invalid_grant', 'redirect_uri mismatch')
+    if (!pkceMatches(form.get('code_verifier') ?? '', code.cc)) return oauthError('invalid_grant', 'PKCE verification failed')
+    const resource = form.get('resource')?.replace(/\/$/, '')
+    if (resource && resource !== code.aud) return oauthError('invalid_target', 'resource does not match the authorization request')
+    if (!(await getStore().setIfAbsent(`oauth-code:${code.jti}`, 1, 600))) return oauthError('invalid_grant', 'Code already used')
+    return issue(code.sub, code.c, code.s, code.aud, Math.floor(Date.now() / 1000))
+  }
+  if (grant === 'refresh_token') {
+    const rt = verify<{ typ: string; jti: string; sub: string; c: string; s: string; aud: string; g: number }>(form.get('refresh_token') ?? '')
+    if (rt?.typ !== 'refresh') return oauthError('invalid_grant', 'Invalid or expired refresh token')
+    if (form.get('client_id') !== rt.c) return oauthError('invalid_grant', 'client_id is required and must match the token')
+    // Refresh tokens rotate: each works once.
+    if (!(await getStore().setIfAbsent(`refresh-used:${rt.jti}`, 1, 31 * 86400))) return oauthError('invalid_grant', 'Refresh token already used')
+    // Narrowing on refresh is allowed; widening is not. Write scopes lapse 12 hours after the grant.
+    const asked = form.get('scope')?.split(/\s+/).filter(Boolean)
+    let scope = asked?.length ? asked.filter((s) => rt.s.split(' ').includes(s)) : rt.s.split(' ')
+    if (Date.now() / 1000 - rt.g > WRITE_GRANT_SECONDS) scope = scope.filter((s) => !(WRITE_SCOPES as string[]).includes(s))
+    return issue(rt.sub, rt.c, scope.join(' '), rt.aud, rt.g)
+  }
+  return oauthError('unsupported_grant_type', 'Use authorization_code or refresh_token')
+}
