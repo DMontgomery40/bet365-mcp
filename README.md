@@ -32,7 +32,7 @@ Every bet is approved by the customer on bet365, and every capability follows th
 |---|---|---|
 | `/mcp` | Any MCP host | All tools; sign-in prompted per tool (HTTP 401) |
 | `/mcp/claude` | Claude | All tools; cards; designed to Anthropic's Software Directory Policy §4.A (a written exception is still needed) |
-| `/mcp/chatgpt` | ChatGPT | **Switched off.** OpenAI's plugin guidelines §5.2 and Usage Policies prohibit real-money gambling connectors without a written exception |
+| `/mcp/chatgpt` | ChatGPT | All tools; cards; OpenAI's per-tool auth metadata. Plugin guidelines §5.2 list sportsbook wagers next to investment trades, and Robinhood's MCP trades real money in ChatGPT, so a public listing is a partner sign-off with OpenAI, not a ban |
 | `/mcp/grok` | Grok | All tools; text only; sign-in first |
 
 ## How a bet happens

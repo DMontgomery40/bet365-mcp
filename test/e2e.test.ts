@@ -67,16 +67,17 @@ async function quoteAndRequest(c: Client, legs: string[], stake: number, betType
   return { q, p }
 }
 
-test('platforms: each endpoint lists its own tools; ChatGPT is switched off by policy', async () => {
+test('platforms: each endpoint lists its own tools, with each platform\'s metadata', async () => {
   const tools = (await (await connect()).listTools()).tools
   assert.equal(tools.length, 15)
   for (const t of tools) {
     assert.ok(t.annotations?.title && typeof t.annotations.readOnlyHint === 'boolean' && typeof t.annotations.destructiveHint === 'boolean', `${t.name} has annotations`)
     assert.ok(t.name.length <= 64)
   }
-  await assert.rejects(connect({ platform: PLATFORMS.chatgpt }), 'ChatGPT endpoint refuses')
-  const res = await handleMcp(new Request('https://mcp.test/mcp/chatgpt', { method: 'POST', body: '{}' }), PLATFORMS.chatgpt)
-  assert.equal(res.status, 403)
+  const gpt = (await (await connect({ platform: PLATFORMS.chatgpt })).listTools()).tools
+  assert.equal(gpt.length, 15)
+  assert.deepEqual((gpt.find((t) => t.name === 'get_balance')!._meta as any).securitySchemes, [{ type: 'oauth2', scopes: ['account:read'] }])
+  assert.equal((gpt.find((t) => t.name === 'get_event_markets')!._meta as any)['openai/outputTemplate'], 'ui://bet365/event.html')
   await assert.rejects(connect({ platform: PLATFORMS.grok }).then((c) => c.listTools()), 'Grok needs sign-in for everything')
 })
 
@@ -92,8 +93,7 @@ test('odds work logged out, with nothing implied about betting', async () => {
 
 test('sign-in challenges: HTTP 401 per tool, or a challenge in the result where a platform wants that', async () => {
   await assert.rejects(call(await connect(), 'get_balance'))
-  const resultChallenge = { ...PLATFORMS.chatgpt, disabled: undefined }
-  const r = await call(await connect({ platform: resultChallenge }), 'get_balance')
+  const r = await call(await connect({ platform: PLATFORMS.chatgpt }), 'get_balance')
   assert.equal(r.isError, true)
   assert.ok((r._meta as any)['mcp/www_authenticate'])
 })

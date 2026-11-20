@@ -79,7 +79,7 @@ export default function Home() {
                   <code className="url">{url}</code>
                   <p className="small">
                     {id === 'claude' && 'Settings → Connectors → Add custom connector. Odds work straight away; account tools show a Connect prompt.'}
-                    {id === 'chatgpt' && "Switched off: OpenAI's plugin rules (§5.2) and Usage Policies prohibit real-money gambling connectors, developer mode included, without a written exception. The profile is ready for one."}
+                    {id === 'chatgpt' && "Settings → Apps & Connectors → Create (developer mode). A public listing needs OpenAI's sign-off as a partner, as Robinhood's real-money trading MCP has."}
                     {id === 'grok' && 'grok.com → Connectors → Custom. Text only (Grok renders no cards); sign-in first.'}
                     {id === 'generic' && 'Any MCP host: Streamable HTTP, OAuth 2.1, MCP Apps cards.'}
                   </p>

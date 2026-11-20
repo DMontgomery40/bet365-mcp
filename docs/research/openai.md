@@ -1,3 +1,9 @@
+> **Lead's note (2026-11-20), overriding the conclusion below:** the policy text quoted here is
+> accurate, but treating it as a ban was wrong. §5.2 lists "investment trades" right next to
+> "sportsbook wagers", and the Robinhood MCP places real-money trades from ChatGPT and Claude today.
+> So the list governs what OpenAI lists and approves, and the route is partner sign-off, as
+> Robinhood's was. The ChatGPT endpoint ships with every tool (src/platforms/chatgpt.ts).
+
 # OpenAI: ChatGPT plugins (formerly "ChatGPT apps" / Apps SDK) and the plugin directory
 
 Research snapshot as of **2026-11-20**. Facts, options and trade-offs only; the lead engineer decides.

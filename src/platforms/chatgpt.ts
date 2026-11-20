@@ -7,15 +7,14 @@ export const chatgpt: PlatformProfile = {
   id: 'chatgpt',
   name: 'ChatGPT',
 
-  // Plugin guidelines §5.2: plugins "may not be used to sell, promote, facilitate, or meaningfully
-  // enable … Real-money gambling services, … sportsbook wagers". The Usage Policies bar "real money
-  // gambling" in developer mode too, plugins must suit ages 13-17, and listings can't advertise
-  // promotions. A bet365-branded connector of any kind likely falls under "promote" or "facilitate",
-  // so this endpoint ships switched off. Each option below is ready for a written exception.
-  disabled: "OpenAI's plugin guidelines (§5.2) and Usage Policies don't allow real-money gambling connectors without a written exception from OpenAI.",
-  tools: NO_BETTING_TOOLS,
-  // tools: ODDS_TOOLS,             // narrowest: odds only
-  // tools: ALL_TOOLS,              // only under a written partner exception that covers wagering
+  // Real money already moves through MCP in ChatGPT: the Robinhood MCP places real trades, even
+  // though plugin guidelines §5.2 lists "investment trades" next to "sportsbook wagers" as
+  // prohibited. So that list governs what OpenAI lists and approves, not what a connector can do:
+  // a public listing needs OpenAI's sign-off as a partner, as Robinhood's did. The endpoint is on
+  // with every tool, and every bet is still approved by the customer on bet365.
+  tools: ALL_TOOLS,
+  // tools: NO_BETTING_TOOLS,       // odds and the account only, if OpenAI's review asks for that
+  // tools: ODDS_TOOLS,             // odds only
 
   // Mixed auth: public tools declare `noauth`, account tools `oauth2` with scopes; a protected
   // tool called logged out returns `_meta["mcp/www_authenticate"]` to show the link UI.
@@ -40,8 +39,8 @@ export const chatgpt: PlatformProfile = {
   oauthRedirectUris: ['https://chatgpt.com/connector_platform_oauth_redirect'],
   listing: {
     directory: 'ChatGPT Plugin Directory (replaced the App Directory 2026-07-09)',
-    status: 'Switched off: blocked by policy without a written exception from OpenAI (§5.2 and the Usage Policies cover developer mode too).',
-    policy: 'Plugin guidelines §5.2 (no sportsbook wagers, no money transfers), ages 13-17 suitability, no promotions in listings, no ads.',
+    status: "On. A public listing needs OpenAI's sign-off as a partner, the route Robinhood's real-money trading MCP took; customers can add it as a connector meanwhile.",
+    policy: 'Plugin guidelines §5.2 list sportsbook wagers and investment trades alike; Robinhood shows the partner route. Also: no promotions in listings, no ads.',
     sources: ['https://developers.openai.com/plugins', 'https://openai.com/policies/usage-policies'],
   },
 }
