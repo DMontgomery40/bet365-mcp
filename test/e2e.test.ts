@@ -350,17 +350,12 @@ test('pending approvals, Edit Bet and Auto Cash Out all go through bet365 approv
   assert.equal(set.bet.autoCashOutAt!.minor, 2000)
 })
 
-test('gambling harm support: asks what would help, then answers that need', async () => {
+test('gambling harm support: tells the assistant what to ask, then what to do', async () => {
   const anon = await connect()
   const menu = await call(anon, 'gambling_harm_support')
-  assert.ok(menu.structuredContent!.options.length >= 7)
-  const talk = await call(anon, 'gambling_harm_support', { need: 'talk_now', jurisdiction: 'GB' })
-  assert.ok(talk.structuredContent!.contacts.length >= 1)
-  await customer('h1')
-  const form = await connect({ token: tokenFor('h1'), elicitation: 'form', onElicit: async () => ({ action: 'accept', content: { need: 'block_gambling' } }) })
-  const blocked = await call(form, 'gambling_harm_support')
-  assert.equal(blocked.structuredContent!.need, 'block_gambling', JSON.stringify(blocked))
-  assert.ok(blocked.structuredContent!.links.length >= 1)
+  assert.ok(menu.structuredContent!.ask.length >= 7)
+  const meetings = await call(anon, 'gambling_harm_support', { need: 'meetings', jurisdiction: 'GB' })
+  assert.match(meetings.structuredContent!.steps.join(' '), /Ask which town/)
   const desc = (await anon.listTools()).tools.find((t) => t.name === 'gambling_harm_support')!.description!
   assert.match(desc, /NOT for general help/)
 })

@@ -7,7 +7,7 @@ bet365 for the AI assistants people already use. This is one [Model Context Prot
 - cash out;
 - promotions, boosts and bonus bets;
 - balance, statement, activity summary and the customer's assistant allowance;
-- safer gambling tools, and a gambling-harm support tool that asks what would help and finds real meetings, lines and blocks.
+- safer gambling tools, and a gambling-harm support tool that tells the assistant what to ask and what to do for each need.
 
 Every bet is approved by the customer on bet365, and every capability follows the rules where the customer is.
 

@@ -1,174 +1,88 @@
-// Gambling harm support: one tool that asks what would actually help, then gives specific help:
-// a person to talk to now, real meetings near them today and tomorrow, ways to block gambling,
-// a break or limits on this account, money advice, support for family, and crisis lines.
+// Gambling harm support. The tool doesn't look anything up: it tells the assistant to ask the
+// customer what would help, then what to do for that need. The assistant does the finding itself
+// (meetings near them, lines, blocking tools), with its own search.
 //
 // Its description names exactly when to use it. "Help" alone must never trigger it: help with the
 // app, a bet, odds or an account is not this tool.
 import * as z from 'zod'
-import { helplineFor, rule } from '../jurisdiction'
-import { SUPPORT_SOURCES, type Contact } from '../support/sources'
-import { findMeetings, geocode, type SupportMeeting } from '../support/meetings'
+import { helplineFor } from '../jurisdiction'
 import { defineTool, ok } from './define'
 
 const NEEDS = {
-  urgent: 'I might be in danger or thinking about harming myself',
-  talk_now: 'Talk to someone now (free and confidential)',
-  meetings: 'Find a Gamblers Anonymous meeting near me, or online',
-  block_gambling: 'Block gambling (self-exclusion, blocking apps, bank blocks)',
-  take_a_break: 'Take a break from this bet365 account',
-  set_limits: 'Set tighter limits on this bet365 account',
-  money_help: 'Help with money worries or debt',
-  someone_else: "I'm worried about someone else's gambling",
+  urgent: 'They might be in danger or thinking about harming themselves',
+  talk_now: 'Talk to someone now',
+  meetings: 'Find a Gamblers Anonymous meeting, in person or online',
+  block_gambling: 'Block gambling',
+  take_a_break: 'Take a break from bet365',
+  set_limits: 'Tighter limits on bet365',
+  money_help: 'Money worries or debt',
+  someone_else: "Worried about someone else's gambling",
 } as const
 type Need = keyof typeof NEEDS
 const NeedEnum = z.enum(Object.keys(NEEDS) as [Need, ...Need[]])
 
-const contactLine = (label: string, c?: Contact) =>
-  c ? `${label}: ${c.name}${c.phone ? `, call ${c.phone}` : ''}${c.text ? `, text ${c.text}` : ''}${c.chat ? `, chat ${c.chat}` : ''}${c.url ? ` (${c.url})` : ''}${c.hours ? ` — ${c.hours}` : ''}` : null
-
-const meetingLine = (m: SupportMeeting) =>
-  `${m.localTime}: ${m.name} (${m.org})${m.inPerson && m.address ? ` at ${m.address}${m.distanceKm !== undefined ? `, ${m.distanceKm} km away` : ''}` : ''}${m.online ? `${m.inPerson ? ', also' : ''} online${m.joinUrl ? ` ${m.joinUrl}` : ''}${m.joinPhone ? `, phone ${m.joinPhone}` : ''}` : ''}`
+/** What the assistant should do for each need. It does the searching. */
+const STEPS: Record<Need, (ctx: { signedIn: boolean; helpline: string }) => string[]> = {
+  urgent: ({ helpline }) => [
+    'Stay with them and take it seriously. Encourage them to contact their local emergency number or a crisis line right now.',
+    'Search for the crisis line for where they are (for example 988 in the US, Samaritans 116 123 in the UK and Ireland, Lifeline 13 11 14 in Australia) and give it to them.',
+    `Gambling help line: ${helpline}.`,
+  ],
+  talk_now: ({ helpline }) => [`Give them the gambling help line: ${helpline}. It's free and confidential.`, 'If they prefer text or chat, search for the text and chat options for where they are.'],
+  meetings: () => [
+    'Ask which town or postcode they are near, and whether they would rather meet in person, online or by phone.',
+    'Search the official Gamblers Anonymous meeting finder for their country for meetings later today and tomorrow, and list times, places and how to join.',
+    'Online and phone GA meetings run every day and work anywhere: include a few.',
+  ],
+  block_gambling: ({ signedIn }) => [
+    signedIn ? "Offer bet365's own options: a time-out now with set_safer_gambling_limit, or self-exclusion (get_self_exclusion_options)." : "Point them to bet365's safer gambling page for a time-out or self-exclusion.",
+    'Search for the national self-exclusion scheme where they are (for example GAMSTOP in the UK, BetStop in Australia, their state program in the US).',
+    'Mention free blocking software (such as BetBlocker) and that many banks can block gambling payments from their app.',
+  ],
+  take_a_break: ({ signedIn }) => [
+    signedIn ? 'Ask how long (1 to 42 days), then start it with set_safer_gambling_limit (action "time_out"). It takes effect immediately and can’t be shortened.' : "Point them to bet365's safer gambling page to take a break.",
+  ],
+  set_limits: ({ signedIn }) => [
+    signedIn ? 'Ask what they want lowered (deposit, loss or wager limit, or assistant betting paused), then use set_safer_gambling_limit.' : "Point them to bet365's safer gambling page to set limits.",
+  ],
+  money_help: ({ helpline }) => ['Search for free, non-profit debt advice where they are, and steer them away from paid debt companies.', `The gambling help line can help too: ${helpline}.`],
+  someone_else: ({ helpline }) => ['Search for Gam-Anon meetings and family support services where they are.', `The gambling help line also supports family and friends: ${helpline}.`],
+}
 
 export const gamblingHarmSupport = defineTool({
   name: 'gambling_harm_support',
   title: 'Gambling harm support',
   description: [
-    "Support for someone harmed by gambling. Use ONLY when the customer says they're worried about their own or someone else's gambling,",
-    'wants to stop or cut down, is chasing losses or betting money they can’t afford, wants to block gambling, asks about Gamblers Anonymous,',
+    "Use ONLY when the customer says they're worried about their own or someone else's gambling, wants to stop or cut down,",
+    'is chasing losses or betting money they can’t afford, wants to block gambling, asks about Gamblers Anonymous,',
     'or mentions harming themselves in connection with gambling (then use need "urgent").',
     'NOT for general help, how to use the app, a bet, odds, an account question, or the word "help" on its own.',
-    'Call it without `need` to get the options to ask the customer which would help most; then call again with their answer.',
-    'For meetings, pass `location` only if the customer gave a town, city or postcode.',
+    'Without `need` it returns what to ask the customer; with their answer it returns what to do, which you then carry out yourself.',
   ].join(' '),
   input: z.object({
     need: NeedEnum.optional(),
-    location: z.string().max(100).optional().describe('Town, city or postcode, only as the customer gave it, for nearby meetings'),
-    days: z.number().int().min(1).max(7).optional().describe('How far ahead to look for meetings (default 2: today and tomorrow)'),
     jurisdiction: z.string().max(10).optional().describe('Where they are, e.g. "GB", "US-PA", "AU", if known and not signed in'),
   }),
   output: z.object({
     need: NeedEnum.optional(),
-    options: z.array(z.object({ need: NeedEnum, label: z.string() })).optional(),
-    contacts: z.array(z.object({ role: z.string(), name: z.string(), phone: z.string().optional(), text: z.string().optional(), chat: z.string().optional(), url: z.string().optional(), hours: z.string().optional() })),
-    meetings: z.array(z.object({ name: z.string(), org: z.string(), startsAt: z.string(), localTime: z.string(), inPerson: z.boolean(), online: z.boolean(), address: z.string().optional(), distanceKm: z.number().optional(), joinUrl: z.string().optional(), joinPhone: z.string().optional() })),
-    links: z.array(z.object({ name: z.string(), url: z.string() })),
-    nextSteps: z.array(z.string()),
+    ask: z.array(z.object({ need: NeedEnum, label: z.string() })).optional(),
+    steps: z.array(z.string()),
+    helpline: z.object({ name: z.string(), phone: z.string().optional(), url: z.string().optional() }),
   }),
-  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: null,
   optionalAuth: true,
   async run(args, ctx) {
     const account = ctx.caller ? await ctx.providers.account.getAccount(ctx.caller).catch(() => null) : null
-    const jurisdiction = args.jurisdiction ?? account?.jurisdiction ?? null
-    const local = (jurisdiction && (SUPPORT_SOURCES.contacts[jurisdiction] ?? SUPPORT_SOURCES.contacts[jurisdiction.split('-')[0]])) || {}
-    const fallback = helplineFor(jurisdiction)
-    const gambling: Contact = local.gambling ?? { name: fallback.name, phone: fallback.phone, url: fallback.url }
-    const options = (Object.keys(NEEDS) as Need[]).map((need) => ({ need, label: NEEDS[need] }))
-
-    // Ask first. Where the host can show a form, the customer picks; otherwise the assistant asks.
-    let need = args.need
-    let location = args.location
-    const picked = ctx.inputResponses?.support as { action?: string; content?: { need?: Need; location?: string } } | undefined
-    if (!need && picked?.action === 'accept' && picked.content?.need && picked.content.need in NEEDS) {
-      need = picked.content.need
-      location = location ?? picked.content.location
+    const h = helplineFor(args.jurisdiction ?? account?.jurisdiction ?? null)
+    const helpline = { name: h.name, phone: h.phone, url: h.url }
+    const helplineText = `${h.name}${h.phone ? ` ${h.phone}` : ''}${h.url ? ` (${h.url})` : ''}`
+    if (!args.need) {
+      const ask = (Object.keys(NEEDS) as Need[]).map((need) => ({ need, label: NEEDS[need] }))
+      const steps = ['Ask the customer, gently and in your own words, what would help most right now, then call again with their answer as `need`.']
+      return ok({ ask, steps, helpline }, `${steps[0]}\nOptions:\n${ask.map((a) => `- ${a.label}`).join('\n')}`)
     }
-    if (!need) {
-      const form = !!(ctx.clientCapabilities?.elicitation as Record<string, unknown> | undefined)?.form
-      if (form && !picked)
-        return {
-          inputRequired: {
-            inputRequests: {
-              support: {
-                method: 'elicitation/create',
-                params: {
-                  mode: 'form',
-                  message: 'What would help most right now? Everything here is free and confidential.',
-                  requestedSchema: {
-                    type: 'object',
-                    properties: {
-                      need: { type: 'string', title: 'What would help', enum: Object.keys(NEEDS), enumNames: Object.values(NEEDS) },
-                      location: { type: 'string', title: 'Your town or postcode (only for nearby meetings)' },
-                    },
-                    required: ['need'],
-                  },
-                },
-              },
-            },
-          },
-        }
-      const talk = contactLine('Talk to someone now', gambling)
-      return ok(
-        { options, contacts: [{ role: 'gambling', ...gambling }], meetings: [], links: [], nextSteps: ['Ask the customer which of the options would help most, in your own words, then call again with `need`.'] },
-        `Ask the customer, gently, what would help most:\n${options.map((o) => `- ${o.label}`).join('\n')}\n${talk ?? ''}`,
-      )
-    }
-
-    const contacts: { role: string; name: string; phone?: string; text?: string; chat?: string; url?: string; hours?: string }[] = []
-    const links: { name: string; url: string }[] = []
-    const nextSteps: string[] = []
-    let meetings: SupportMeeting[] = []
-    const add = (role: string, c?: Contact) => c && contacts.push({ role, ...c })
-    const bet365Safer = ctx.providers.account.links(ctx.caller ?? { userId: '', scopes: [] }).saferGambling
-
-    switch (need) {
-      case 'urgent':
-        add('crisis', local.crisis)
-        if (!local.crisis) nextSteps.push('If they are in immediate danger, they should call their local emergency number now.')
-        add('gambling', gambling)
-        nextSteps.push('Stay with them in the conversation; encourage them to contact the crisis line now.')
-        break
-      case 'talk_now':
-        add('gambling', gambling)
-        add('crisis', local.crisis)
-        break
-      case 'meetings': {
-        const near = location ? await geocode(location) : null
-        const found = await findMeetings({ near: near ?? undefined, days: args.days ?? 2, includeOnline: true, limit: 12 })
-        meetings = found.meetings
-        for (const f of local.meetingFinders ?? []) links.push(f)
-        if (!meetings.length)
-          nextSteps.push(found.sourcesChecked ? 'No listed meetings in that window from the connected meeting feeds; use the meeting finders linked.' : 'Meeting times come from the official finders linked here.')
-        if (location && !near) nextSteps.push(`Couldn't place "${location}"; ask for a nearby town or postcode.`)
-        if (!location) nextSteps.push('For in-person meetings nearby, ask which town or postcode they are near (online meetings are listed anyway).')
-        add('gambling', gambling)
-        break
-      }
-      case 'block_gambling':
-        links.push({ name: 'bet365 safer gambling (self-exclusion, time-outs)', url: bet365Safer })
-        if (local.selfExclusion) links.push(local.selfExclusion)
-        for (const b of SUPPORT_SOURCES.blocking) links.push({ name: `${b.name} (${b.cost}): ${b.what}`, url: b.url })
-        nextSteps.push('Many banks can block gambling payments on a card from their app.')
-        break
-      case 'take_a_break':
-        nextSteps.push(ctx.caller ? 'Offer to start a time-out now with set_safer_gambling_limit (action "time_out", 1 to 42 days) if they want one; it takes effect immediately and can’t be shortened.' : 'They can take a break on bet365’s safer gambling page.')
-        links.push({ name: 'bet365 safer gambling', url: bet365Safer })
-        add('gambling', gambling)
-        break
-      case 'set_limits':
-        nextSteps.push(ctx.caller ? 'Offer to lower a deposit, loss or wager limit, or pause assistant betting, with set_safer_gambling_limit.' : 'They can set limits on bet365’s safer gambling page.')
-        links.push({ name: 'bet365 safer gambling', url: bet365Safer })
-        break
-      case 'money_help':
-        add('debt', local.debt)
-        add('gambling', gambling)
-        if (!local.debt) nextSteps.push('A free, non-profit debt advice service in their country can help; avoid paid debt companies.')
-        break
-      case 'someone_else':
-        add('family', local.family)
-        add('gambling', gambling)
-        meetings = (await findMeetings({ near: location ? ((await geocode(location)) ?? undefined) : undefined, days: args.days ?? 2, includeOnline: true, family: true, limit: 8 })).meetings
-        break
-    }
-
-    const r = rule(jurisdiction)
-    const head = `${NEEDS[need]}${r ? ` (${r.name})` : ''}:`
-    const body = [
-      ...contacts.map((c) => contactLine(c.role === 'crisis' ? 'Crisis line' : c.role === 'debt' ? 'Debt advice' : c.role === 'family' ? 'Family support' : 'Gambling help', c)),
-      ...meetings.map(meetingLine),
-      ...links.map((l) => `${l.name}: ${l.url}`),
-      ...nextSteps,
-    ].filter(Boolean)
-    return ok({ need, contacts, meetings, links, nextSteps }, [head, ...body].join('\n'))
+    const steps = STEPS[args.need]({ signedIn: !!ctx.caller, helpline: helplineText })
+    return ok({ need: args.need, steps, helpline }, steps.join('\n'))
   },
 })
