@@ -43,7 +43,10 @@ export async function authenticate(request: Request, resourceUrl: string): Promi
   const resourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(new URL(resourceUrl))
   if (!header) return { ok: true, auth: undefined }
   try {
-    const auth = await verifyBearerToken(header, { verifier: { verifyAccessToken }, resourceMetadataUrl, expectedResource: new URL(resourceUrl) })
+    // Tokens are bound to this endpoint, or to the server as a whole when the client didn't name one.
+    const auth = await verifyBearerToken(header, { verifier: { verifyAccessToken }, resourceMetadataUrl })
+    const aud = auth.resource?.toString().replace(/\/$/, '')
+    if (aud !== resourceUrl.replace(/\/$/, '') && aud !== new URL(resourceUrl).origin) throw new OAuthError('invalid_token', 'Token was issued for a different resource')
     return { ok: true, auth }
   } catch (e) {
     return { ok: false, response: bearerAuthChallengeResponse(e, { resourceMetadataUrl }) }

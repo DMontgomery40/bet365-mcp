@@ -131,8 +131,10 @@ async function readAuthzParams(p: URLSearchParams): Promise<{ params?: AuthzPara
   if (p.get('code_challenge_method') !== 'S256' || !p.get('code_challenge')) return { error: 'PKCE with S256 is required', redirectable: true }
   const requested = (p.get('scope') ?? ALL_SCOPES.join(' ')).split(/\s+/).filter(Boolean)
   const scope = requested.filter((s): s is Scope => (ALL_SCOPES as string[]).includes(s))
-  const resource = p.get('resource') ?? config.mcpUrl
-  if (!resources().includes(resource.replace(/\/$/, ''))) return { error: 'Unknown resource', redirectable: true }
+  // Clients that don't send a resource indicator get a token for this server as a whole (its
+  // origin), which every endpoint here accepts; clients that do get one bound to that endpoint.
+  const resource = p.get('resource') ?? config.baseUrl
+  if (![...resources(), config.baseUrl].includes(resource.replace(/\/$/, ''))) return { error: 'Unknown resource', redirectable: true }
   return { client, params: { clientId, redirectUri, state: p.get('state') ?? '', codeChallenge: p.get('code_challenge')!, scope: scope.length ? scope : ALL_SCOPES, resource: resource.replace(/\/$/, '') } }
 }
 
