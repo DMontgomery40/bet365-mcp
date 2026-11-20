@@ -2,12 +2,12 @@
 
 bet365 for the AI assistants people already use. This is one [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28) server for Claude, ChatGPT and Grok. It covers:
 
-- pre-match and in-play odds, and player props;
-- bet slips: singles, parlays, same game parlays, round robins, teasers and system bets;
+- every bet365 sport (soccer, racing, greyhounds, tennis, cricket, darts, esports...), pre-match and in-play odds, live scores, player props, alternate lines, futures, price history, market search and racecards;
+- bet slips: singles, parlays, same game parlays, round robins, teasers and system bets, with pending approvals, Edit Bet and Auto Cash Out;
 - cash out;
-- promotions and bonus bets;
-- balance;
-- safer gambling tools.
+- promotions, boosts and bonus bets;
+- balance, statement, activity summary and the customer's assistant allowance;
+- safer gambling tools, and a gambling-harm support tool that asks what would help and finds real meetings, lines and blocks.
 
 Every bet is approved by the customer on bet365, and every capability follows the rules where the customer is.
 
@@ -15,7 +15,7 @@ Every bet is approved by the customer on bet365, and every capability follows th
 
 | | |
 |---|---|
-| `src/tools/` | 15 MCP tools with input and output schemas, annotations, scopes and cards |
+| `src/tools/` | 40 MCP tools (sports and odds, betting, account, promotions, safer gambling and gambling-harm support) with schemas, annotations, scopes and cards |
 | `src/canonical/` | The canonical data model, the field table bet365 engineers map against (`fields.ts`), and the mapping helper (`map.ts`) |
 | `src/providers/` | The six seams bet365 wires: odds, account, betting, promotions, safer gambling, location. Includes the development stand-ins and the `internal` stubs |
 | `src/betting/` | Quoting, approval on bet365, and placement that re-checks everything at the moment of the bet |

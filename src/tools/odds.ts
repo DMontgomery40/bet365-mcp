@@ -1,7 +1,8 @@
 // Odds tools: work logged out, pre-match and in-play. They never suggest a bet; they answer.
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
-import { Availability, Event, Market, MarketType, Sport } from '../canonical/schemas'
+import { Availability, Event, Market, MarketType } from '../canonical/schemas'
+import { sportFromText } from '../canonical/sports'
 import { teamMatches } from '../lib/names'
 import { timeZoneFor } from '../jurisdiction'
 import { availabilityFor, defineTool, ok, type ToolContext } from './define'
@@ -17,7 +18,7 @@ const EventRow = Event.extend({
 const HEADLINE: MarketType[] = ['moneyline', 'result_1x2', 'total']
 const MAIN: MarketType[] = ['moneyline', 'result_1x2', 'spread', 'total']
 
-async function findEvent(ctx: ToolContext, args: { eventId?: string; team?: string; sport?: z.infer<typeof Sport> }) {
+async function findEvent(ctx: ToolContext, args: { eventId?: string; team?: string; sport?: string }) {
   const { odds } = ctx.providers
   if (args.eventId) {
     const e = await odds.getEvent(args.eventId)
@@ -25,8 +26,8 @@ async function findEvent(ctx: ToolContext, args: { eventId?: string; team?: stri
     return { event: e, others: [] as z.infer<typeof Event>[] }
   }
   if (!args.team) throw new Bet365Error('NOT_FOUND', 'Give an eventId (from search_events) or a team name.')
-  const hits = (await odds.searchEvents({ text: args.team, sport: args.sport, status: 'all', limit: 10 })).filter((e) => e.status !== 'finished')
-  if (!hits.length) throw new Bet365Error('NOT_FOUND', `No upcoming or live ${args.sport ? args.sport.replace('_', ' ') + ' ' : ''}event for "${args.team}" on bet365 right now.`)
+  const hits = (await odds.searchEvents({ text: args.team, sport: sportFromText(args.sport), status: 'all', limit: 10 })).filter((e) => e.status !== 'finished')
+  if (!hits.length) throw new Bet365Error('NOT_FOUND', `No upcoming or live ${args.sport ? args.sport + ' ' : ''}event for "${args.team}" on bet365 right now.`)
   return { event: hits[0], others: hits.slice(1) }
 }
 
@@ -37,7 +38,7 @@ export const searchEvents = defineTool({
     'Find sporting events on bet365, pre-match or live (in-play), with headline prices. Search by team, league or sport; with no filters it lists what is coming up soonest. Use the returned event id with get_event_markets.',
   input: z.object({
     query: z.string().max(100).optional().describe('Team or event name, e.g. "Broncos", "man city", "Lakers Kings"'),
-    sport: Sport.optional(),
+    sport: z.string().max(40).optional().describe('Any sport as the customer said it: "soccer", "NFL", "tennis", "darts"…'),
     league: z.string().max(50).optional().describe('e.g. "NFL", "NBA", "Premier League"'),
     status: z.enum(['upcoming_and_live', 'in_play', 'all']).optional().describe('Default upcoming_and_live'),
     limit: z.number().int().min(1).max(30).optional(),
@@ -50,7 +51,7 @@ export const searchEvents = defineTool({
     const { odds } = ctx.providers
     const events = await odds.searchEvents({
       text: args.query,
-      sport: args.sport,
+      sport: sportFromText(args.sport),
       league: args.league,
       status: args.status === 'in_play' ? 'in_play' : args.status === 'all' ? 'all' : 'pre_match',
       limit: args.limit ?? 12,
@@ -81,7 +82,7 @@ export const getEventMarkets = defineTool({
   input: z.object({
     eventId: z.string().max(200).optional(),
     team: z.string().max(100).optional().describe('Use instead of eventId: the next or live game for this team'),
-    sport: Sport.optional(),
+    sport: z.string().max(40).optional(),
     marketTypes: z.array(MarketType).max(10).optional().describe('Default: moneyline, result_1x2, spread, total'),
     includeAlternates: z.boolean().optional().describe('Include alternate spreads and totals (default false)'),
   }),

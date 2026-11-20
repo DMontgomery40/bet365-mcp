@@ -77,7 +77,7 @@ export function getProviders(): Providers {
   providers =
     config.accountProvider === 'internal'
       ? { odds, account: new InternalAccounts(), betting: new InternalBetting(), promotions: new InternalPromotions(), saferGambling: new InternalSaferGambling(), location: new InternalLocation() }
-      : { odds, account: new SandboxAccounts(), betting: new SandboxBetting(odds), promotions: new SandboxPromotions(), saferGambling: new SandboxSaferGambling(), location: new SandboxLocation() }
+      : { odds, account: new SandboxAccounts(), betting: new SandboxBetting(odds), promotions: new SandboxPromotions(odds), saferGambling: new SandboxSaferGambling(), location: new SandboxLocation() }
   return providers
 }
 

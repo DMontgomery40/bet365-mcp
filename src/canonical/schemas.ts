@@ -37,7 +37,14 @@ export type Price = z.infer<typeof Price>
 
 // ── Events, markets, selections ──────────────────────────────────────────────
 
-export const Sport = z.enum(['american_football', 'basketball', 'soccer', 'baseball', 'ice_hockey', 'tennis', 'golf', 'mma', 'boxing', 'other'])
+// Every bet365 sport, from soccer and horse racing to darts, cricket and esports: see ./sports.ts.
+// Open-ended on purpose, so a sport bet365 adds tomorrow needs no schema change.
+export const Sport = z
+  .string()
+  .min(2)
+  .max(40)
+  .regex(/^[a-z0-9_]+$/)
+  .describe('Sport slug, e.g. soccer, horse_racing, greyhounds, tennis, cricket, darts, american_football, basketball, esports. list_sports shows them all.')
 export type Sport = z.infer<typeof Sport>
 
 export const EventStatus = z.enum(['pre_match', 'in_play', 'suspended', 'finished', 'cancelled'])
@@ -67,7 +74,11 @@ export const Event = z
   .describe('A sporting event')
 export type Event = z.infer<typeof Event>
 
-export const MarketType = z.enum(['moneyline', 'spread', 'total', 'team_total', 'player_prop', 'result_1x2', 'double_chance', 'both_teams_to_score', 'futures', 'other'])
+export const MarketType = z.enum([
+  'moneyline', 'result_1x2', 'spread', 'total', 'team_total', 'player_prop', 'double_chance', 'draw_no_bet', 'both_teams_to_score',
+  'correct_score', 'first_scorer', 'anytime_scorer', 'half_time_full_time', 'to_qualify', 'match_winner', 'set_betting', 'frame_betting',
+  'race_winner', 'each_way', 'forecast', 'top_finish', 'futures', 'specials', 'other',
+])
 export type MarketType = z.infer<typeof MarketType>
 
 export const MarketPeriod = z.enum(['full_game', 'first_half', 'second_half', 'first_quarter', 'second_quarter', 'third_quarter', 'fourth_quarter', 'first_period', 'regulation', 'other'])
@@ -191,6 +202,7 @@ export const Bet = z
     placedAt: IsoTime,
     settledAt: IsoTime.optional(),
     cashOut: z.object({ available: z.boolean(), amount: Money.optional() }).optional(),
+    autoCashOutAt: Money.optional().describe('Auto cash out rule: cash out automatically when the value reaches this amount'),
     bonusBetUsed: z.boolean().optional(),
     channel: z.string().optional().describe('Where the bet was placed, e.g. "assistant:claude"'),
   })
@@ -339,3 +351,107 @@ export const Availability = z
   })
   .describe('What this customer can do through an assistant, here and now')
 export type Availability = z.infer<typeof Availability>
+
+// ── Sports directory, history, statements, boosts, racing ───────────────────────────────────
+
+export const SportSummary = z
+  .object({
+    sport: Sport,
+    name: z.string(),
+    eventCount: z.number().int(),
+    inPlayCount: z.number().int(),
+    competitions: z.array(z.object({ id: Id.optional(), name: z.string(), eventCount: z.number().int(), inPlayCount: z.number().int() })),
+  })
+  .describe('A sport and its competitions, with how many events are open')
+export type SportSummary = z.infer<typeof SportSummary>
+
+export const PricePoint = z.object({ at: IsoTime, price: Price }).describe('A price at a moment in time')
+export type PricePoint = z.infer<typeof PricePoint>
+
+export const TransactionType = z.enum(['deposit', 'withdrawal', 'bet', 'win', 'cash_out', 'refund', 'bonus', 'adjustment'])
+
+export const Transaction = z
+  .object({
+    id: Id,
+    type: TransactionType,
+    amount: Money.describe('Positive into the balance, negative out of it'),
+    balanceAfter: Money.optional(),
+    at: IsoTime,
+    reference: z.string().optional().describe('Bet reference or payment reference'),
+    description: z.string(),
+  })
+  .describe('One movement on the account statement')
+export type Transaction = z.infer<typeof Transaction>
+
+export const ActivitySummary = z
+  .object({
+    period: z.enum(['day', 'week', 'month', 'year']),
+    from: IsoTime,
+    to: IsoTime,
+    staked: Money,
+    returned: Money,
+    net: Money.describe('Returned minus staked: negative means the customer is down'),
+    deposits: Money,
+    withdrawals: Money,
+    betCount: z.number().int(),
+  })
+  .describe('What the customer staked, won and deposited over a period (an activity statement)')
+export type ActivitySummary = z.infer<typeof ActivitySummary>
+
+export const Boost = z
+  .object({
+    id: Id.describe('Pass as boostId to quote_bet_slip'),
+    selectionId: Id,
+    eventId: Id,
+    eventName: z.string(),
+    label: z.string(),
+    price: Price.describe('The normal price'),
+    boostedPrice: Price,
+    maxStake: Money.optional(),
+    expiresAt: IsoTime.optional(),
+  })
+  .describe('A boosted price on one selection')
+export type Boost = z.infer<typeof Boost>
+
+export const Runner = z
+  .object({
+    id: Id.describe('Selection id: what a racing bet leg points at'),
+    number: z.number().int(),
+    name: z.string(),
+    jockey: z.string().optional(),
+    trainer: z.string().optional(),
+    form: z.string().optional(),
+    age: z.number().int().optional(),
+    weight: z.string().optional(),
+    price: Price.optional().describe('Fixed odds; absent when only the starting price (SP) is offered'),
+    status: z.enum(['runner', 'non_runner']),
+  })
+  .describe('A horse (or greyhound) in a race')
+export type Runner = z.infer<typeof Runner>
+
+export const Race = z
+  .object({
+    id: Id,
+    meetingId: Id,
+    course: z.string(),
+    name: z.string(),
+    startsAt: IsoTime,
+    distance: z.string().optional(),
+    going: z.string().optional(),
+    eachWay: z.object({ places: z.number().int(), fraction: z.string() }).optional().describe('Each-way terms, e.g. 3 places at 1/5 odds'),
+    status: z.enum(['open', 'off', 'result', 'abandoned']),
+    runners: z.array(Runner),
+  })
+  .describe('A race with its runners and prices')
+export type Race = z.infer<typeof Race>
+
+export const Meeting = z
+  .object({
+    id: Id,
+    course: z.string(),
+    country: z.string(),
+    date: z.string().describe('YYYY-MM-DD'),
+    races: z.array(z.object({ id: Id, name: z.string(), startsAt: IsoTime })),
+  })
+  .describe('A race meeting: one course on one day')
+export type Meeting = z.infer<typeof Meeting>

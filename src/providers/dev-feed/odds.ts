@@ -12,7 +12,7 @@
 // or teaser pricing, and only the player props it carries. bet365's internal odds service
 // replaces all of this: see ../internal/odds.ts.
 import { price as mkPrice, decimalFromFractional } from '../../canonical/price'
-import type { Event, EventStatus, Market, Price, Selection, Sport } from '../../canonical/schemas'
+import type { Event, EventStatus, Market, Price, PricePoint, Selection, Sport } from '../../canonical/schemas'
 import { Bet365Error } from '../../canonical/errors'
 import { matchName, norm, teamMatches } from '../../lib/names'
 import type { EventQuery, OddsProvider, PlayerPropsMatch, ResolvedSelection } from '../types'
@@ -21,6 +21,8 @@ type FeedPrice = { name?: string; decimal?: number; american?: number | string; 
 type FeedMarket = {
   id: string
   kind: 'winner' | 'total' | 'future'
+  title?: string
+  trend?: unknown
   sport: string
   competition?: string
   teams?: string[] | null
@@ -76,6 +78,9 @@ export class DevFeedOdds implements OddsProvider {
     alternateLines: true,
     sameGameParlayPricing: false,
     teaserPricing: false,
+    futures: true,
+    priceHistory: true,
+    racing: false,
   }
   private cache = new Map<string, { at: number; data: unknown }>()
 
@@ -187,10 +192,16 @@ export class DevFeedOdds implements OddsProvider {
     const out = new Map<string, ResolvedSelection>()
     const byEvent = new Map<string, string[]>()
     for (const id of selectionIds) {
-      const eventId = id.split('|')[0]
+      const parts = id.split('|')
+      const eventId = parts[0] === 'F' ? `F|${parts[1]}` : parts[0]
       byEvent.set(eventId, [...(byEvent.get(eventId) ?? []), id])
     }
     for (const [eventId, ids] of byEvent) {
+      if (eventId.startsWith('F')) {
+        const f = await this.futuresEvent(eventId.includes('|') ? eventId : `F|${eventId}`)
+        if (f) for (const selection of f.market.selections) if (ids.includes(selection.id)) out.set(selection.id, { selection, market: f.market, event: f.event })
+        continue
+      }
       const event = await this.getEvent(eventId)
       if (!event) continue
       const markets = await this.getMarkets(eventId, { includeAlternates: true })
@@ -198,6 +209,55 @@ export class DevFeedOdds implements OddsProvider {
         for (const selection of market.selections) if (ids.includes(selection.id)) out.set(selection.id, { selection, market, event })
     }
     return out
+  }
+
+  /** Futures (outrights) from the catalog, grouped by competition. Stale captures are suspended. */
+  async getFutures(q: { sport?: Sport; text?: string } = {}): Promise<Market[]> {
+    const catalog = await this.get<{ markets?: (FeedMarket & { yes: FeedPrice & { sourceOutcomeId?: string } })[] }>('/api/direct/catalog')
+    const groups = new Map<string, { comp: string; feedSport: string; capturedAt?: string; rows: (FeedMarket & { yes: FeedPrice & { sourceOutcomeId?: string } })[] }>()
+    for (const m of catalog.markets ?? []) {
+      if (m.kind !== 'future' || !m.sourceEventId || !SPORTS[m.sport]) continue
+      const g = groups.get(m.sourceEventId) ?? { comp: m.competition ?? 'Outright', feedSport: m.sport, capturedAt: m.capturedAt, rows: [] }
+      g.rows.push(m)
+      groups.set(m.sourceEventId, g)
+    }
+    const out: Market[] = []
+    for (const [id, g] of groups) {
+      const sport = SPORTS[g.feedSport].sport
+      if (q.sport && sport !== q.sport) continue
+      if (q.text && !norm(g.comp).includes(norm(q.text)) && !g.rows.some((r) => norm(r.yes?.name).includes(norm(q.text)))) continue
+      const stale = !g.capturedAt || Date.now() - Date.parse(g.capturedAt) > 3 * 864e5
+      const marketId = `F|${id}:fut`
+      const selections = g.rows
+        .map((r): Selection | null => {
+          const p = toPrice(r.yes)
+          return p && r.yes?.name ? { id: `F|${id}|${r.yes.sourceOutcomeId ?? r.yes.name}`, marketId, eventId: `F|${id}`, name: r.yes.name, label: `${r.yes.name} to win the ${g.comp}`, side: 'yes', price: p, status: stale ? 'suspended' : 'open' } : null
+        })
+        .filter((s): s is Selection => !!s)
+        .sort((a, b) => a.price.decimal - b.price.decimal)
+      if (selections.length) out.push({ id: marketId, eventId: `F|${id}`, type: 'futures', name: g.comp, period: 'full_game', status: stale ? 'suspended' : 'open', inPlay: false, selections })
+    }
+    return out
+  }
+
+  private async futuresEvent(id: string): Promise<{ event: Event; market: Market } | null> {
+    const market = (await this.getFutures()).find((m) => m.eventId === id)
+    if (!market) return null
+    const sport = (Object.values(SPORTS).find((s) => s.league && market.name.includes(s.league))?.sport ?? 'other') as Sport
+    return { market, event: { id, sport, league: { name: market.name }, name: market.name, home: { name: market.name }, away: { name: 'Field' }, startsAt: new Date(Date.now() + 90 * 864e5).toISOString(), status: 'pre_match' } }
+  }
+
+  /** How a money line or main-total price has moved (the feed keeps a trend per market). */
+  async getPriceHistory(selectionId: string): Promise<PricePoint[]> {
+    const [eventId, key, side] = selectionId.split('|')
+    const catalog = await this.get<{ markets?: (FeedMarket & { yes: (FeedPrice & { trend?: [number, number][] }) | null; no: (FeedPrice & { trend?: [number, number][] }) | null })[] }>('/api/direct/catalog')
+    let trend: [number, number][] | undefined
+    if (key === 'ml') trend = catalog.markets?.find((m) => m.sourceEventId === eventId && m.kind === 'winner' && m.id.endsWith(`-${side}`))?.yes?.trend
+    else if (key?.startsWith('total:')) {
+      const m = catalog.markets?.find((x) => x.sourceEventId === eventId && x.kind === 'total' && String(x.threshold) === key.slice(6))
+      trend = side === 'over' ? m?.yes?.trend : m?.no?.trend
+    }
+    return (trend ?? []).filter(([t, d]) => Number.isFinite(t) && d > 1).map(([t, d]) => ({ at: new Date(t * 1000).toISOString(), price: mkPrice(d) }))
   }
 
   async findPlayerProps(q: { player: string; team?: string; eventId?: string; stat?: string }) {

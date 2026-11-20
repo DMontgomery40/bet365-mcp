@@ -1722,5 +1722,318 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
   },
   "Availability.appLink": {
     "note": "Computed by this server; nothing to map."
+  },
+  "Bet.autoCashOutAt": {
+    "bet365": {
+      "name": "autoCashOut",
+      "confidence": "guess"
+    },
+    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+  },
+  "AssistantAllowance.enabled": {
+    "note": "No public source found: bet365 to map."
+  },
+  "AssistantAllowance.paused": {
+    "note": "No public source found: bet365 to map."
+  },
+  "AssistantAllowance.perBet": {
+    "note": "No public source found: bet365 to map.",
+    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+  },
+  "AssistantAllowance.perDay": {
+    "note": "No public source found: bet365 to map.",
+    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+  },
+  "AssistantAllowance.usedToday": {
+    "note": "Computed by this server; nothing to map.",
+    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+  },
+  "AssistantAllowance.remainingToday": {
+    "note": "Computed by this server; nothing to map.",
+    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+  },
+  "AssistantAllowance.inPlay": {
+    "note": "No public source found: bet365 to map."
+  },
+  "AssistantAllowance.betTypes": {
+    "note": "No public source found: bet365 to map."
+  },
+  "AssistantAllowance.approval": {
+    "note": "Computed by this server; nothing to map."
+  },
+  "AssistantAllowance.funding": {
+    "note": "Computed by this server; nothing to map."
+  },
+  "AssistantAllowance.manageUrl": {
+    "note": "Computed by this server; nothing to map."
+  },
+  "SportSummary.sport": {
+    "bet365": {
+      "name": "CL / classificationID (slip key c)",
+      "confidence": "observed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+    }
+  },
+  "SportSummary.name": {
+    "note": "Computed by this server; nothing to map."
+  },
+  "SportSummary.eventCount": {
+    "note": "Computed by this server; nothing to map."
+  },
+  "SportSummary.inPlayCount": {
+    "note": "Computed by this server; nothing to map."
+  },
+  "SportSummary.competitions": {
+    "bet365": {
+      "name": "CT (COMPETITION_NAME) / CC (COMPETITION_CODE)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    }
+  },
+  "SportSummary.competitions[].id": {
+    "note": "Computed by this server; nothing to map."
+  },
+  "SportSummary.competitions[].name": {
+    "note": "No public source found: bet365 to map."
+  },
+  "SportSummary.competitions[].eventCount": {
+    "note": "Computed by this server; nothing to map."
+  },
+  "SportSummary.competitions[].inPlayCount": {
+    "note": "Computed by this server; nothing to map."
+  },
+  "PricePoint.at": {
+    "bet365": {
+      "name": "TI",
+      "confidence": "guess"
+    }
+  },
+  "PricePoint.price": {
+    "bet365": {
+      "name": "OH (ODDS_HISTORY)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "transform": "fractionalToPrice: bet365's native odds are fractional (feed OD / slip o)"
+  },
+  "Transaction.id": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Transaction.type": {
+    "bet365": {
+      "name": "activityStatement",
+      "confidence": "guess"
+    }
+  },
+  "Transaction.amount": {
+    "note": "No public source found: bet365 to map.",
+    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+  },
+  "Transaction.balanceAfter": {
+    "note": "No public source found: bet365 to map.",
+    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+  },
+  "Transaction.at": {
+    "bet365": {
+      "name": "placedDate",
+      "confidence": "guess"
+    }
+  },
+  "Transaction.reference": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Transaction.description": {
+    "note": "No public source found: bet365 to map."
+  },
+  "ActivitySummary.period": {
+    "note": "Computed by this server; nothing to map."
+  },
+  "ActivitySummary.from": {
+    "note": "Computed by this server; nothing to map."
+  },
+  "ActivitySummary.to": {
+    "note": "Computed by this server; nothing to map."
+  },
+  "ActivitySummary.staked": {
+    "bet365": {
+      "name": "activityStatement",
+      "confidence": "guess"
+    },
+    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+  },
+  "ActivitySummary.returned": {
+    "note": "No public source found: bet365 to map.",
+    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+  },
+  "ActivitySummary.net": {
+    "note": "Computed by this server; nothing to map.",
+    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+  },
+  "ActivitySummary.deposits": {
+    "note": "No public source found: bet365 to map.",
+    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+  },
+  "ActivitySummary.withdrawals": {
+    "note": "No public source found: bet365 to map.",
+    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+  },
+  "ActivitySummary.betCount": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Boost.id": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Boost.selectionId": {
+    "bet365": {
+      "name": "ID on PA / participantID",
+      "confidence": "observed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+    }
+  },
+  "Boost.eventId": {
+    "bet365": {
+      "name": "FI / fixtureID",
+      "confidence": "observed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+    }
+  },
+  "Boost.eventName": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Boost.label": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Boost.price": {
+    "bet365": {
+      "name": "BO (BASE_ODDS) / baseOdds",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    },
+    "transform": "fractionalToPrice: bet365's native odds are fractional (feed OD / slip o)"
+  },
+  "Boost.boostedPrice": {
+    "bet365": {
+      "name": "OD (feed) / o (slip) / od (slip response)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/faq.html"
+    },
+    "transform": "fractionalToPrice: bet365's native odds are fractional (feed OD / slip o)"
+  },
+  "Boost.maxStake": {
+    "note": "No public source found: bet365 to map.",
+    "transform": "money(currency): major units to minor; minorMoney if already in cents"
+  },
+  "Boost.expiresAt": {
+    "note": "No public source found: bet365 to map.",
+    "transform": "epochToIso if the source sends epoch seconds or ms"
+  },
+  "Meeting.id": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Meeting.course": {
+    "bet365": {
+      "name": "CT (COMPETITION_NAME) / CC (COMPETITION_CODE)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    }
+  },
+  "Meeting.country": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Meeting.date": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Meeting.races": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Meeting.races[].id": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Meeting.races[].name": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Meeting.races[].startsAt": {
+    "note": "No public source found: bet365 to map.",
+    "transform": "epochToIso if the source sends epoch seconds or ms"
+  },
+  "Race.id": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Race.meetingId": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Race.course": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Race.name": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Race.startsAt": {
+    "note": "No public source found: bet365 to map.",
+    "transform": "epochToIso if the source sends epoch seconds or ms"
+  },
+  "Race.distance": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Race.going": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Race.eachWay": {
+    "bet365": {
+      "name": "EW (EACH_WAY)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/fields.html"
+    }
+  },
+  "Race.eachWay.places": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Race.eachWay.fraction": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Race.status": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Race.runners": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Runner.id": {
+    "bet365": {
+      "name": "ID on PA / participantID",
+      "confidence": "observed",
+      "source": "https://github.com/victorratts13/betJs365/blob/master/index.js#L5140-L5158"
+    }
+  },
+  "Runner.number": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Runner.name": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Runner.jockey": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Runner.trainer": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Runner.form": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Runner.age": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Runner.weight": {
+    "note": "No public source found: bet365 to map."
+  },
+  "Runner.price": {
+    "bet365": {
+      "name": "OD (feed) / o (slip) / od (slip response)",
+      "confidence": "confirmed",
+      "source": "https://betsapi.com/docs/bet365/faq.html"
+    },
+    "transform": "fractionalToPrice: bet365's native odds are fractional (feed OD / slip o)"
+  },
+  "Runner.status": {
+    "note": "No public source found: bet365 to map."
   }
 }

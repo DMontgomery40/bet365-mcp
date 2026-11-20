@@ -21,6 +21,15 @@ export const ENTITIES = {
   Limit: S.Limit,
   QuotedLeg: S.QuotedLeg,
   Availability: S.Availability,
+  AssistantAllowance: S.AssistantAllowance,
+  SportSummary: S.SportSummary,
+  PricePoint: S.PricePoint,
+  Transaction: S.Transaction,
+  ActivitySummary: S.ActivitySummary,
+  Boost: S.Boost,
+  Meeting: S.Meeting,
+  Race: S.Race,
+  Runner: S.Runner,
 } as const
 
 export type Entity = keyof typeof ENTITIES
@@ -40,7 +49,7 @@ const keysOf = (s: z.ZodType) => {
   const def = (s as any)._zod?.def
   return def?.type === 'object' ? Object.keys(def.shape).sort().join(',') : null
 }
-const REFS: [string, z.ZodType][] = [['Money', S.Money], ['Price', S.Price], ['Selection', S.Selection], ['QuotedLeg', S.QuotedLeg], ['Limit', S.Limit]]
+const REFS: [string, z.ZodType][] = [['Money', S.Money], ['Price', S.Price], ['Selection', S.Selection], ['QuotedLeg', S.QuotedLeg], ['Limit', S.Limit], ['Runner', S.Runner]]
 
 function unwrap(s: z.ZodType): { inner: z.ZodType; optional: boolean } {
   let inner = s

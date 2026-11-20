@@ -2,7 +2,9 @@
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
 import { moneyFromMajor } from '../canonical/price'
-import { Account, AssistantAllowance, Availability, Balance, BonusBet, Promotion, SaferGambling, Sport } from '../canonical/schemas'
+import { Account, ActivitySummary, AssistantAllowance, Availability, Balance, BonusBet, Helpline, OddsFormat, Promotion, SaferGambling, Transaction, TransactionType } from '../canonical/schemas'
+import { sportFromText } from '../canonical/sports'
+import { helplineFor, rule, timeZoneFor } from '../jurisdiction'
 import { audit } from '../betting/quote'
 import { availabilityFor, defineTool, ok, requireCaller } from './define'
 import { sign, verify } from '../auth/tokens'
@@ -42,7 +44,7 @@ export const listPromotions = defineTool({
   title: 'Promotions and bonus bets',
   description:
     "bet365 promotions, boosts and the customer's bonus bets, with key terms. Only call this when the customer asks about offers; never bring up promotions unprompted.",
-  input: z.object({ sport: Sport.optional(), eventId: z.string().max(200).optional() }),
+  input: z.object({ sport: z.string().max(40).optional(), eventId: z.string().max(200).optional() }),
   output: z.object({ promotions: z.array(Promotion), bonusBets: z.array(BonusBet), availability: Availability }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: null,
@@ -53,7 +55,7 @@ export const listPromotions = defineTool({
     const availability = await availabilityFor(ctx.caller, ctx.providers)
     // Where promotions can't be offered through an assistant, say so and show none.
     if (ctx.caller && !availability.can.promotions) return ok({ promotions: [], bonusBets: [], availability }, `Promotions are not available through an assistant here. ${availability.reasons.join(' ')}`)
-    const [promotions, bonusBets] = await Promise.all([ctx.providers.promotions.listPromotions(caller, args), caller ? ctx.providers.promotions.listBonusBets(caller) : Promise.resolve([])])
+    const [promotions, bonusBets] = await Promise.all([ctx.providers.promotions.listPromotions(caller, { ...args, sport: sportFromText(args.sport) }), caller ? ctx.providers.promotions.listBonusBets(caller) : Promise.resolve([])])
     const text = [
       ...promotions.map((p) => `${p.title}${p.optInRequired ? (p.optedIn ? ' (opted in)' : ' (opt-in required)') : ''}: ${p.terms.summary} [${p.id}]`),
       ...bonusBets.map((b) => `Bonus bet ${b.amount.display}${b.expiresAt ? `, expires ${b.expiresAt.slice(0, 10)}` : ''} [${b.id}]`),
@@ -162,5 +164,179 @@ export const setSaferGamblingLimit = defineTool({
     await audit(caller, 'safer_gambling_restrict', args)
     const message = args.action === 'time_out' ? `Time-out started until ${status.timeOutUntil}.` : `${args.period}ly ${args.limitType} limit set to ${moneyFromMajor(args.amount!, account.currency).display}.`
     return ok({ status, message }, message)
+  },
+})
+
+export const getAccountProfile = defineTool({
+  name: 'get_account_profile',
+  title: 'Account details',
+  description: "The customer's bet365 account: status, verification, where it's registered, currency, odds format and time zone.",
+  input: z.object({}),
+  output: z.object({ account: Account, timeZone: z.string(), regulator: z.string().optional(), minAge: z.number().int().optional() }),
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  scope: 'account:read',
+  async run(_args, ctx) {
+    const caller = requireCaller(ctx, 'account:read')
+    const account = await ctx.providers.account.getAccount(caller)
+    const r = rule(account.jurisdiction)
+    return ok({ account, timeZone: timeZoneFor(account.jurisdiction), regulator: r?.regulator, minAge: r?.minAge }, `${account.displayName ?? 'Account'}: ${account.status.replace(/_/g, ' ')}, ${account.verified ? 'verified' : 'not verified'}, ${r?.name ?? account.jurisdiction}, ${account.currency}, ${account.oddsFormat} odds.`)
+  },
+})
+
+export const getAssistantAllowance = defineTool({
+  name: 'get_assistant_allowance',
+  title: 'Assistant allowance',
+  description: "What the customer lets assistants do, set in bet365: whether betting through assistants is on, per-slip and per-day limits, in-play, bet types. Every bet still needs their approval.",
+  input: z.object({}),
+  output: z.object({ allowance: AssistantAllowance }),
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  scope: 'account:read',
+  widget: 'balance',
+  async run(_args, ctx) {
+    const caller = requireCaller(ctx, 'account:read')
+    const a = await ctx.providers.account.getAssistantAllowance(caller)
+    const text = !a.enabled ? 'Betting through assistants is off; the customer can turn it on in bet365.' : a.paused ? 'Betting through assistants is paused.' : `Up to ${a.perBet.display} a slip and ${a.perDay.display} a day (${a.usedToday.display} used today)${a.inPlay ? '' : ', no in-play'}. Every bet is approved by the customer on bet365.`
+    return ok({ allowance: a }, text)
+  },
+})
+
+export const getTransactions = defineTool({
+  name: 'get_transactions',
+  title: 'Account statement',
+  description: "The customer's account statement: deposits, withdrawals, stakes, winnings and cash outs, newest first.",
+  input: z.object({ type: TransactionType.optional(), limit: z.number().int().min(1).max(100).optional() }),
+  output: z.object({ transactions: z.array(Transaction) }),
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  scope: 'account:read',
+  async run(args, ctx) {
+    const caller = requireCaller(ctx, 'account:read')
+    const transactions = await ctx.providers.account.getTransactions(caller, { limit: args.limit ?? 25, type: args.type })
+    return ok({ transactions }, transactions.length ? transactions.map((t) => `${t.at.slice(0, 10)} ${t.type.replace('_', ' ')} ${t.amount.display}: ${t.description}`).join('\n') : 'No transactions.')
+  },
+})
+
+export const getActivitySummary = defineTool({
+  name: 'get_activity_summary',
+  title: 'Activity summary',
+  description: 'How much the customer has staked, won back, deposited and withdrawn over a day, week, month or year, and where that leaves them. Plain facts for safer gambling, not a nudge either way.',
+  input: z.object({ period: z.enum(['day', 'week', 'month', 'year']).optional() }),
+  output: z.object({ summary: ActivitySummary }),
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  scope: 'account:read',
+  async run(args, ctx) {
+    const caller = requireCaller(ctx, 'account:read')
+    const summary = await ctx.providers.account.getActivitySummary(caller, args.period ?? 'month')
+    return ok({ summary }, `Last ${summary.period}: staked ${summary.staked.display} on ${summary.betCount} bets, returned ${summary.returned.display} (net ${summary.net.display}); deposited ${summary.deposits.display}, withdrew ${summary.withdrawals.display}.`)
+  },
+})
+
+export const getLocationStatus = defineTool({
+  name: 'get_location_status',
+  title: 'Location check',
+  description: "Whether bet365 has verified where the customer is (needed before betting in places like US states). The check runs on the customer's own device when they approve a bet; this server can't see their location.",
+  input: z.object({}),
+  output: z.object({ jurisdiction: z.string().nullable(), verified: z.boolean(), checkedAt: z.string().optional(), expiresAt: z.string().optional(), message: z.string() }),
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  scope: 'account:read',
+  async run(_args, ctx) {
+    const caller = requireCaller(ctx, 'account:read')
+    const l = await ctx.providers.location.getVerifiedLocation(caller)
+    const message = l.verified ? `Location verified in ${l.jurisdiction} until ${l.expiresAt}.` : 'No current location check. It happens on the customer\'s device when they approve a bet on bet365.'
+    return ok({ jurisdiction: l.jurisdiction, verified: l.verified, checkedAt: l.checkedAt, expiresAt: l.expiresAt, message }, message)
+  },
+})
+
+export const setOddsFormat = defineTool({
+  name: 'set_odds_format',
+  title: 'Odds format',
+  description: 'Change how odds are shown on the account: American (+150), decimal (2.50) or fractional (6/4). A display preference only.',
+  input: z.object({ format: OddsFormat }),
+  output: z.object({ account: Account }),
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  scope: 'account:preferences',
+  async run(args, ctx) {
+    const caller = requireCaller(ctx, 'account:preferences')
+    const account = await ctx.providers.account.setOddsFormat(caller, args.format)
+    return ok({ account }, `Odds will show as ${args.format}.`)
+  },
+})
+
+export const getPromotionTerms = defineTool({
+  name: 'get_promotion_terms',
+  title: 'Promotion terms',
+  description: 'The full terms of one promotion: eligibility, minimum odds, maximum stake, expiry, and a link to bet365\'s full terms.',
+  input: z.object({ promotionId: z.string().min(1).max(100) }),
+  output: z.object({ promotion: Promotion }),
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  scope: null,
+  optionalAuth: true,
+  widget: 'promos',
+  async run(args, ctx) {
+    const caller = ctx.caller?.scopes.includes('promotions:read') ? ctx.caller : null
+    const promo = (await ctx.providers.promotions.listPromotions(caller, {})).find((p) => p.id === args.promotionId)
+    if (!promo) throw new Bet365Error('NOT_FOUND', 'No promotion with that id.')
+    const t = promo.terms
+    return ok({ promotion: promo }, `${promo.title}: ${promo.description} ${t.summary}${t.minOdds ? ` Minimum odds ${t.minOdds.american}.` : ''}${t.maxStake ? ` Maximum stake ${t.maxStake.display}.` : ''}${t.expiresAt ? ` Ends ${t.expiresAt.slice(0, 10)}.` : ''}${t.url ? ` Full terms: ${t.url}` : ''}`)
+  },
+})
+
+export const listBonusBets = defineTool({
+  name: 'list_bonus_bets',
+  title: 'Bonus bets',
+  description: "The customer's unused bonus bets (bet credits): amount, expiry, minimum odds and what they can be used on. Use one with quote_bet_slip's bonusBetId.",
+  input: z.object({}),
+  output: z.object({ bonusBets: z.array(BonusBet) }),
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  scope: 'promotions:read',
+  widget: 'promos',
+  async run(_args, ctx) {
+    const caller = requireCaller(ctx, 'promotions:read')
+    const bonusBets = await ctx.providers.promotions.listBonusBets(caller)
+    return ok({ bonusBets }, bonusBets.length ? bonusBets.map((b) => `${b.amount.display}${b.expiresAt ? `, expires ${b.expiresAt.slice(0, 10)}` : ''}${b.minOdds ? `, min odds ${b.minOdds.american}` : ''} (stake not returned) [${b.id}]`).join('\n') : 'No bonus bets.')
+  },
+})
+
+export const setRealityCheck = defineTool({
+  name: 'set_reality_check',
+  title: 'Reality check reminders',
+  description: 'Show a reminder of time spent and money staked more often, every N minutes, when the customer asks. Can only make reminders more frequent; less frequent is changed in bet365\'s own app.',
+  input: z.object({ minutes: z.number().int().min(10).max(240) }),
+  output: z.object({ status: SaferGambling }),
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  scope: 'safer_gambling:restrict',
+  async run(args, ctx) {
+    const caller = requireCaller(ctx, 'safer_gambling:restrict')
+    const status = await ctx.providers.saferGambling.restrict(caller, { kind: 'reality_check', minutes: args.minutes })
+    await audit(caller, 'reality_check_set', args)
+    return ok({ status }, `Reality check every ${args.minutes} minutes.`)
+  },
+})
+
+export const getSelfExclusionOptions = defineTool({
+  name: 'get_self_exclusion_options',
+  title: 'Self-exclusion',
+  description: "How the customer can self-exclude from bet365 (and from gambling more widely where there's a national scheme), with links and help lines. Self-exclusion itself is done with bet365 and those schemes directly, not by the assistant. For a shorter break, a time-out works through set_safer_gambling_limit.",
+  input: z.object({}),
+  output: z.object({ bet365Url: z.string(), helpline: Helpline, schemes: z.array(z.object({ name: z.string(), url: z.string() })), message: z.string() }),
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  scope: null,
+  optionalAuth: true,
+  async run(_args, ctx) {
+    const jurisdiction = ctx.caller ? (await ctx.providers.account.getAccount(ctx.caller).catch(() => null))?.jurisdiction ?? null : null
+    const SCHEMES: Record<string, { name: string; url: string }> = {
+      GB: { name: 'GAMSTOP', url: 'https://www.gamstop.co.uk' },
+      AU: { name: 'BetStop', url: 'https://www.betstop.gov.au' },
+      'CA-ON': { name: 'iGaming Ontario self-exclusion', url: 'https://igamingontario.ca' },
+      ES: { name: 'RGIAJ', url: 'https://www.ordenacionjuego.es' },
+      IT: { name: 'RUA (ADM)', url: 'https://www.adm.gov.it' },
+      DE: { name: 'OASIS', url: 'https://www.gluecksspiel-behoerde.de' },
+      DK: { name: 'ROFUS', url: 'https://www.spillemyndigheden.dk/en/rofus' },
+      SE: { name: 'Spelpaus', url: 'https://www.spelpaus.se' },
+    }
+    const schemes = jurisdiction && SCHEMES[jurisdiction] ? [SCHEMES[jurisdiction]] : jurisdiction?.startsWith('US-') ? [{ name: 'State self-exclusion program (via the state regulator)', url: rule(jurisdiction)?.sources?.[0] ?? 'https://www.ncpgambling.org' }] : []
+    const helpline = helplineFor(jurisdiction)
+    const bet365Url = ctx.providers.account.links(ctx.caller ?? { userId: '', scopes: [] }).saferGambling
+    const message = `To self-exclude, use bet365's safer gambling page (${bet365Url})${schemes.length ? ` and ${schemes.map((s) => `${s.name} (${s.url})`).join(', ')}` : ''}. Help: ${helpline.name}${helpline.phone ? ` ${helpline.phone}` : ''}.`
+    return ok({ bet365Url, helpline, schemes, message }, message)
   },
 })

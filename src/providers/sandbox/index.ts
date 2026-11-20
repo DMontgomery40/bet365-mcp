@@ -7,10 +7,12 @@
 // price checks and cash-out offers all behave like the real thing would. It does not settle bets.
 import { Bet365Error } from '../../canonical/errors'
 import { addMoney, money, parlayPrice, returnFor } from '../../canonical/price'
-import type { Account, AssistantAllowance, Balance, Bet, BetType, BonusBet, CashOutOffer, Money, Promotion, Quote, SaferGambling } from '../../canonical/schemas'
+import type { Account, ActivitySummary, AssistantAllowance, Balance, Bet, BetType, Boost, BonusBet, CashOutOffer, Money, OddsFormat, Promotion, Quote, SaferGambling, Transaction } from '../../canonical/schemas'
 import { getStore, withLock } from '../../store'
 import { currencyFor, helplineFor } from '../../jurisdiction'
 import { bet365Links } from '../../config'
+import { price as mkPrice } from '../../canonical/price'
+import type { Sport } from '../../canonical/schemas'
 import type {
   AccountProvider, AllowanceChange, BettingProvider, Caller, LocationProvider, OddsProvider, PlaceBetInput, PromotionsProvider,
   Restriction, SaferGamblingProvider, VerifiedLocation,
@@ -27,6 +29,7 @@ interface SandboxAccount {
   cashMinor: number
   withdrawableMinor: number
   bonusBets: BonusBet[]
+  oddsFormat?: OddsFormat
   createdAt: string
 }
 
@@ -40,7 +43,17 @@ const k = {
   location: (u: string) => `loc:${u}`,
   allowance: (u: string) => `allowance:${u}`,
   optins: (u: string) => `optin:${u}`,
+  tx: (u: string) => `tx:${u}`,
 }
+
+/** Append a line to the development account statement. */
+async function record(userId: string, type: Transaction['type'], amount: Money, description: string, reference?: string, balanceAfterMinor?: number) {
+  const t: Transaction = { id: rid('T'), type, amount, at: new Date().toISOString(), description, reference, balanceAfter: balanceAfterMinor === undefined ? undefined : money(balanceAfterMinor, amount.currency) }
+  await getStore().push(k.tx(userId), t, 1000)
+}
+
+/** A development boost: about 10% more on the price, rounded like a sportsbook would. */
+const boostOf = (decimal: number) => mkPrice(1 + Math.round((decimal - 1) * 1.1 * 100) / 100)
 
 const rid = (prefix: string) => `${prefix}${crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`
 const now = () => new Date().toISOString()
@@ -63,6 +76,7 @@ export async function createSandboxAccount(userId: string, jurisdiction: string,
     createdAt: now(),
   }
   await getStore().set(k.account(userId), acct)
+  await record(userId, 'deposit', money(50_000, currency), 'Development account funding', undefined, 50_000)
   return acct
 }
 
@@ -82,7 +96,7 @@ export class SandboxAccounts implements AccountProvider {
     const a = await loadAccount(c)
     const sg = await new SandboxSaferGambling().getStatus(c)
     const status: Account['status'] = sg.selfExcluded ? 'self_excluded' : sg.timeOutUntil ? 'timed_out' : a.status
-    return { accountId: a.accountId, displayName: a.displayName, status, jurisdiction: a.jurisdiction, currency: a.currency, oddsFormat: a.jurisdiction.startsWith('US') ? 'american' : a.jurisdiction === 'GB' || a.jurisdiction === 'IE' ? 'fractional' : 'decimal', verified: a.verified }
+    return { accountId: a.accountId, displayName: a.displayName, status, jurisdiction: a.jurisdiction, currency: a.currency, oddsFormat: a.oddsFormat ?? (a.jurisdiction.startsWith('US') ? 'american' : a.jurisdiction === 'GB' || a.jurisdiction === 'IE' ? 'fractional' : 'decimal'), verified: a.verified }
   }
   async getBalance(c: Caller): Promise<Balance> {
     const a = await loadAccount(c)
@@ -131,6 +145,28 @@ export class SandboxAccounts implements AccountProvider {
     }
     await getStore().set(k.allowance(c.userId), next)
     return this.getAssistantAllowance(c)
+  }
+  async setOddsFormat(c: Caller, format: OddsFormat) {
+    const a = await loadAccount(c)
+    a.oddsFormat = format
+    await saveAccount(c, a)
+    return this.getAccount(c)
+  }
+  async getTransactions(c: Caller, q: { limit: number; type?: Transaction['type'] }) {
+    await loadAccount(c)
+    const all = await getStore().list<Transaction>(k.tx(c.userId), 1000)
+    return all.filter((t) => !q.type || t.type === q.type).slice(0, q.limit)
+  }
+  async getActivitySummary(c: Caller, period: ActivitySummary['period']): Promise<ActivitySummary> {
+    const a = await loadAccount(c)
+    const ms = { day: 864e5, week: 7 * 864e5, month: 30 * 864e5, year: 365 * 864e5 }[period]
+    const from = Date.now() - ms
+    const tx = (await getStore().list<Transaction>(k.tx(c.userId), 1000)).filter((t) => Date.parse(t.at) >= from)
+    const sum = (types: Transaction['type'][]) => tx.filter((t) => types.includes(t.type)).reduce((s, t) => s + Math.abs(t.amount.minor), 0)
+    const staked = sum(['bet'])
+    const returned = sum(['win', 'cash_out', 'refund'])
+    const m = (n: number) => money(n, a.currency)
+    return { period, from: new Date(from).toISOString(), to: now(), staked: m(staked), returned: m(returned), net: m(returned - staked), deposits: m(sum(['deposit'])), withdrawals: m(sum(['withdrawal'])), betCount: tx.filter((t) => t.type === 'bet').length }
   }
   links() {
     return bet365Links()
@@ -206,6 +242,7 @@ export class SandboxBetting implements BettingProvider {
       await store.set(k.bet(c.userId, bet.betId), bet)
       await store.push(k.bets(c.userId), bet)
       await saveAccount(c, a)
+      if (!bonusBetUsed) await record(c.userId, 'bet', money(-stake.minor, stake.currency), `${bet.betType.replace(/_/g, ' ')}: ${bet.legs.map((l) => l.label).join(' + ')}`, bet.reference, a.cashMinor)
       return bet
     })
   }
@@ -224,6 +261,20 @@ export class SandboxBetting implements BettingProvider {
     const bets = (await Promise.all(ids.map((id) => this.getBet(c, id)))).filter((b): b is Bet => !!b)
     const open = (b: Bet) => b.status === 'open' || b.status === 'pending' || b.status === 'partially_cashed_out'
     return bets.filter((b) => (q.status === 'all' ? true : q.status === 'open' ? open(b) : !open(b))).slice(0, q.limit)
+  }
+
+  async setAutoCashOut(c: Caller, betId: string, target: Money | null): Promise<Bet> {
+    return withLock(`ledger:${c.userId}`, async () => {
+      const bet = await this.getBet(c, betId)
+      if (!bet) throw new Bet365Error('NOT_FOUND', 'No bet with that id on this account.')
+      if (bet.status !== 'open' && bet.status !== 'partially_cashed_out') throw new Bet365Error('CASH_OUT_UNAVAILABLE', `The bet is ${bet.status.replace(/_/g, ' ')}.`)
+      if (!bet.cashOut?.available) throw new Bet365Error('CASH_OUT_UNAVAILABLE', 'Cash out is not offered on this bet.')
+      if (target && target.minor >= bet.potentialReturn.minor) throw new Bet365Error('CASH_OUT_UNAVAILABLE', `The target must be below the potential return (${bet.potentialReturn.display}).`)
+      // bet365 runs the rule; the development sandbox records it and does not trigger it.
+      const updated: Bet = { ...bet, autoCashOutAt: target ?? undefined }
+      await getStore().set(k.bet(c.userId, bet.betId), updated)
+      return updated
+    })
   }
 
   async getCashOutOffer(c: Caller, betId: string): Promise<CashOutOffer> {
@@ -272,6 +323,7 @@ export class SandboxBetting implements BettingProvider {
       a.cashMinor += take
       a.withdrawableMinor += take
       await saveAccount(c, a)
+      await record(c.userId, 'cash_out', money(take, bet.stake.currency), `Cash out${partial ? ' (partial)' : ''}`, bet.reference, a.cashMinor)
       await store.set(k.idem(c.userId, `cashout:${input.idempotencyKey}`), { betId: bet.betId }, 86400 * 30)
       return updated
     })
@@ -326,6 +378,23 @@ function promotionsFor(currency: string): Promotion[] {
 }
 
 export class SandboxPromotions implements PromotionsProvider {
+  constructor(private odds?: OddsProvider) {}
+
+  /** Development Bet Boosts: the money line favourite in the next few events, boosted about 10%. */
+  async listBoosts(c: Caller | null, q: { sport?: Sport; eventId?: string }): Promise<Boost[]> {
+    if (!this.odds) return []
+    const currency = c ? (await loadAccount(c)).currency : 'USD'
+    const events = q.eventId ? [await this.odds.getEvent(q.eventId)].filter((e): e is NonNullable<typeof e> => !!e) : await this.odds.searchEvents({ sport: q.sport, status: 'pre_match', limit: 4 })
+    const out: Boost[] = []
+    for (const e of events) {
+      const ml = (await this.odds.getMarkets(e.id, { types: ['moneyline', 'result_1x2'] }))[0]
+      const fav = ml?.selections.filter((s) => s.status === 'open').sort((a, b) => a.price.decimal - b.price.decimal)[0]
+      if (!fav) continue
+      out.push({ id: `BOOST-${fav.id}`, selectionId: fav.id, eventId: e.id, eventName: e.name, label: fav.label, price: fav.price, boostedPrice: boostOf(fav.price.decimal), maxStake: money(5_000, currency), expiresAt: e.startsAt })
+    }
+    return out
+  }
+
   async listPromotions(c: Caller | null, q: { eventId?: string; sport?: string }) {
     const currency = c ? (await loadAccount(c)).currency : 'USD'
     const optins = c ? ((await getStore().get<string[]>(k.optins(c.userId))) ?? []) : []
@@ -345,6 +414,14 @@ export class SandboxPromotions implements PromotionsProvider {
     return { ...promo, optedIn: true }
   }
   async applyBoost(_c: Caller, boostId: string, quote: Quote) {
+    if (boostId.startsWith('BOOST-')) {
+      const selectionId = boostId.slice(6)
+      if (quote.betType !== 'single' || quote.legs.length !== 1 || quote.legs[0].selectionId !== selectionId) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'A Bet Boost applies to a single on its own selection.')
+      if (quote.totalStake.minor > 5_000) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', `Bet Boost max stake is ${money(5_000, quote.totalStake.currency).display}.`)
+      const boostedPrice = boostOf(quote.legs[0].price.decimal)
+      const extra = returnFor(quote.totalStake, boostedPrice).minor - quote.potentialReturn.minor
+      return { id: boostId, description: `Bet Boost ${quote.legs[0].price.american} → ${boostedPrice.american}`, boostedPrice, extraReturn: money(Math.max(0, extra), quote.totalStake.currency) }
+    }
     if (boostId !== 'PROMO-PARLAY-BOOST') throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'That boost does not apply to this slip.')
     if (quote.betType !== 'parlay' || quote.legs.length < 2 || !quote.combinedPrice) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'Parlay Boost needs a parlay of 2 or more legs.')
     // Shape from bet365's published US Parlay Boost (2.5% at 2 legs up to 100% at 20; legs shorter
@@ -393,7 +470,11 @@ export class SandboxSaferGambling implements SaferGamblingProvider {
   }
   async restrict(c: Caller, r: Restriction) {
     const s = await this.state(c)
-    if (r.kind === 'time_out') {
+    if (r.kind === 'reality_check') {
+      // More frequent reminders only; making them rarer happens in bet365's own app.
+      if (s.realityCheckMinutes && r.minutes > s.realityCheckMinutes) throw new Bet365Error('TIGHTEN_ONLY')
+      s.realityCheckMinutes = r.minutes
+    } else if (r.kind === 'time_out') {
       // A new time-out never shortens one already running.
       const until = Date.now() + r.days * 864e5
       s.timeOutUntil = new Date(Math.max(until, s.timeOutUntil ? Date.parse(s.timeOutUntil) : 0)).toISOString()

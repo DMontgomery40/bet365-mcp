@@ -40,7 +40,21 @@ async function describe(p: Pending) {
     const movedText = moved.length ? `<p class="bad">Prices have moved: ${moved.map((l) => `${esc(l.label)} now ${esc(now.get(l.selectionId)!.selection.price.american)} (quoted ${esc(l.price.american)})`).join('; ')}.</p>` : ''
     return { title: 'Approve your bet', body: slip(p.rec.quote) + movedText + `<p style="font-size:13px">${policy}</p>`, jurisdiction: p.rec.jurisdiction }
   }
+  if (p.kind === 'edit') {
+    const r = p.req
+    return {
+      title: 'Approve your edit',
+      body: `<div class="slip">${row('Bet', esc(r.reference))}${row('Removing', esc(String(r.removeSelectionIds.length)) + ' leg(s)')}${r.keptLegs.map((l) => row(esc(l.label), esc(l.price.american))).join('')}${row('Stake carried over (cash-out value)', esc(r.offerAmount.display ?? ''))}${row('New potential return', esc(r.expectedReturn.display ?? ''))}</div><p>bet365 cashes the bet out and stakes its whole value on the legs you keep, at today's prices. If the value drops first, nothing happens.</p>`,
+      jurisdiction: null,
+    }
+  }
   const r = p.req
+  if (r.autoTarget !== undefined)
+    return {
+      title: r.autoTarget ? 'Approve Auto Cash Out' : 'Remove Auto Cash Out',
+      body: `<div class="slip">${row('Bet', esc(r.reference))}${row(r.autoTarget ? 'Cash out automatically at' : 'Auto Cash Out', esc(r.autoTarget?.display ?? 'off'))}</div><p>${r.autoTarget ? 'bet365 cashes the bet out by itself if its value reaches this amount.' : 'The bet runs to the end unless you cash out.'}</p>`,
+      jurisdiction: null,
+    }
   return {
     title: 'Approve your cash out',
     body: `<div class="slip">${row('Bet', esc(r.reference))}${row('Cash out value now', esc(r.offerAmount.display ?? ''))}${r.amount ? row('Taking now (partial)', esc(r.amount.display ?? '')) : ''}</div><p>If the value drops below this before it goes through, nothing happens.</p>`,
@@ -48,8 +62,10 @@ async function describe(p: Pending) {
   }
 }
 
-const done = (kind: 'bet' | 'cash_out', bet: Bet) =>
-  kind === 'bet'
+const done = (kind: Pending['kind'], bet: Bet) =>
+  kind === 'edit'
+    ? `<h1 class="ok">Bet edited</h1><p>New bet reference <strong>${esc(bet.reference)}</strong>, stake ${esc(bet.stake.display ?? '')}. You can go back to your assistant.</p>`
+    : kind === 'bet'
     ? `<h1 class="ok">Bet placed</h1><p>Reference <strong>${esc(bet.reference)}</strong>. You can go back to your assistant.</p>`
     : `<h1 class="ok">Cashed out</h1><p>${esc(bet.returned?.display ?? '')} to your balance. Reference <strong>${esc(bet.reference)}</strong>.</p>`
 
@@ -87,7 +103,7 @@ export async function confirmGet(id: string, token: string, request: Request) {
       if (state === 'placed') return page(`<h1 class="ok">Bet placed</h1>${d.body}<p>You can go back to your assistant.</p>`)
       if (state !== 'pending_approval') return page(`<h1>Nothing to approve</h1><p>This bet is ${esc(state.replace(/_/g, ' '))}. Nothing was placed.</p>`)
     } else if (pending.req.status !== 'pending_approval') {
-      return page(`<h1>Nothing to approve</h1><p>This cash out is ${esc(pending.req.status.replace(/_/g, ' '))}.</p>`)
+      return page(`<h1>Nothing to approve</h1><p>This ${pending.kind === 'edit' ? 'edit' : 'cash out'} is ${esc(pending.req.status.replace(/_/g, ' '))}.</p>`)
     }
     return page(`<h1>${d.title}</h1>${d.body}${note}
 <form method="post"><input type="hidden" name="t" value="${esc(token)}"><div class="row"><button name="decision" value="decline">Decline</button><button class="go" name="decision" value="approve">Approve</button></div></form>${helpline(d.jurisdiction)}`)

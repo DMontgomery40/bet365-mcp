@@ -11,7 +11,8 @@ import pkg from '../package.json'
 export const SERVER_INSTRUCTIONS = `bet365 odds, bet slips, bets, cash out, promotions, account balance and safer gambling tools.
 Answer what the customer asks; don't push betting or promotions. Quote prices exactly as returned.
 Betting: quote_bet_slip prices a slip; place_bet only when the customer asks to place that exact quote, and they confirm it themselves on bet365.
-Results include an availability block: when something isn't available where the customer is, say so plainly and point to bet365's own app.`
+Results include an availability block: when something isn't available where the customer is, say so plainly and point to bet365's own app.
+If the customer says gambling is causing them harm (not just asking for help with the app), use gambling_harm_support.`
 
 function truncate(r: ToolResult, max: number): ToolResult {
   const text = r.content.map((c) => c.text).join('\n')

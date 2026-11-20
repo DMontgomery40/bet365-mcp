@@ -69,13 +69,13 @@ async function quoteAndRequest(c: Client, legs: string[], stake: number, betType
 
 test('platforms: each endpoint lists its own tools, with each platform\'s metadata', async () => {
   const tools = (await (await connect()).listTools()).tools
-  assert.equal(tools.length, 15)
+  assert.equal(tools.length, 40)
   for (const t of tools) {
     assert.ok(t.annotations?.title && typeof t.annotations.readOnlyHint === 'boolean' && typeof t.annotations.destructiveHint === 'boolean', `${t.name} has annotations`)
     assert.ok(t.name.length <= 64)
   }
   const gpt = (await (await connect({ platform: PLATFORMS.chatgpt })).listTools()).tools
-  assert.equal(gpt.length, 15)
+  assert.equal(gpt.length, 40)
   assert.deepEqual((gpt.find((t) => t.name === 'get_balance')!._meta as any).securitySchemes, [{ type: 'oauth2', scopes: ['account:read'] }])
   assert.equal((gpt.find((t) => t.name === 'get_event_markets')!._meta as any)['openai/outputTemplate'], 'ui://bet365/event.html')
   await assert.rejects(connect({ platform: PLATFORMS.grok }).then((c) => c.listTools()), 'Grok needs sign-in for everything')
@@ -299,4 +299,68 @@ test("counsel overrides change the gate without a code change", async () => {
   } finally {
     delete process.env.JURISDICTION_OVERRIDES
   }
+})
+
+test('sports directory, market search, calculators; racing says where it comes from', async () => {
+  const c = await connect()
+  const sports = (await call(c, 'list_sports')).structuredContent!.sports
+  assert.ok(sports.length > 30, 'every bet365 sport is listed')
+  assert.equal(sports.find((s: any) => s.sport === 'american_football').eventCount, 2)
+  assert.equal(sports.find((s: any) => s.sport === 'horse_racing').eventCount, 0)
+  assert.equal((await call(c, 'search_events', { sport: 'NFL' })).structuredContent!.events.length, 2, 'sport by everyday name')
+  assert.ok((await call(c, 'search_markets', { query: 'td passes' })).structuredContent!.results.length >= 1)
+  assert.equal((await call(c, 'convert_odds', { odds: '6/4' })).structuredContent!.american, '+150')
+  assert.match((await call(c, 'calculate_returns', { stake: 10, odds: ['-110', '+150'] })).content[0].text, /returns \$47\.7/)
+  assert.match((await call(c, 'get_racecard', { raceId: 'R1' })).content[0].text, /NOT_PRICED_BY_PROVIDER/)
+})
+
+test('statement, activity, profile, allowance, odds format', async () => {
+  await customer('a1')
+  const c = await connect({ token: tokenFor('a1', 'generic', ALL + ' account:preferences') })
+  await approveLink((await quoteAndRequest(c, ['E1|ml|home'], 10)).p.structuredContent!.approveUrl)
+  const tx = (await call(c, 'get_transactions')).structuredContent!.transactions
+  assert.deepEqual(tx.map((t: any) => t.type), ['bet', 'deposit'])
+  const act = (await call(c, 'get_activity_summary', { period: 'week' })).structuredContent!.summary
+  assert.equal(act.staked.minor, 1000)
+  assert.equal(act.betCount, 1)
+  assert.equal((await call(c, 'get_assistant_allowance')).structuredContent!.allowance.enabled, true)
+  assert.equal((await call(c, 'set_odds_format', { format: 'decimal' })).structuredContent!.account.oddsFormat, 'decimal')
+  assert.match((await call(c, 'set_reality_check', { minutes: 30 })).content[0].text, /30 minutes/)
+  assert.match((await call(c, 'set_reality_check', { minutes: 90 })).content[0].text, /TIGHTEN_ONLY/)
+})
+
+test('pending approvals, Edit Bet and Auto Cash Out all go through bet365 approval', async () => {
+  await customer('e1')
+  const c = await connect({ token: tokenFor('e1') })
+  const placed = await approveLink((await quoteAndRequest(c, ['E1|ml|away', 'E2|ml|away', 'E3|ml|home'], 10)).p.structuredContent!.approveUrl)
+  const waiting = await quoteAndRequest(c, ['E2|total|over'], 5)
+  const pending = (await call(c, 'list_pending_approvals')).structuredContent!.pending
+  assert.deepEqual(pending.map((p: any) => p.id), [waiting.q.quoteId])
+  // Edit: drop the Manchester City leg; the bet's cash-out value is re-staked on the other two.
+  const edit = await call(c, 'edit_bet', { betId: placed.bet.betId, removeSelectionIds: ['E3|ml|home'] })
+  assert.equal(edit.structuredContent!.status, 'pending_approval', JSON.stringify(edit))
+  const edited = await approveLink(edit.structuredContent!.approveUrl)
+  assert.equal(edited.kind, 'edit')
+  assert.equal(edited.bet.legs.length, 2)
+  assert.equal((await call(c, 'get_bet_status', { betId: placed.bet.betId })).structuredContent!.bet.status, 'cashed_out')
+  // Auto cash out on the new bet.
+  const auto = await call(c, 'set_auto_cash_out', { betId: edited.bet.betId, amount: 20 })
+  assert.equal(auto.structuredContent!.status, 'pending_approval')
+  const set = await approveLink(auto.structuredContent!.approveUrl)
+  assert.equal(set.bet.autoCashOutAt!.minor, 2000)
+})
+
+test('gambling harm support: asks what would help, then answers that need', async () => {
+  const anon = await connect()
+  const menu = await call(anon, 'gambling_harm_support')
+  assert.ok(menu.structuredContent!.options.length >= 7)
+  const talk = await call(anon, 'gambling_harm_support', { need: 'talk_now', jurisdiction: 'GB' })
+  assert.ok(talk.structuredContent!.contacts.length >= 1)
+  await customer('h1')
+  const form = await connect({ token: tokenFor('h1'), elicitation: 'form', onElicit: async () => ({ action: 'accept', content: { need: 'block_gambling' } }) })
+  const blocked = await call(form, 'gambling_harm_support')
+  assert.equal(blocked.structuredContent!.need, 'block_gambling', JSON.stringify(blocked))
+  assert.ok(blocked.structuredContent!.links.length >= 1)
+  const desc = (await anon.listTools()).tools.find((t) => t.name === 'gambling_harm_support')!.description!
+  assert.match(desc, /NOT for general help/)
 })

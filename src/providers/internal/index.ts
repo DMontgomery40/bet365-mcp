@@ -9,6 +9,8 @@
 //   3. Fill in its mapping in ./mappings.ts (start from the `bet365` guesses in the field table).
 //   4. Run `npm test`: the provider conformance suite (test/conformance.test.ts) checks the shapes.
 import { Bet365Error } from '../../canonical/errors'
+import type { ActivitySummary, Boost, Meeting, OddsFormat, PricePoint, Race, Transaction } from '../../canonical/schemas'
+import { SPORT_CATALOG } from '../../canonical/sports'
 import type { Account, AssistantAllowance, Balance, Bet, BonusBet, CashOutOffer, Event, Market, Money, Promotion, SaferGambling } from '../../canonical/schemas'
 import type {
   AccountLinks, AccountProvider, AllowanceChange, BettingProvider, Caller, EventQuery, LocationProvider, OddsProvider, PlaceBetInput,
@@ -24,7 +26,7 @@ export class InternalOdds implements OddsProvider {
   readonly name = 'internal'
   readonly priceRegion = process.env.BET365_PRICE_REGION || 'bet365'
   // Declare what your odds service can do; tools adapt (e.g. same game parlays are priced here).
-  readonly capabilities = { sports: ['american_football', 'basketball', 'soccer', 'baseball', 'ice_hockey', 'tennis', 'golf', 'mma', 'boxing'] as Event['sport'][], inPlayPrices: true, playerProps: true, alternateLines: true, sameGameParlayPricing: true, teaserPricing: true }
+  readonly capabilities = { sports: SPORT_CATALOG.map((s) => s.slug), inPlayPrices: true, playerProps: true, alternateLines: true, sameGameParlayPricing: true, teaserPricing: true, futures: true, priceHistory: true, racing: true }
   // bet365: event search over the sports tree / coupon service. Map with EVENT_MAPPING.
   async searchEvents(_q: EventQuery): Promise<Event[]> { return notWired('Event search') }
   // bet365: fixture lookup by fixture id (FI). Map with EVENT_MAPPING.
@@ -35,6 +37,14 @@ export class InternalOdds implements OddsProvider {
   async resolveSelections(_ids: string[]): Promise<Map<string, ResolvedSelection>> { return notWired('Selection prices') }
   // bet365: player search within fixtures' player markets.
   async findPlayerProps(_q: { player: string }): Promise<{ matches: PlayerPropsMatch[]; didYouMean: string[] }> { return notWired('Player props') }
+  // bet365: outrights / futures across every sport.
+  async getFutures(): Promise<Market[]> { return notWired('Futures') }
+  // bet365: price history for a participant (the odds history the feed keeps).
+  async getPriceHistory(_id: string): Promise<PricePoint[]> { return notWired('Price history') }
+  // bet365: racing meetings (horses, greyhounds) for a day. Map with MEETING_MAPPING.
+  async listMeetings(): Promise<Meeting[]> { return notWired('Racing meetings') }
+  // bet365: a racecard with runners, form, fixed odds and each-way terms. Map with RACE_MAPPING.
+  async getRace(_id: string): Promise<Race | null> { return notWired('Racecards') }
   // bet365: Bet Builder / Same Game Parlay pricer.
   async priceSameGameParlay(): Promise<never> { return notWired('Same game parlay pricing') }
   // bet365: teaser table lookup.
@@ -48,6 +58,12 @@ export class InternalAccounts implements AccountProvider {
   async getBalance(_c: Caller): Promise<Balance> { return notWired('Balance') }
   // bet365: the assistant allowance the customer set in the app. Map with ALLOWANCE_MAPPING.
   async getAssistantAllowance(_c: Caller): Promise<AssistantAllowance> { return notWired('Assistant allowance') }
+  // bet365: display preference.
+  async setOddsFormat(_c: Caller, _f: OddsFormat): Promise<Account> { return notWired('Preferences') }
+  // bet365: account statement / transaction history. Map with TRANSACTION_MAPPING.
+  async getTransactions(_c: Caller, _q: { limit: number }): Promise<Transaction[]> { return notWired('Transactions') }
+  // bet365: activity statement (staked, returned, deposits, withdrawals over a period).
+  async getActivitySummary(_c: Caller, _p: ActivitySummary['period']): Promise<ActivitySummary> { return notWired('Activity statement') }
   // bet365: lower the allowance or pause it. Never raise it from here.
   async tightenAssistantAllowance(_c: Caller, _x: AllowanceChange): Promise<AssistantAllowance> { return notWired('Assistant allowance changes') }
   links(): AccountLinks { return bet365Links() }
@@ -70,6 +86,10 @@ export class InternalBetting implements BettingProvider {
   async listBets(_c: Caller, _q: { status: 'open' | 'settled' | 'all'; limit: number }): Promise<Bet[]> { return notWired('My Bets') }
   // bet365: cash out value for a bet. Map with CASHOUT_MAPPING.
   async getCashOutOffer(_c: Caller, _id: string): Promise<CashOutOffer> { return notWired('Cash out') }
+  // bet365: Auto Cash Out rule on a bet.
+  async setAutoCashOut(): Promise<Bet> { return notWired('Auto Cash Out') }
+  // bet365: Edit Bet (remove, add or swap legs). Without it the server composes cash out + re-stake.
+  async editBet(): Promise<Bet> { return notWired('Edit Bet') }
   // bet365: cash out (full or partial) at the offered value.
   async cashOut(_c: Caller, _i: { betId: string; offerId: string; amount?: Money; idempotencyKey: string }): Promise<Bet> { return notWired('Cash out') }
 }
@@ -79,6 +99,8 @@ export class InternalPromotions implements PromotionsProvider {
   async listPromotions(_c: Caller | null): Promise<Promotion[]> { return notWired('Promotions') }
   // bet365: bonus bets / bet credits wallet. Map with BONUS_BET_MAPPING.
   async listBonusBets(_c: Caller): Promise<BonusBet[]> { return notWired('Bonus bets') }
+  // bet365: Bet Boosts (boosted prices on selections).
+  async listBoosts(): Promise<Boost[]> { return notWired('Bet Boosts') }
   // bet365: promotion opt-in.
   async optIn(_c: Caller, _id: string): Promise<Promotion> { return notWired('Promotion opt-in') }
 }

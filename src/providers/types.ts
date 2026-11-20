@@ -4,6 +4,7 @@
 //   sandbox   a development account and bet ledger, so every tool works end to end
 //   internal  bet365's own services: stubs that throw NOT_WIRED, with the mapping to fill in
 import type {
+  ActivitySummary, Boost, Meeting, PricePoint, Race, Transaction, OddsFormat,
   Account, AssistantAllowance, Balance, Bet, BetType, BonusBet, CashOutOffer, Event, Market, MarketType, Money, Price,
   Promotion, Quote, QuoteRequest, QuotedLeg, SaferGambling, Selection, Sport,
 } from '../canonical/schemas'
@@ -32,6 +33,9 @@ export interface OddsCapabilities {
   sameGameParlayPricing: boolean
   /** Teasers use bet365's teaser tables, not the leg prices. */
   teaserPricing: boolean
+  futures: boolean
+  priceHistory: boolean
+  racing: boolean
 }
 
 export interface EventQuery {
@@ -62,6 +66,13 @@ export interface OddsProvider {
   /** Current state of specific selections, for quoting and re-checking prices before placement. */
   resolveSelections(selectionIds: string[]): Promise<Map<string, ResolvedSelection>>
   findPlayerProps(q: { player: string; team?: string; eventId?: string; stat?: string }): Promise<{ matches: PlayerPropsMatch[]; didYouMean: string[] }>
+  /** Optional: outright / futures markets (championship winners and the like), quotable like any selection. */
+  getFutures?(q: { sport?: Sport; text?: string }): Promise<Market[]>
+  /** Optional: how a selection's price has moved. */
+  getPriceHistory?(selectionId: string): Promise<PricePoint[]>
+  /** Optional: horse and greyhound racing. */
+  listMeetings?(q: { date?: string; country?: string }): Promise<Meeting[]>
+  getRace?(raceId: string): Promise<Race | null>
   /** Optional: price a same game parlay with bet365's correlation pricer. */
   priceSameGameParlay?(legs: ResolvedSelection[]): Promise<Price>
   /** Optional: apply teaser points and price from bet365's teaser table. */
@@ -89,6 +100,12 @@ export interface AccountProvider {
   getAssistantAllowance(c: Caller): Promise<AssistantAllowance>
   /** Tighten only: lower the budgets, turn in-play off, or pause. Loosening happens in bet365's app. */
   tightenAssistantAllowance(c: Caller, change: AllowanceChange): Promise<AssistantAllowance>
+  /** Display preference only: how odds are shown. */
+  setOddsFormat(c: Caller, format: OddsFormat): Promise<Account>
+  /** The account statement: deposits, withdrawals, stakes, returns. Newest first. */
+  getTransactions(c: Caller, q: { limit: number; type?: Transaction['type'] }): Promise<Transaction[]>
+  /** Totals over a period (activity statement). */
+  getActivitySummary(c: Caller, period: ActivitySummary['period']): Promise<ActivitySummary>
   links(c: Caller): AccountLinks
 }
 
@@ -132,6 +149,13 @@ export interface BettingProvider {
   listBets(c: Caller, q: { status: 'open' | 'settled' | 'all'; limit: number }): Promise<Bet[]>
   getCashOutOffer(c: Caller, betId: string): Promise<CashOutOffer>
   cashOut(c: Caller, input: { betId: string; offerId: string; amount?: Money; idempotencyKey: string }): Promise<Bet>
+  /** Auto cash out: cash out automatically when the value reaches `target` (null clears it). bet365 runs the rule. */
+  setAutoCashOut?(c: Caller, betId: string, target: Money | null): Promise<Bet>
+  /**
+   * Optional: bet365's own Edit Bet (remove legs from an open bet). Without it the server does what
+   * Edit Bet does: cash the bet out and stake the full cash-out value on the remaining legs.
+   */
+  editBet?(c: Caller, input: { betId: string; removeSelectionIds: string[]; idempotencyKey: string }): Promise<Bet>
 }
 
 export interface PromotionsProvider {
@@ -139,6 +163,8 @@ export interface PromotionsProvider {
   listPromotions(c: Caller | null, q: { eventId?: string; sport?: Sport }): Promise<Promotion[]>
   listBonusBets(c: Caller): Promise<BonusBet[]>
   optIn(c: Caller, promotionId: string): Promise<Promotion>
+  /** Boosted prices on specific selections (Bet Boost). */
+  listBoosts?(c: Caller | null, q: { sport?: Sport; eventId?: string }): Promise<Boost[]>
   /** Apply a boost to a priced slip: the boosted price and extra return, or throw PROMOTION_NOT_ELIGIBLE. */
   applyBoost?(c: Caller, boostId: string, quote: Quote): Promise<NonNullable<Quote['boost']>>
 }
@@ -146,6 +172,7 @@ export interface PromotionsProvider {
 export type Restriction =
   | { kind: 'limit'; type: 'deposit' | 'loss' | 'wager'; period: 'day' | 'week' | 'month'; amount: Money }
   | { kind: 'time_out'; days: number }
+  | { kind: 'reality_check'; minutes: number }
 
 export interface SaferGamblingProvider {
   getStatus(c: Caller): Promise<SaferGambling>

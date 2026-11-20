@@ -19,6 +19,7 @@ import { Bet365Error } from '../canonical/errors'
 import type { Bet, Money } from '../canonical/schemas'
 import type { Caller } from '../providers/types'
 import { getStore } from '../store'
+import { executeEdit, loadEditRequest, saveEditRequest, type EditRequest } from './edit'
 
 export interface ConfirmClaims extends Record<string, unknown> {
   typ: 'confirm'
@@ -51,6 +52,8 @@ export interface CashOutRequest {
   offerId: string
   amount?: Money
   offerAmount: Money
+  /** Set (or with null, clear) an Auto Cash Out rule instead of cashing out now. */
+  autoTarget?: Money | null
   expiresAt: string
   status: 'pending_approval' | 'cashed_out' | 'declined' | 'cancelled' | 'expired' | 'failed'
   result?: Bet
@@ -67,7 +70,11 @@ export function newCashOutRequest(input: Omit<CashOutRequest, 'id' | 'status'>):
 
 // ── The confirmation page's server side ─────────────────────────────────────────────────────
 
-export type Pending = { kind: 'bet'; rec: QuoteRecord } | { kind: 'cash_out'; req: CashOutRequest }
+export type Pending = { kind: 'bet'; rec: QuoteRecord } | { kind: 'cash_out'; req: CashOutRequest } | { kind: 'edit'; req: EditRequest }
+
+/** Everything a customer has waiting for approval, newest first (list_pending_approvals). */
+export const trackPending = (userId: string, kind: Pending['kind'], id: string) => getStore().push(`pending:${userId}`, { kind, id, at: new Date().toISOString() }, 200)
+export const pendingIndex = (userId: string) => getStore().list<{ kind: Pending['kind']; id: string; at: string }>(`pending:${userId}`, 200)
 
 export async function loadForConfirmation(id: string, token: string): Promise<{ pending: Pending; caller: Caller; claims: ConfirmClaims }> {
   const claims = readConfirmToken(token)
@@ -78,6 +85,11 @@ export async function loadForConfirmation(id: string, token: string): Promise<{ 
     const req = await loadCashOutRequest(id)
     if (!req || req.userId !== claims.u) throw invalid()
     return { pending: { kind: 'cash_out', req }, caller, claims }
+  }
+  if (id.startsWith('E')) {
+    const req = await loadEditRequest(id)
+    if (!req || req.userId !== claims.u) throw invalid()
+    return { pending: { kind: 'edit', req }, caller, claims }
   }
   const rec = await loadQuote(id)
   if (!rec || rec.userId !== claims.u) throw invalid()
@@ -94,16 +106,17 @@ async function stepUpAndLocate(caller: Caller) {
   if (process.env.BET365_ACCOUNT_PROVIDER !== 'internal') await recordSandboxLocationCheck(caller.userId)
 }
 
-export async function approve(id: string, token: string): Promise<{ kind: 'bet' | 'cash_out'; bet: Bet }> {
+export async function approve(id: string, token: string): Promise<{ kind: Pending['kind']; bet: Bet }> {
   const { pending, caller, claims } = await loadForConfirmation(id, token)
   if (pending.kind === 'bet' && pending.rec.betId) {
     const bet = await getProviders().betting.getBet(caller, pending.rec.betId)
     if (bet) return { kind: 'bet', bet }
   }
-  if (pending.kind === 'cash_out' && pending.req.result) return { kind: 'cash_out', bet: pending.req.result }
+  if (pending.kind !== 'bet' && pending.req.result) return { kind: pending.kind, bet: pending.req.result }
   await consume(claims)
   await stepUpAndLocate(caller)
   if (pending.kind === 'bet') return { kind: 'bet', bet: await executeQuote(id, caller, getProviders()) }
+  if (pending.kind === 'edit') return { kind: 'edit', bet: await executeEdit(pending.req, caller) }
   return { kind: 'cash_out', bet: await executeCashOut(pending.req, caller) }
 }
 
@@ -118,6 +131,10 @@ export async function decline(id: string, token: string) {
     fresh.quote = { ...fresh.quote, status: 'declined' }
     await saveQuote(fresh)
     await audit(caller, 'bet_declined', { quoteId: id })
+  } else if (pending.kind === 'edit') {
+    if (!(await getStore().setIfAbsent(`edit-claim:${id}`, 'decline', 86400))) throw new Bet365Error('DUPLICATE_REQUEST', 'This edit was already decided.')
+    await saveEditRequest({ ...pending.req, status: 'declined' })
+    await audit(caller, 'bet_edit_declined', { requestId: id })
   } else {
     if (!(await getStore().setIfAbsent(`cashout-claim:${id}`, 'decline', 86400))) throw new Bet365Error('DUPLICATE_REQUEST', 'This cash out was already decided.')
     await saveCashOutRequest({ ...pending.req, status: 'declined' })
@@ -133,6 +150,14 @@ export async function executeCashOut(req: CashOutRequest, caller: Caller): Promi
   }
   // First decision wins (approve or decline). A losing duplicate changes nothing.
   if (!(await getStore().setIfAbsent(`cashout-claim:${req.id}`, 'approve', 86400))) throw new Bet365Error('DUPLICATE_REQUEST', 'This cash out was already decided.')
+  if (req.autoTarget !== undefined) {
+    const betting = getProviders().betting
+    if (!betting.setAutoCashOut) throw new Bet365Error('CASH_OUT_UNAVAILABLE', 'Auto Cash Out is not available from the connected betting service.')
+    const bet = await betting.setAutoCashOut(caller, req.betId, req.autoTarget)
+    await saveCashOutRequest({ ...req, status: 'cashed_out', result: bet })
+    await audit(caller, req.autoTarget ? 'auto_cash_out_set' : 'auto_cash_out_cleared', { requestId: req.id, betId: req.betId, target: req.autoTarget })
+    return bet
+  }
   try {
     // Offers last seconds and approval takes longer, so re-price now. offerAmount is the full value
     // the customer saw; a partial takes the same fixed amount, so a fresh value at or above it can
