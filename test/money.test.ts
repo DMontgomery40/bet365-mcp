@@ -401,10 +401,10 @@ test('an edit that went through with its answer lost is found on the next approv
   }
   const page = await approveOnPage('la2', edit.structuredContent!.approveUrl)
   providers.betting.editBet = realEdit
-  providers.betting.findByIdempotencyKey = realFind
   assert.match(page.text, /couldn't confirm what happened/)
   const pending = (await call(c, 'list_pending_approvals')).structuredContent!.pending
   assert.equal(pending.length, 1, 'still waiting, as far as we know')
+  providers.betting.findByIdempotencyKey = realFind
   const done = await approveOnPage('la2', pending[0].approveUrl)
   assert.equal(done.status, 200)
   assert.match(done.text, /Bet edited/)

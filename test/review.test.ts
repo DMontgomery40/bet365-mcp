@@ -35,7 +35,7 @@ test('settled bets can be paged to the end and narrowed by sport, result and dat
   assert.ok(lost.length > 0 && lost.every((b: any) => b.status === 'lost'), 'a result filter means settled bets')
   const mid = all[Math.floor(all.length / 2)].placedAt.slice(0, 10)
   const early = (await call(c, 'list_bets', { status: 'settled', to: mid, limit: 50 })).structuredContent!.bets
-  assert.ok(early.length > 0 && early.every((b: any) => b.placedAt < mid))
+  assert.ok(early.length > 0 && early.every((b: any) => b.placedAt.slice(0, 10) <= mid))
 
   // Each line of text carries the price, the stake, how it ended and the id.
   const text = (await call(c, 'list_bets', { status: 'settled', limit: 3 })).content[0].text

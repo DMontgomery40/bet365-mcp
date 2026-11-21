@@ -5,12 +5,15 @@
 // Approved on bet365 like any bet, and held to the same limits as one.
 import { Bet365Error, isBet365Error } from '../canonical/errors'
 import { money } from '../canonical/price'
-import type { Bet, Money, QuotedLeg } from '../canonical/schemas'
+import type { Bet, BetType, Money, QuotedLeg } from '../canonical/schemas'
 import { getProviders } from '../config'
 import { getStore, withLock } from '../store'
-import type { Caller, Providers } from '../providers/types'
-import { assertAllowance, audit, bookkeeping, outcomeOf } from './quote'
+import type { Caller, Providers, ResolvedSelection } from '../providers/types'
+import { assertAllowance, audit, bookkeeping, outcomeOf, priceOneBet } from './quote'
 import { availabilityFor } from '../tools/define'
+
+/** Said whenever an edit reached bet365 and its answer was lost, until bet365 says whether it was made. */
+export const EDIT_UNRESOLVED = "bet365 hasn't confirmed whether this edit was made: it was approved and sent to bet365, and the answer was lost. Check My Bets in bet365 before asking again."
 
 export interface EditRequest {
   id: string
@@ -43,9 +46,10 @@ const NOT_SUPPORTED = 'Edit Bet is not available from the connected betting serv
  * A suspended selection, a closed market, a finished event, a game that has kicked off by the
  * clock while the feed still says pre-match, or a moved line stops the edit.
  */
-async function currentLegs(kept: QuotedLeg[], p: Providers): Promise<QuotedLeg[]> {
+async function currentLegs(kept: QuotedLeg[], p: Providers): Promise<{ legs: QuotedLeg[]; resolved: ResolvedSelection[] }> {
   const current = await p.odds.resolveSelections(kept.map((l) => l.selectionId))
-  return kept.map((l) => {
+  const resolved: ResolvedSelection[] = []
+  const legs = kept.map((l) => {
     const c = current.get(l.selectionId)
     if (!c || c.selection.status !== 'open' || c.market.status !== 'open') throw new Bet365Error('SELECTION_SUSPENDED', `Suspended: ${l.label}.`)
     if (c.event.status !== 'pre_match' && c.event.status !== 'in_play') throw new Bet365Error('SELECTION_SUSPENDED', `${l.eventName} is ${c.event.status.replace(/_/g, ' ')}.`)
@@ -56,31 +60,57 @@ async function currentLegs(kept: QuotedLeg[], p: Providers): Promise<QuotedLeg[]
     // A line that has gone is a line that moved.
     if (l.line !== undefined && c.selection.line !== l.line)
       throw new Bet365Error('SELECTION_SUSPENDED', `The line on ${l.label} has moved, so this bet can't be edited here. The customer can edit it in bet365.`)
+    resolved.push(c)
     return { ...l, price: c.selection.price, inPlay: c.event.status === 'in_play' }
   })
+  return { legs, resolved }
+}
+
+/**
+ * The kind of slip the kept legs make, as a new slip of them would be: one leg a single, legs from
+ * different events a parlay, legs all from one event a same game parlay. Several legs from one event
+ * alongside others is none of these.
+ */
+function keptAs(legs: QuotedLeg[]): BetType {
+  const events = new Set(legs.map((l) => l.eventId)).size
+  if (legs.length === 1) return 'single'
+  if (events === legs.length) return 'parlay'
+  if (events === 1) return 'same_game_parlay'
+  throw new Bet365Error('NOT_PRICED_BY_PROVIDER', "The legs kept include two or more from one game alongside others, which only bet365's own app can price, so this bet can't be edited here. The customer can edit it in bet365.")
 }
 
 /**
  * Everything that must hold before an edit re-stakes a bet's value: the same checks as a new bet
- * of that size. Run when the edit is requested (so the customer isn't sent to approve something
- * that will be refused) and again at approval. Returns the kept legs at today's prices, and the
- * most the edit may stake (`maxValue`) for bet365 to hold the value to as it edits.
+ * of that size and kind. Run when the edit is requested (so the customer isn't sent to approve
+ * something that will be refused) and again at approval. Returns the kept legs at today's prices;
+ * what they return on `value`, priced the way a new slip of their kind is (a same game parlay by
+ * bet365's pricer, never the product of its legs), which is the return the customer is shown and
+ * bet365 is held to (`minReturn`); and the most the edit may stake (`maxValue`) for bet365 to hold
+ * the value to as it edits. Legs that can't be priced that way stop the edit, with the reason.
  */
 export async function checkEdit(caller: Caller, kept: QuotedLeg[], value: Money, p: Providers) {
   if (!editSupported(p)) throw new Bet365Error('BET_TYPE_NOT_SUPPORTED', NOT_SUPPORTED)
-  const legs = await currentLegs(kept, p)
+  const { legs, resolved } = await currentLegs(kept, p)
+  const betType = keptAs(legs)
   const inPlay = legs.some((l) => l.inPlay)
   const availability = await availabilityFor(caller, p)
   if (!availability.can.cash_out || !availability.can[inPlay ? 'place_in_play' : 'place_pre_match'])
     throw new Bet365Error('JURISDICTION_BLOCKED', availability.reasons.join(' ') || undefined, { appLink: availability.appLink })
   await p.saferGambling.assertCanBet(caller, value)
   // The same money staked again: the per-slip ceilings and the rules apply, the day's budget doesn't.
-  const { maxStake } = await assertAllowance(caller, { stake: value, inPlay, betType: legs.length > 1 ? 'parlay' : 'single', newMoney: false }, p)
+  const { maxStake } = await assertAllowance(caller, { stake: value, inPlay, betType, newMoney: false }, p)
   // The value can rise before bet365 restakes it, so the ceiling it is given also keeps the
   // restake inside what is left of the customer's own wager limits.
   const left = (await p.saferGambling.getStatus(caller)).limits.flatMap((l) => (l.type === 'wager' && l.remaining ? [l.remaining.minor] : []))
   const maxValue = money(Math.min(maxStake.minor, ...left), value.currency)
-  return { legs, inPlay, availability, maxStake, maxValue }
+  let expectedReturn: Money
+  try {
+    expectedReturn = (await priceOneBet(caller, { betType, legs: legs.map((l) => ({ selectionId: l.selectionId })), stake: value.minor / 100 }, resolved, value, p)).potentialReturn
+  } catch (e) {
+    if (isBet365Error(e) && e.code === 'NOT_PRICED_BY_PROVIDER') throw new Bet365Error('NOT_PRICED_BY_PROVIDER', `The legs kept can't be priced here, so this bet can't be edited here: ${e.message} The customer can edit it in bet365.`)
+    throw e
+  }
+  return { legs, inPlay, availability, maxStake, maxValue, expectedReturn }
 }
 
 const editKey = (req: EditRequest) => `edit:${req.id}`
@@ -102,6 +132,8 @@ export async function executeEdit(req: EditRequest, caller: Caller): Promise<Bet
   if (recovered) return recovered
   if (req.status !== 'pending_approval') throw new Bet365Error('CASH_OUT_UNAVAILABLE', `This edit is ${req.status.replace(/_/g, ' ')}.`)
   if (Date.parse(req.expiresAt) < Date.now()) {
+    // One that may have reached bet365 is never called expired: only bet365's answer settles it.
+    if (req.attempted) throw new Bet365Error('UPSTREAM_UNAVAILABLE', EDIT_UNRESOLVED)
     await saveEditRequest({ ...req, status: 'expired' })
     throw new Bet365Error('QUOTE_EXPIRED', 'The edit expired. Ask for it again.')
   }
@@ -110,11 +142,21 @@ export async function executeEdit(req: EditRequest, caller: Caller): Promise<Bet
   let bet: Bet
   try {
     bet = await withLock(`place:${caller.userId}`, async () => {
-      const offer = await p.betting.getCashOutOffer(caller, req.betId)
-      if (!offer.available || !offer.amount) throw new Bet365Error('CASH_OUT_UNAVAILABLE', offer.reason ?? 'Cash out is suspended, so the bet can’t be edited right now.')
-      if (offer.amount.minor < req.offerAmount.minor) throw new Bet365Error('PRICE_CHANGED', `The bet's value dropped to ${offer.amount.display} (you approved ${req.offerAmount.display}). Ask again.`)
-      const { availability, maxValue } = await checkEdit(caller, req.keptLegs, offer.amount, p)
-      if (!availability.locationVerified) throw new Bet365Error('LOCATION_REQUIRED')
+      let maxValue: Money
+      try {
+        const offer = await p.betting.getCashOutOffer(caller, req.betId)
+        if (!offer.available || !offer.amount) throw new Bet365Error('CASH_OUT_UNAVAILABLE', offer.reason ?? 'Cash out is suspended, so the bet can’t be edited right now.')
+        if (offer.amount.minor < req.offerAmount.minor) throw new Bet365Error('PRICE_CHANGED', `The bet's value dropped to ${offer.amount.display} (you approved ${req.offerAmount.display}). Ask again.`)
+        const checked = await checkEdit(caller, req.keptLegs, offer.amount, p)
+        if (!checked.availability.locationVerified) throw new Bet365Error('LOCATION_REQUIRED')
+        maxValue = checked.maxValue
+      } catch (e) {
+        // An earlier approval reached bet365 and the lookup hasn't found the edit, which may still be
+        // in flight. A check that fails now (on a bet that edit has already closed, say) is about this
+        // try only: it must not settle the request as failed. It stays unresolved until bet365 says.
+        if (req.attempted) throw new Bet365Error('UPSTREAM_UNAVAILABLE', `${isBet365Error(e) ? `${e.message} ` : ''}${EDIT_UNRESOLVED}`)
+        throw e
+      }
       // Written before bet365 is asked: if this can't be recorded, nothing is edited.
       await saveEditRequest({ ...req, attempted: true })
       try {

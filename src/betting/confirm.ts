@@ -16,7 +16,7 @@ import type { Bet, Money } from '../canonical/schemas'
 import type { Caller } from '../providers/types'
 import { getStore } from '../store'
 import { availabilityFor } from '../tools/define'
-import { executeEdit, loadEditRequest, recoverEdit, saveEditRequest, type EditRequest } from './edit'
+import { EDIT_UNRESOLVED, executeEdit, loadEditRequest, recoverEdit, saveEditRequest, type EditRequest } from './edit'
 
 export interface ConfirmClaims extends Record<string, unknown> {
   typ: 'confirm'
@@ -158,13 +158,14 @@ async function lookUpEdit(req: EditRequest, caller: Caller): Promise<{ bet: Bet 
 
 /** An earlier approval may have gone through without our hearing back: nobody can say "nothing happened". */
 const MAYBE_DONE = "An earlier approval of this may already have gone through: bet365 hasn't confirmed either way, so it can't be declined now. Check My Bets in bet365."
-export const EDIT_UNRESOLVED = "bet365 hasn't confirmed whether this edit was made: it was approved and sent to bet365, and the answer was lost. Check My Bets in bet365 before asking again."
+export { EDIT_UNRESOLVED }
 export const CASH_OUT_UNRESOLVED = "bet365 hasn't confirmed whether this went through: it was approved and sent to bet365, and the answer was lost. Check My Bets in bet365. Approving it again repeats the same request, so it can't happen twice."
 
 export async function decline(id: string, token: string) {
   const { pending, caller, claims } = await loadForConfirmation(id, token)
-  await consume(claims)
   // Declining can't undo an approval that already reached bet365, nor one whose answer was lost.
+  // Those are refused before the link is used up: there is nothing to decline until bet365
+  // answers, and the same link must still approve (which repeats the same request) or find it.
   if (pending.kind === 'bet') {
     const rec = await recoverPlacement(caller, pending.rec, getProviders())
     if (rec.betId) throw new Bet365Error('DUPLICATE_REQUEST', 'This bet was already approved and placed.')
@@ -173,6 +174,7 @@ export async function decline(id: string, token: string) {
   if (pending.kind === 'edit' && (await recoverEdit(pending.req, caller))) throw new Bet365Error('DUPLICATE_REQUEST', 'This edit was already approved and made.')
   if (pending.kind === 'edit' && pending.req.attempted && pending.req.status === 'pending_approval') throw new Bet365Error('UPSTREAM_UNAVAILABLE', MAYBE_DONE)
   if (pending.kind === 'cash_out' && cashOutUnresolved(pending.req)) throw new Bet365Error('UPSTREAM_UNAVAILABLE', MAYBE_DONE)
+  await consume(claims)
   if (pending.kind === 'bet') {
     // The claim and the record change together, from the record as it is now, under its lock.
     let taken: Awaited<ReturnType<typeof claimQuote>> | undefined

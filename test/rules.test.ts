@@ -278,10 +278,10 @@ function manyGames(decimal: number) {
   install({ odds: many, betting: new sandbox.SandboxBetting(many), alerts: new SandboxAlerts(many) })
   return Array.from({ length: 19 }, (_, i) => ({ selectionId: `E${i + 10}|ml|home` }))
 }
-// A RangeError reaches the model as the server's generic refusal; its own words go only to the log.
+// A return too large to pay exactly reaches the model as STAKE_TOO_HIGH (not a fault to retry); its own words go only to the log.
 const refusedWithoutAFigure = (r: { isError?: boolean; structuredContent?: unknown; content: { text: string }[] }) => {
   assert.equal(r.isError, true, r.content[0].text)
-  assert.match(r.content[0].text, /^UPSTREAM_UNAVAILABLE: /, 'refused by the server, not by input validation')
+  assert.match(r.content[0].text, /^STAKE_TOO_HIGH: /, 'refused by the server, not by input validation')
   assert.equal(r.structuredContent, undefined)
   assert.doesNotMatch(r.content[0].text, /\d{6,}|\d{1,3}(,\d{3}){3,}/, 'no figure in the refusal')
 }

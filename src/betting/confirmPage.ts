@@ -4,13 +4,14 @@
 import { isBet365Error } from '../canonical/errors'
 import { PAGE_CSS } from '../auth/devServer'
 import { approve, cashOutUnresolved, CASH_OUT_UNRESOLVED, decline, EDIT_UNRESOLVED, loadForConfirmation, type ApprovedKind, type Pending } from './confirm'
-import { betOutcome, outcomeOf, quoteState, recoverPlacement, UNRESOLVED_BET } from './quote'
+import { betOutcome, outcomeOf, quoteState, recoverPlacement, repriceSameGame, UNRESOLVED_BET } from './quote'
 import { samePrice, showPrice } from '../canonical/price'
 import { oddsFormatOf } from '../oddsFormat'
 import { helplineFor } from '../jurisdiction'
 import { config, getProviders } from '../config'
 import { readDevBrowserId } from '../auth/devBrowser'
 import type { Bet, Money, OddsFormat, Quote } from '../canonical/schemas'
+import type { Caller } from '../providers/types'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const page = (body: string, status = 200) =>
@@ -34,17 +35,35 @@ const helpline = (j: string | null | undefined) => {
 
 const note = '<div class="note"><strong>Development approval.</strong> On bet365 this step signs you in again and checks your location before anything is placed.</div>'
 
-async function describe(p: Pending, userId: string) {
+async function describe(p: Pending, caller: Caller) {
   // The same format the assistant read the slip back in: the customer approves what they were told.
-  const format = await oddsFormatOf({ userId }, getProviders())
+  const format = await oddsFormatOf(caller, getProviders())
   if (p.kind === 'bet') {
+    const q = p.rec.quote
     // Prices as they are now, next to the quoted ones, so the customer approves what will be placed.
-    const now = await getProviders().odds.resolveSelections(p.rec.quote.legs.map((l) => l.selectionId)).catch(() => new Map())
-    // The same test approval uses, so the page never shows "unmoved" for a price that will be refused.
-    const moved = p.rec.quote.legs.filter((l) => now.get(l.selectionId) && !samePrice(now.get(l.selectionId)!.selection.price, l.price))
-    const policy = p.rec.pending?.priceChange === 'accept_better' ? 'If a price has moved in your favour it is placed at the new price; if it has moved against you, nothing is placed.' : 'If any price has moved, nothing is placed.'
-    const movedText = moved.length ? `<p class="bad">Prices have moved: ${moved.map((l) => `${esc(l.label)} now ${esc(showPrice(now.get(l.selectionId)!.selection.price, format))} (quoted ${esc(showPrice(l.price, format))})`).join('; ')}.</p>` : ''
-    return { title: 'Approve your bet', body: slip(p.rec.quote, format) + movedText + `<p style="font-size:13px">${policy}</p>`, jurisdiction: p.rec.jurisdiction }
+    const now = await getProviders().odds.resolveSelections(q.legs.map((l) => l.selectionId)).catch(() => new Map())
+    const better = p.rec.pending?.priceChange === 'accept_better'
+    let movedText = ''
+    let policy: string
+    if (q.betType === 'same_game_parlay') {
+      // Priced again the way approval prices it: the policy applies to bet365's combined price, not the legs'.
+      const rs = q.legs.map((l) => now.get(l.selectionId)).filter((r) => r !== undefined)
+      const again = rs.length === q.legs.length ? await repriceSameGame(caller, p.rec, rs, getProviders()).catch(() => null) : null
+      const terms = (c: Quote['combinedPrice'], r: Money) => `${c ? `${esc(showPrice(c, format))}, ` : ''}returning ${esc(r.display ?? '')}`
+      if (!again) movedText = `<p class="bad">bet365 couldn't price this same game parlay again just now. If it still can't when you approve, nothing is placed.</p>`
+      else if (again.move !== 'same') movedText = `<p class="bad">bet365's price for this same game parlay has moved: now ${terms(again.combinedPrice, again.potentialReturn)} (quoted ${terms(q.combinedPrice, q.potentialReturn)}).</p>`
+      policy = better ? "It is bet365's price for the whole same game parlay that counts: if it has moved in your favour it is placed at the new price; if it has moved against you, nothing is placed." : "If bet365's price for the same game parlay has moved, nothing is placed."
+    } else {
+      // The same test approval uses, so the page never shows "unmoved" for a price that will be refused.
+      const moved = q.legs.filter((l) => now.get(l.selectionId) && !samePrice(now.get(l.selectionId)!.selection.price, l.price))
+      movedText = moved.length ? `<p class="bad">Prices have moved: ${moved.map((l) => `${esc(l.label)} now ${esc(showPrice(now.get(l.selectionId)!.selection.price, format))} (quoted ${esc(showPrice(l.price, format))})`).join('; ')}.</p>` : ''
+      // A slip of several bets is only placed at the prices quoted, whatever the policy.
+      policy =
+        q.betCount !== 1 ? 'This slip is several bets, so it is only placed at the prices shown: if any price has moved, even in your favour, nothing is placed.'
+        : better ? 'If a price has moved in your favour it is placed at the new price; if it has moved against you, nothing is placed.'
+        : 'If any price has moved, nothing is placed.'
+    }
+    return { title: 'Approve your bet', body: slip(q, format) + movedText + `<p style="font-size:13px">${policy}</p>`, jurisdiction: p.rec.jurisdiction }
   }
   if (p.kind === 'edit') {
     const r = p.req
@@ -112,12 +131,14 @@ export async function confirmGet(id: string, token: string, request: Request) {
     const { pending, caller, claims } = await loadForConfirmation(id, token)
     const refused = refuseUnlessOwner(request, claims.u)
     if (refused) return refused
-    const d = await describe(pending, claims.u)
-    const form = `<form method="post"><input type="hidden" name="t" value="${esc(token)}"><div class="row"><button name="decision" value="decline">Decline</button><button class="go" name="decision" value="approve">Approve</button></div></form>`
+    const d = await describe(pending, caller)
+    const form = (decline = true) =>
+      `<form method="post"><input type="hidden" name="t" value="${esc(token)}"><div class="row">${decline ? '<button name="decision" value="decline">Decline</button>' : ''}<button class="go" name="decision" value="approve">Approve</button></div></form>`
     // Sent to bet365 with the answer lost: say so before anything else. Approving again repeats the
     // same request, which bet365 can't act on twice; a quote past its expiry can't be approved again.
+    // There is nothing to decline until bet365 answers, so there is no Decline button.
     const unresolved = (text: string, again: boolean) =>
-      page(`<h1 class="bad">Not confirmed</h1><p>${esc(text)}</p>${d.body}${again ? `<p style="font-size:13px">Approving again repeats the same request, so it can't go through twice.</p>${form}` : ''}${helpline(d.jurisdiction)}`)
+      page(`<h1 class="bad">Not confirmed</h1><p>${esc(text)}</p>${d.body}${again ? `<p style="font-size:13px">Approving again repeats the same request, so it can't go through twice.</p>${form(false)}` : ''}${helpline(d.jurisdiction)}`)
     if (pending.kind === 'bet') {
       // Look for the bet first: a GET never acts, but it can find out.
       const rec = await recoverPlacement(caller, pending.rec, getProviders())
@@ -137,7 +158,7 @@ export async function confirmGet(id: string, token: string, request: Request) {
       return page(`<h1>Nothing to approve</h1><p>This ${pending.kind === 'edit' ? 'edit' : 'cash out'} is ${esc(pending.req.status.replace(/_/g, ' '))}.</p>`)
     }
     return page(`<h1>${d.title}</h1>${d.body}${note}
-${form}${helpline(d.jurisdiction)}`)
+${form()}${helpline(d.jurisdiction)}`)
   } catch (e) {
     return page(`<h1>Can't open this</h1><p>${esc(isBet365Error(e) ? e.message : 'Something went wrong.')}</p>`, 400)
   }

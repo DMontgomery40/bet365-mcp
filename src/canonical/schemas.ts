@@ -187,7 +187,7 @@ export type Quote = z.infer<typeof Quote>
 
 export const PriceChangePolicy = z
   .enum(['reject', 'accept_better'])
-  .describe('What to do if a price moved since the quote. reject (default): stop and re-quote. accept_better: place only if every new price is the same or better for the customer. There is deliberately no "accept any".')
+  .describe('What to do if a price moved since the quote. reject (default): stop and re-quote. accept_better: place only if every new price is the same or better for the customer, at the new prices; for a same game parlay it is bet365\'s price for the whole bet that counts. A slip of several bets (singles on more than one leg, a round robin, a system bet) is only ever placed at the quoted prices, whatever this says. It can be changed by asking again until the customer first tries to approve. There is deliberately no "accept any".')
 
 export const BetStatus = z.enum(['pending', 'open', 'won', 'lost', 'void', 'cashed_out', 'partially_cashed_out', 'rejected'])
 export type BetStatus = z.infer<typeof BetStatus>
@@ -332,7 +332,7 @@ export const AssistantAllowance = z
   .object({
     enabled: z.boolean().describe('Off until the customer turns it on in bet365. Off means the assistant can quote but not bet.'),
     paused: z.boolean().describe('Temporarily stopped by the customer (or by the assistant at their request)'),
-    perBet: Money.describe('Most the assistant may stake on one slip'),
+    perBet: Money.describe('Most the assistant may stake on one slip, whether in cash or with a bonus bet (perDay counts cash only)'),
     perDay: Money.describe('Most the assistant may stake in a rolling 24 hours'),
     usedToday: Money,
     remainingToday: Money,

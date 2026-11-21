@@ -126,6 +126,15 @@ function ratioOf(p: Price): Ratio {
   return { n: BigInt(Math.round(p.decimal * 1e8)), d: 100_000_000n }
 }
 
+/**
+ * An amount too large to hold exactly: a stake, or a return from many legs, past what a number can
+ * carry to the cent. Its own class so the tools can tell the model the stake or the number of legs
+ * is too large, rather than calling it a fault worth retrying.
+ */
+export class AmountTooLargeError extends RangeError {
+  override readonly name = 'AmountTooLargeError'
+}
+
 const product = (legs: Price[]): Ratio => legs.map(ratioOf).reduce((a, b) => ({ n: a.n * b.n, d: a.d * b.d }), { n: 1n, d: 1n })
 const toNumber = (r: Ratio) => Number((r.n * 1_000_000_000_000n) / r.d) / 1e12
 
@@ -136,7 +145,7 @@ const payout = (stake: Money, r: Ratio) => {
   if (!Number.isInteger(stake.minor) || stake.minor < 0) throw new RangeError(`stake must be whole minor units, got ${stake.minor}`)
   const minor = (BigInt(stake.minor) * r.n) / r.d
   // Beyond this a number can't hold every whole minor unit: refuse rather than pay a rounded figure.
-  if (minor > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError(`a return of ${minor} minor units is too large to be paid exactly`)
+  if (minor > BigInt(Number.MAX_SAFE_INTEGER)) throw new AmountTooLargeError(`a return of ${minor} minor units is too large to be paid exactly`)
   return money(Number(minor), stake.currency)
 }
 
@@ -180,7 +189,8 @@ const SYMBOL: Record<string, string> = { USD: '$', CAD: 'CA$', GBP: '£', EUR: '
 
 export function money(minor: number, currency: string): Money {
   // Safe integers only: a total added up past MAX_SAFE_INTEGER (several returns on one slip) is no longer exact.
-  if (!Number.isSafeInteger(minor)) throw new RangeError(`money must be integer minor units no larger than ${Number.MAX_SAFE_INTEGER}, got ${minor}`)
+  if (Math.abs(minor) > Number.MAX_SAFE_INTEGER) throw new AmountTooLargeError(`money must be no larger than ${Number.MAX_SAFE_INTEGER} minor units, got ${minor}`)
+  if (!Number.isInteger(minor)) throw new RangeError(`money must be integer minor units, got ${minor}`)
   const sign = minor < 0 ? '-' : ''
   const abs = Math.abs(minor)
   const whole = Math.floor(abs / 100).toLocaleString('en-US')

@@ -9,6 +9,7 @@
 //   https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr#server-requirements-basic-workflow
 import type * as z from 'zod'
 import { Bet365Error, ERROR_CODES, isBet365Error, type ErrorCode } from '../canonical/errors'
+import { AmountTooLargeError } from '../canonical/price'
 import type { Availability, OddsFormat } from '../canonical/schemas'
 import { config, getProviders } from '../config'
 import { availability } from '../jurisdiction'
@@ -105,6 +106,14 @@ export interface ToolDef<I extends z.ZodObject = z.ZodObject> {
  * mean and pass through as they are. Read-only tools keep `fail()`'s definite wording.
  */
 const MAYBE_CHANGED = 'Something went wrong on our side, so this may or may not have gone through. Check before trying again.'
+
+/**
+ * A stake or a return too large to work out to the cent says so with its own code: retrying the
+ * same slip can't help, a smaller stake or fewer legs can.
+ */
+const TOO_LARGE = 'The stake or the number of legs is too large to work out an exact return. Use a smaller stake or fewer legs.'
+const tooLarge = (e: unknown) => (e instanceof AmountTooLargeError ? new Bet365Error('STAKE_TOO_HIGH', TOO_LARGE) : e)
+
 export const defineTool = <I extends z.ZodObject>(def: ToolDef<I>): ToolDef<I> =>
   def.annotations.readOnlyHint
     ? def
@@ -113,7 +122,8 @@ export const defineTool = <I extends z.ZodObject>(def: ToolDef<I>): ToolDef<I> =
         run: async (args, ctx) => {
           try {
             return await def.run(args, ctx)
-          } catch (e) {
+          } catch (raw) {
+            const e = tooLarge(raw)
             if (isBet365Error(e)) throw e
             console.error('[bet365-mcp] tool error', e)
             throw new Bet365Error('UPSTREAM_UNAVAILABLE', MAYBE_CHANGED)
@@ -142,7 +152,8 @@ export const ERROR_META_KEY = 'com.bet365/error'
  * read the reason and recover (https://modelcontextprotocol.io/specification/2026-07-28/schema#calltoolresult-iserror);
  * JSON-RPC protocol errors are for malformed requests and unknown tools.
  */
-export function fail(e: unknown, platform?: PlatformProfile, challenge?: { resourceMetadataUrl: string; scopes: readonly string[] }): ToolResult {
+export function fail(raw: unknown, platform?: PlatformProfile, challenge?: { resourceMetadataUrl: string; scopes: readonly string[] }): ToolResult {
+  const e = tooLarge(raw)
   if (!isBet365Error(e)) console.error('[bet365-mcp] tool error', e)
   // Definite only because nothing can have happened by the time an unexpected error arrives here
   // raw: it came from a read-only tool, or before a tool ran. One from inside a tool that changes

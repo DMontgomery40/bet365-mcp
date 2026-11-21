@@ -35,7 +35,7 @@ const Standout = z.object({ reference: z.string(), description: z.string(), net:
 export const BettingReview = z
   .object({
     from: IsoTime,
-    to: IsoTime,
+    to: IsoTime.describe('The last moment the period covers'),
     bets: z.number().int().describe('Settled bets in the period'),
     staked: Money,
     returned: Money,
@@ -99,10 +99,38 @@ function labelsFor(b: Bet, timeZone: string, oddsBand: [number, string][]): Reco
 
 const day = (iso: string, timeZone: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone })
 
-function parseDate(text: string | undefined, name: string): number | undefined {
+const BARE_DAY = /^(\d{4})-(\d{2})-(\d{2})$/
+
+/** The instant a calendar day begins in a time zone. */
+function dayStart(y: number, m: number, d: number, timeZone: string): number {
+  const wall = Date.UTC(y, m - 1, d)
+  // The zone's offset from UTC at an instant, read from its wall clock at that instant.
+  const offset = (t: number) => {
+    const f = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(t).map((x) => [x.type, Number(x.value)]))
+    return Date.UTC(f.year, f.month - 1, f.day, f.hour, f.minute, f.second) - t
+  }
+  // Twice, so a day that begins on the other side of a clock change gets that side's offset.
+  return wall - offset(wall - offset(wall))
+}
+
+/**
+ * A date the customer gave, as an instant. A bare YYYY-MM-DD is a whole day in the account's time
+ * zone: as the start of a period, the moment it begins; as the end, the moment the next day begins,
+ * so a period up to the 21st takes in all of the 21st. A full timestamp is taken exactly as given.
+ */
+export function parseDay(text: string | undefined, name: string, timeZone: string, edge: 'start' | 'end'): number | undefined {
   if (!text) return undefined
+  const unreadable = () => new Bet365Error('NOT_FOUND', `Couldn't read "${text}" as a date for ${name}. Use YYYY-MM-DD.`)
+  const bare = BARE_DAY.exec(text.trim())
+  if (bare) {
+    const [y, m, d] = bare.slice(1).map(Number)
+    const given = new Date(Date.UTC(y, m - 1, d))
+    if (given.getUTCMonth() !== m - 1 || given.getUTCDate() !== d) throw unreadable()
+    const day = new Date(Date.UTC(y, m - 1, d + (edge === 'end' ? 1 : 0)))
+    return dayStart(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), timeZone)
+  }
   const t = Date.parse(text)
-  if (!Number.isFinite(t)) throw new Bet365Error('NOT_FOUND', `Couldn't read "${text}" as a date for ${name}. Use YYYY-MM-DD.`)
+  if (!Number.isFinite(t)) throw unreadable()
   return t
 }
 
@@ -112,8 +140,8 @@ export const getBettingReview = defineTool({
   description:
     "A review of the customer's settled bets over a period (the last 12 months unless dates are given): how much was staked and returned and the net result, then the same figures by sport, market, bet type, odds, stake size, month and pre-match or in-play. It also gives the biggest win and loss, the longest run of losing bets, and how often the price taken beat the closing price where bet365 keeps it. It reports past bets only and does not suggest bets. For when the customer asks how their betting has gone or wants their history looked at.",
   input: z.object({
-    from: z.string().max(30).optional().describe('Start date, YYYY-MM-DD. Default: 12 months ago'),
-    to: z.string().max(30).optional().describe('End date, YYYY-MM-DD. Default: now'),
+    from: z.string().max(30).optional().describe('First day to include, YYYY-MM-DD, in the account’s time zone. Default: 12 months ago'),
+    to: z.string().max(30).optional().describe('Last day to include, YYYY-MM-DD: the whole of that day, in the account’s time zone. Default: now'),
     sport: z.string().max(40).optional().describe('Only bets on this sport, as the customer said it'),
   }),
   output: z.object({ review: BettingReview }),
@@ -125,8 +153,9 @@ export const getBettingReview = defineTool({
     const { account: accounts, betting } = ctx.providers
     const account = await accounts.getAccount(caller)
     const tz = timeZoneFor(account.jurisdiction)
-    const to = parseDate(args.to, 'to') ?? Date.now()
-    const from = parseDate(args.from, 'from') ?? to - 365 * DAY
+    // A bare date is a whole day where the customer is: `to` runs to the end of its day.
+    const to = parseDay(args.to, 'to', tz, 'end') ?? Date.now()
+    const from = parseDay(args.from, 'from', tz, 'start') ?? to - 365 * DAY
     if (from >= to) throw new Bet365Error('NOT_FOUND', 'The start date has to be before the end date.')
     const sport = sportFromText(args.sport)
     // A sport the customer named that matches none is answered as such, never with every sport.
@@ -208,7 +237,8 @@ export const getBettingReview = defineTool({
     const saferGamblingUrl = accounts.links(caller).saferGambling
     const review: z.infer<typeof BettingReview> = {
       from: new Date(from).toISOString(),
-      to: new Date(to).toISOString(),
+      // `to` is where the period stops (bets before it count): the last moment covered is just before.
+      to: new Date(to - 1).toISOString(),
       ...totals,
       void: bets.filter((b) => b.status === 'void').length,
       cashedOut: bets.filter((b) => b.status === 'cashed_out').length,

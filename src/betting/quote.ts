@@ -105,6 +105,66 @@ const toLeg = (r: ResolvedSelection): QuotedLeg => ({
   line: r.selection.line,
 })
 
+/**
+ * What one bet priced as a whole returns at its price: the stake (a bonus bet's amount, for a bonus
+ * bet) at that price, less a bonus bet's stake where it isn't returned. The one calculation for a
+ * single, a same game parlay or a teaser, whoever gave the price.
+ */
+export function wholeReturn(stake: Money, at: Price, bonusBet?: Quote['bonusBet']): Money {
+  const gross = returnFor(bonusBet?.amount ?? stake, at)
+  return bonusBet && !bonusBet.stakeReturned ? money(gross.minor - bonusBet.amount.minor, gross.currency) : gross
+}
+
+/** Why a return from bet365's pricing can't describe this slip, or null when it can. */
+function returnProblem(r: Money | undefined, currency: string, totalStake: Money, bonusBet?: Quote['bonusBet']): string | null {
+  if (!r || r.currency !== currency || !Number.isInteger(r.minor) || r.minor <= 0) return 'its return'
+  if ((!bonusBet || bonusBet.stakeReturned) && r.minor <= totalStake.minor) return `a return of ${r.display} on ${totalStake.display} staked`
+  return null
+}
+
+const NO_SGP_PRICE = 'bet365 did not return a price for this same game parlay.'
+
+/**
+ * One bet on these legs, priced the way a quote prices a slip of its type: a single at its leg's
+ * price, a parlay of independent legs from every leg's true price, a same game parlay by bet365's
+ * correlation pricer; then bet365's bet slip service over that, where it is wired, with the return
+ * worked out from its price when it gives a price and no return. Used again at approval for a same
+ * game parlay, and for Edit Bet's kept legs, so the figure the customer approves is the pricer's.
+ * Throws NOT_PRICED_BY_PROVIDER when nothing can price it, or what comes back doesn't add up.
+ */
+export async function priceOneBet(caller: Caller, req: QuoteRequest, rs: ResolvedSelection[], stake: Money, p: Providers, bonusBet?: Quote['bonusBet']): Promise<{ combinedPrice?: Price; potentialReturn: Money }> {
+  const prices = rs.map((r) => r.selection.price)
+  let combinedPrice: Price | undefined
+  let potentialReturn: Money | undefined
+  if (req.betType === 'parlay') {
+    combinedPrice = parlayPrice(prices)
+    const gross = parlayReturn(bonusBet?.amount ?? stake, prices)
+    potentialReturn = bonusBet && !bonusBet.stakeReturned ? money(gross.minor - bonusBet.amount.minor, gross.currency) : gross
+  } else if (req.betType === 'single' && rs.length === 1) combinedPrice = prices[0]
+  else if (req.betType === 'same_game_parlay') {
+    if (rs.some((r) => r.market.sameGameParlayEligible === false)) throw new Bet365Error('INVALID_COMBINATION', 'A leg is not available in same game parlays.')
+    if (!p.odds.priceSameGameParlay && !p.betting.priceSlip) throw new Bet365Error('NOT_PRICED_BY_PROVIDER', 'Same game parlays are priced by bet365 at bet time; the connected odds service cannot price them.')
+    combinedPrice = p.odds.priceSameGameParlay ? await p.odds.priceSameGameParlay(rs) : undefined
+  } else throw new Bet365Error('NOT_PRICED_BY_PROVIDER', `A ${req.betType.replace(/_/g, ' ')} on these legs can't be priced here.`)
+  let fromSlip = false
+  if (p.betting.priceSlip) {
+    const priced = await p.betting.priceSlip(caller, req, rs)
+    if (priced.betCount !== undefined && priced.betCount !== 1) throw new Bet365Error('NOT_PRICED_BY_PROVIDER', `bet365's price for this slip didn't add up (${priced.betCount} bets on a slip of 1), so it can't be priced. Nothing was placed.`)
+    if (priced.combinedPrice !== undefined) combinedPrice = priced.combinedPrice
+    if (priced.potentialReturn !== undefined) {
+      potentialReturn = priced.potentialReturn
+      fromSlip = true
+    }
+  }
+  // A parlay's return is the product of its legs' true prices (its combined price is only for
+  // showing); a bet priced as a whole returns its price, whoever gave it.
+  if (!fromSlip && combinedPrice && req.betType !== 'parlay') potentialReturn = wholeReturn(stake, combinedPrice, bonusBet)
+  if (!potentialReturn) throw new Bet365Error('NOT_PRICED_BY_PROVIDER', NO_SGP_PRICE)
+  const why = returnProblem(potentialReturn, stake.currency, bonusBet?.amount ?? stake, bonusBet)
+  if (why) throw new Bet365Error('NOT_PRICED_BY_PROVIDER', `bet365's price for this slip didn't add up (${why}), so it can't be priced. Nothing was placed.`)
+  return { combinedPrice, potentialReturn }
+}
+
 /** Price every combination of the given sizes; returns bet count and total potential return. */
 function priceCombos(legs: QuotedLeg[], sizes: number[], stake: Money) {
   let count = 0
@@ -242,8 +302,10 @@ export async function buildQuote(caller: Caller | null, req: QuoteRequest, p: Pr
   // Stake rules: bet365's minimum, and the assistant channel's own caps.
   const min = p.betting.capabilities.minStake
   if (!bonusBet && unit.minor < min.minor) throw new Bet365Error('STAKE_TOO_LOW', `Minimum stake is ${money(min.minor, currency).display}.`)
-  // bet365's ceiling for the assistant channel; each customer's own allowance sits under it.
-  if (!bonusBet && totalStake.minor > config.maxStakeMinor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Through an assistant the most per slip is ${money(config.maxStakeMinor, currency).display}.`)
+  // bet365's ceiling for the assistant channel; each customer's own allowance sits under it. The
+  // per-slip caps are on the size of the slip, cash or bonus bet alike; the daily budgets, the
+  // customer's own limits and the balance count cash only.
+  if (totalStake.minor > config.maxStakeMinor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Through an assistant the most per slip is ${money(config.maxStakeMinor, currency).display}.`)
   // The customer's assistant allowance: checked at quote time so the read-back is honest.
   if (caller) {
     // Every check runs whatever this connection may see. An amount goes into what it is told only
@@ -254,7 +316,7 @@ export async function buildQuote(caller: Caller | null, req: QuoteRequest, p: Pr
     if (!allowance.enabled || allowance.paused)
       warnings.push(`Betting through assistants is ${allowance.paused ? 'paused' : 'off'} for this account; the customer can turn it on in bet365.`)
     else {
-      if (!bonusBet && totalStake.minor > allowance.perBet.minor) throw new Bet365Error('ASSISTANT_STAKE_CAP', sees('account:read') ? `The customer's assistant allowance is ${allowance.perBet.display} a slip.` : "This is over the customer's assistant allowance for one slip.")
+      if (totalStake.minor > allowance.perBet.minor) throw new Bet365Error('ASSISTANT_STAKE_CAP', sees('account:read') ? `The customer's assistant allowance is ${allowance.perBet.display} a slip.` : "This is over the customer's assistant allowance for one slip.")
       if (!allowance.betTypes.includes(req.betType)) throw new Bet365Error('ASSISTANT_STAKE_CAP', `The customer's assistant allowance doesn't include ${req.betType.replace(/_/g, ' ')} bets.`)
       if (!allowance.inPlay && rs.some((r) => r.event.status === 'in_play')) throw new Bet365Error('ASSISTANT_STAKE_CAP', "The customer's assistant allowance doesn't include in-play bets.")
       // The daily budget is enforced at approval (it rolls); say now if it wouldn't fit.
@@ -300,7 +362,10 @@ export async function buildQuote(caller: Caller | null, req: QuoteRequest, p: Pr
   // above. Only those fields are taken, and what comes back has to describe this slip: the same
   // number of bets, so the stakes (never bet365's to change here) and the caps and warnings worked
   // out above are still the final slip's; and a return in the slip's currency, above the stake
-  // unless a bonus bet's stake isn't returned. A price that doesn't add up is refused, not shown.
+  // unless a bonus bet's stake isn't returned. A price with no return, on a bet priced as a whole,
+  // has its return worked out from that price (`wholeReturn`); a parlay's return stays the product
+  // of its legs. A price that doesn't add up is refused, not shown.
+  let slipReturn = false
   if (caller && p.betting.priceSlip) {
     const priced = await p.betting.priceSlip(caller, req, rs)
     quote = {
@@ -311,15 +376,14 @@ export async function buildQuote(caller: Caller | null, req: QuoteRequest, p: Pr
       // bet365's notes go with the server's own, never in place of them.
       warnings: [...quote.warnings, ...(priced.warnings ?? [])],
     }
-    const r = quote.potentialReturn
-    const why =
-      quote.betCount !== betCount ? `${quote.betCount} bets on a slip of ${betCount}`
-      : !r || r.currency !== currency || !Number.isInteger(r.minor) || r.minor <= 0 ? 'its return'
-      : (!bonusBet || bonusBet.stakeReturned) && r.minor <= totalStake.minor ? `a return of ${r.display} on ${totalStake.display} staked`
-      : null
+    slipReturn = priced.potentialReturn !== undefined
+    if (!slipReturn && priced.combinedPrice !== undefined && betCount === 1 && quote.betCount === 1 && req.betType !== 'parlay') quote.potentialReturn = wholeReturn(unit, priced.combinedPrice, bonusBet)
+    if (req.betType === 'same_game_parlay' && !quote.combinedPrice && !slipReturn) throw new Bet365Error('NOT_PRICED_BY_PROVIDER', NO_SGP_PRICE)
+    const why = quote.betCount !== betCount ? `${quote.betCount} bets on a slip of ${betCount}` : returnProblem(quote.potentialReturn, currency, totalStake, bonusBet)
     if (why) throw new Bet365Error('NOT_PRICED_BY_PROVIDER', `bet365's price for this slip didn't add up (${why}), so it can't be quoted. Nothing was placed; try again.`)
   }
-  if (req.betType === 'same_game_parlay' && !quote.combinedPrice) throw new Bet365Error('NOT_PRICED_BY_PROVIDER', 'bet365 did not return a same game parlay price.')
+  // Refused only when bet365 gave neither a price nor a return for it.
+  if (req.betType === 'same_game_parlay' && !quote.combinedPrice && !slipReturn) throw new Bet365Error('NOT_PRICED_BY_PROVIDER', NO_SGP_PRICE)
   if (req.boostId) {
     if (!caller || !p.promotions.applyBoost) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'Sign in to apply a boost.')
     quote.boost = await p.promotions.applyBoost(caller, req.boostId, quote)
@@ -345,6 +409,13 @@ export async function claimQuote(quoteId: string, claim: Claim): Promise<{ ok: t
   return { ok: false, current: await getStore().get<Claim>(claimKey(quoteId)) }
 }
 const releaseClaim = (quoteId: string) => getStore().del(claimKey(quoteId))
+
+/**
+ * Whether the customer has pressed Approve on this quote at least once: one is under way (its claim
+ * is held), one reached bet365, or one didn't go through. From then on what they approved under,
+ * such as the price-change policy, stays as it was.
+ */
+export const approvalTried = async (rec: QuoteRecord) => !!rec.attempted || !!rec.failure || (await getStore().get<Claim>(claimKey(rec.quote.quoteId))) === 'executing'
 
 /**
  * What an error from an approval means, in one place for bets, cash outs and edits.
@@ -436,9 +507,29 @@ export async function bookkeeping(what: string, fn: () => Promise<unknown>) {
   }
 }
 
+/**
+ * A same game parlay priced again now, through the path its quote took (`priceOneBet`), against
+ * what was quoted: its combined price and return now, and whether that is the same, better or worse
+ * for the customer. The approval and the approval page both ask this, so the page says what
+ * approving will do. Throws NOT_PRICED_BY_PROVIDER when it can't be priced again.
+ */
+export async function repriceSameGame(caller: Caller, rec: QuoteRecord, rs: ResolvedSelection[], p: Providers): Promise<{ combinedPrice?: Price; potentialReturn: Money; move: 'same' | 'better' | 'worse' }> {
+  const q = rec.quote
+  const now = await priceOneBet(caller, rec.request, rs, q.stakePerBet, p, q.bonusBet)
+  // The quoted return without any boost: the pricer's figure is compared with the pricer's figure.
+  const before = q.potentialReturn.minor - (q.boost?.extraReturn?.minor ?? 0)
+  const both = q.combinedPrice && now.combinedPrice ? { was: q.combinedPrice, is: now.combinedPrice } : null
+  const worse = now.potentialReturn.minor < before || (!!both && shorterThan(both.is, both.was))
+  const same = now.potentialReturn.minor === before && (both ? samePrice(both.is, both.was) : !q.combinedPrice === !now.combinedPrice)
+  return { ...now, move: worse ? 'worse' : same ? 'same' : 'better' }
+}
+
 async function placeClaimed(quoteId: string, caller: Caller, p: Providers): Promise<Bet> {
   const rec = (await loadQuote(quoteId))!
   let legs: Awaited<ReturnType<typeof recheckLegs>>
+  /** The slip as it is placed: as quoted, or a same game parlay at a better price bet365 gives now. */
+  let quote = rec.quote
+  let slipMove: string | undefined
   try {
     if (!rec.pending) throw new Bet365Error('CONFIRMATION_REQUIRED', 'Ask to place this bet first.')
     if (rec.declinedAt || rec.cancelledAt) throw new Bet365Error('CONFIRMATION_DECLINED', rec.cancelledAt ? 'This bet was cancelled.' : undefined)
@@ -449,19 +540,40 @@ async function placeClaimed(quoteId: string, caller: Caller, p: Providers): Prom
     // kicked off, a suspended market or a moved line each stop the bet even when the price is the same.
     // A teaser's lines and price come from bet365's teaser table, not from the live legs, so only
     // the state of its events and markets is checked here; bet365 prices it again when it is placed.
+    // A same game parlay's price is bet365's combined price, not its legs': its lines are checked
+    // here, and the policy is applied to the combined price below.
     const teaser = rec.quote.betType === 'teaser'
-    legs = await recheckLegs(rec.quote.legs, rec.pending.priceChange, p, { lines: !teaser, prices: !teaser }, await oddsFormatOf(caller, p))
+    const sgp = rec.quote.betType === 'same_game_parlay'
+    const format = await oddsFormatOf(caller, p)
+    legs = await recheckLegs(rec.quote.legs, rec.pending.priceChange, p, { lines: !teaser, prices: !teaser && !sgp }, format)
     const inPlay = legs.some((l) => l.inPlay)
     // A slip of several bets (singles, a round robin, a system) was priced as a whole at the quoted
     // prices. Any move, even a better one, would leave its total out of step: quote it again.
     if (rec.quote.betCount !== 1 && legs.some((l) => l.moved))
       throw new Bet365Error('PRICE_CHANGED', `Prices moved: ${legs.flatMap((l) => (l.moved ? [l.moved] : [])).join('; ')}. A slip of several bets is only placed at the prices quoted. Quote again to see the new prices.`)
+    if (sgp) {
+      const again = await repriceSameGame(caller, rec, legs.map((l) => l.resolved), p)
+      // Placed at the legs' prices now, which are what bet365 priced it from.
+      legs = legs.map((l) => ({ ...l, leg: { ...l.leg, price: l.resolved.selection.price } }))
+      if (again.move !== 'same') {
+        const terms = (c: Price | undefined, r: Money) => `${c ? `${showPrice(c, format)}, ` : ''}returning ${r.display}`
+        const moved = `Same game parlay: ${terms(rec.quote.combinedPrice, rec.quote.potentialReturn)} → ${terms(again.combinedPrice, again.potentialReturn)}`
+        // A boost was worked out on the quoted price, so any move needs a fresh quote.
+        if (again.move === 'worse' || rec.pending.priceChange === 'reject' || rec.quote.boost)
+          throw new Bet365Error('PRICE_CHANGED', `bet365's price for this same game parlay moved: ${moved}. Quote again to see the new price.`)
+        quote = { ...rec.quote, combinedPrice: again.combinedPrice, potentialReturn: again.potentialReturn }
+        slipMove = moved
+      }
+    }
 
     const avail = await availabilityFor(caller, p)
     if (!avail.can[inPlay ? 'place_in_play' : 'place_pre_match']) throw new Bet365Error('JURISDICTION_BLOCKED', avail.reasons.join(' ') || undefined, { appLink: avail.appLink })
     if (!avail.locationVerified) throw new Bet365Error('LOCATION_REQUIRED')
-    await p.saferGambling.assertCanBet(caller, rec.quote.totalStake)
-    await assertAllowance(caller, { stake: rec.quote.bonusBet ? money(0, rec.quote.totalStake.currency) : rec.quote.totalStake, inPlay, betType: rec.quote.betType }, p)
+    // The customer's own limits count cash only: a bonus bet stakes none (exclusion and time-outs still apply).
+    const bonus = !!rec.quote.bonusBet
+    await p.saferGambling.assertCanBet(caller, bonus ? money(0, rec.quote.totalStake.currency) : rec.quote.totalStake)
+    // The per-slip caps apply to the slip's size, cash or bonus bet; the day's budgets to cash only.
+    await assertAllowance(caller, { stake: rec.quote.totalStake, inPlay, betType: rec.quote.betType, newMoney: !bonus }, p)
   } catch (e) {
     // An earlier approval reached bet365 and its answer was lost, so that bet may exist. A check
     // that fails now is about this try only: it must not settle the quote as "not placed".
@@ -475,7 +587,7 @@ async function placeClaimed(quoteId: string, caller: Caller, p: Providers): Prom
   await updateQuote(quoteId, (fresh) => (fresh.betId ? null : { ...fresh, attempted: true }))
   let bet: Bet
   try {
-    bet = await p.betting.placeBet(caller, { quote: rec.quote, legs: legs.map((l) => l.leg), idempotencyKey: key, channel: rec.pending!.channel })
+    bet = await p.betting.placeBet(caller, { quote, legs: legs.map((l) => l.leg), idempotencyKey: key, channel: rec.pending!.channel })
   } catch (e) {
     // bet365 may have placed it before failing to answer: look before calling this a failure.
     const found = await p.betting.findByIdempotencyKey(caller, key).catch(() => null)
@@ -486,14 +598,15 @@ async function placeClaimed(quoteId: string, caller: Caller, p: Providers): Prom
 
   // The bet exists from here on. Nothing below may turn that into "nothing was placed".
   await bookkeeping('record a placed bet on its quote', () => updateQuote(quoteId, (latest) => ({ ...latest, betId: bet.betId, quote: { ...latest.quote, status: 'placed' } })))
-  const moved = legs.flatMap((l) => (l.moved ? [l.moved] : []))
+  const moved = [...legs.flatMap((l) => (l.moved ? [l.moved] : [])), ...(slipMove ? [slipMove] : [])]
   await audit(caller, 'bet_placed', { quoteId, betId: bet.betId, stake: bet.stake, legs: legs.map((l) => l.leg.selectionId), priceMoves: moved, channel: rec.pending!.channel })
   return bet
 }
 
 /**
  * Check quoted legs against the live event, market, line and price. Returns each leg at the price
- * it would be placed at, or throws the reason the slip can't go ahead as quoted.
+ * it would be placed at, with the selection as it is now (to price a slip again from), or throws
+ * the reason the slip can't go ahead as quoted.
  */
 export async function recheckLegs(
   quoted: QuotedLeg[],
@@ -502,9 +615,9 @@ export async function recheckLegs(
   check: { lines: boolean; prices: boolean } = { lines: true, prices: true },
   /** The format to name moved prices in: the customer's. */
   format: OddsFormat = DEFAULT_ODDS_FORMAT,
-): Promise<{ leg: QuotedLeg; inPlay: boolean; moved?: string }[]> {
+): Promise<{ leg: QuotedLeg; inPlay: boolean; moved?: string; resolved: ResolvedSelection }[]> {
   const current = await p.odds.resolveSelections(quoted.map((l) => l.selectionId))
-  const out: { leg: QuotedLeg; inPlay: boolean; moved?: string }[] = []
+  const out: { leg: QuotedLeg; inPlay: boolean; moved?: string; resolved: ResolvedSelection }[] = []
   const moves: string[] = []
   for (const l of quoted) {
     const c = current.get(l.selectionId)
@@ -525,7 +638,7 @@ export async function recheckLegs(
       moves.push(moved)
       if (priceChange === 'reject' || shorterThan(c.selection.price, l.price)) throw new Bet365Error('PRICE_CHANGED', `Prices moved: ${moves.join('; ')}. Quote again to see the new prices.`)
     }
-    out.push({ leg: check.prices ? { ...l, price: c.selection.price } : l, inPlay, moved })
+    out.push({ leg: check.prices ? { ...l, price: c.selection.price } : l, inPlay, moved, resolved: c })
   }
   return out
 }
@@ -533,8 +646,9 @@ export async function recheckLegs(
 /**
  * The customer's assistant allowance and bet365's channel ceilings, at the moment money is staked.
  * Every stake an assistant causes goes through this: a new bet, and the re-stake of an edited one.
- * `newMoney: false` is for an edit: the same money staked again, so the per-slip ceilings and the
- * rules apply but it neither needs nor uses any of the day's budget.
+ * `stake` is the size of the slip, cash or bonus bet. `newMoney: false` is for a slip that stakes no
+ * new cash (an edit re-stakes the same money; a bonus bet stakes bet365's credit), so the per-slip
+ * ceilings and the rules apply but it neither needs nor uses any of the day's budget.
  */
 export async function assertAllowance(caller: Caller, slip: { stake: Money; inPlay: boolean; betType: BetType; newMoney?: boolean }, p: Providers) {
   const a = await p.account.getAssistantAllowance(caller)

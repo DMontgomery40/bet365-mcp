@@ -12,17 +12,19 @@
 // - Explicit state IDs: https://modelcontextprotocol.io/specification/2026-07-28/server/tools#stateful-tools
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
-import { money, moneyFromMajor, parlayReturn, returnFor, showPrice } from '../canonical/price'
+import { money, moneyFromMajor, showPrice } from '../canonical/price'
 import { Availability, Bet, CashOutOffer, PriceChangePolicy, Quote, QuoteRequest, type Money, type OddsFormat } from '../canonical/schemas'
-import { sportFromText } from '../canonical/sports'
+import { SPORT_CATALOG, sportFromText } from '../canonical/sports'
 import { sign, verify } from '../auth/tokens'
-import { betOutcome, buildQuote, claimQuote, loadQuote, quoteState, recoverPlacement, updateQuote, audit, UNRESOLVED_BET, type QuoteRecord } from '../betting/quote'
+import { approvalTried, betOutcome, buildQuote, claimQuote, loadQuote, quoteState, recoverPlacement, updateQuote, audit, UNRESOLVED_BET, type QuoteRecord } from '../betting/quote'
 import { CASH_OUT_UNRESOLVED, cashOutUnresolved, confirmUrl, EDIT_UNRESOLVED, loadCashOutRequest, newCashOutRequest, pendingIndex, saveCashOutRequest, trackPending, type CashOutRequest } from '../betting/confirm'
 import { checkEdit, loadEditRequest, newEditId, recoverEdit, saveEditRequest, type EditRequest } from '../betting/edit'
 import type { BetHistoryQuery } from '../providers/types'
 import { realAccountsWithoutSharedStore } from '../config'
 import { getStore, withLock } from '../store'
 import { Suggestion, bettingReviewSuggestion, suggestionLine } from '../suggestions'
+import { timeZoneFor } from '../jurisdiction'
+import { parseDay } from './review'
 import type { Caller } from '../providers/types'
 import { availabilityFor, defineTool, oddsFormatFor, ok, requireCaller, type InputRequired, type ToolContext, type ToolResult } from './define'
 
@@ -35,13 +37,19 @@ const describeQuote = (q: Quote, format: OddsFormat) => {
 
 const words = (s: string) => s.replace(/_/g, ' ')
 
-/** A bet in one line of text, with the id the next call needs. */
+/**
+ * A bet in one line of text, with the id the next call needs. What its status means comes from
+ * `betOutcome`, the one mapping: a bet bet365 rejected or hasn't accepted is never called placed.
+ */
 const betLine = (b: Bet, format: OddsFormat) => {
+  const o = betOutcome(b)
   const outcome =
-    b.status === 'open' || b.status === 'pending' || b.status === 'partially_cashed_out'
+    o.status === 'failed' ? `${o.title.toLowerCase()}: bet365 did not accept it, nothing was staked`
+    : o.status === 'pending_acceptance' ? `${o.title.toLowerCase()}, would return ${b.potentialReturn.display}`
+    : b.status === 'open' || b.status === 'partially_cashed_out'
       ? `${words(b.status)}, returns ${b.potentialReturn.display}${b.cashOut?.available ? ', cash out available' : ''}`
       : `${words(b.status)}${b.returned?.minor ? `, returned ${b.returned.display}` : ''}`
-  return `${b.reference} ${words(b.betType)}: ${b.legs.map((l) => l.label).join(' + ')}${b.price ? ` at ${showPrice(b.price, format)}` : ''}, stake ${(b.originalStake ?? b.stake).display}, ${outcome}, placed ${b.placedAt.slice(0, 10)} [${b.betId}]`
+  return `${b.reference} ${words(b.betType)}: ${b.legs.map((l) => l.label).join(' + ')}${b.price ? ` at ${showPrice(b.price, format)}` : ''}, stake ${(b.originalStake ?? b.stake).display}, ${outcome}, ${o.status === 'placed' ? 'placed' : 'sent'} ${b.placedAt.slice(0, 10)} [${b.betId}]`
 }
 
 /** Find a bet by its id or by the reference on the customer's receipt (which is what they read out). */
@@ -143,8 +151,19 @@ const PlaceResult = z.object({
   bet: Bet.optional(),
   quote: Quote.optional(),
   approveUrl: z.string().url().optional().describe('Where the customer approves it on bet365'),
+  priceChange: PriceChangePolicy.optional().describe('The price-change policy this request is under, whatever this call asked for'),
   message: z.string(),
 })
+
+/** What each price-change policy does, in the customer's terms. */
+const POLICY: Record<z.infer<typeof PriceChangePolicy>, string> = {
+  reject: 'stop if a price has moved',
+  accept_better: 'go ahead at a better price, stop at a worse one',
+}
+
+/** place_bet's results say which price-change policy the request is under. */
+const underPolicy = (r: ToolResult, rec: QuoteRecord | null | undefined): ToolResult =>
+  rec?.pending && r.structuredContent ? { ...r, structuredContent: { ...r.structuredContent, priceChange: rec.pending.priceChange } } : r
 
 /**
  * A quote bet365 gave a bet for, reported from that bet's status now (`betOutcome`): placed, not
@@ -183,7 +202,7 @@ export const placeBet = defineTool({
   name: 'place_bet',
   title: 'Request a bet',
   description:
-    "Ask to place a quoted bet with real money, only when the customer has clearly asked to place that exact slip. Takes only the quoteId from quote_bet_slip: legs, prices and stake can't change here. The customer then approves it on bet365 (in the bet365 app, or on the bet365 page linked in the result); identity and location are checked there. You can't approve it for them. If a price or line moved or the game started by then, it stops unless priceChange allows a better price. Safe to repeat: one quote can only ever become one bet.",
+    "Ask to place a quoted bet with real money, only when the customer has clearly asked to place that exact slip. Takes only the quoteId from quote_bet_slip: legs, prices and stake can't change here. The customer then approves it on bet365 (in the bet365 app, or on the bet365 page linked in the result); identity and location are checked there. You can't approve it for them. If a price or line moved or the game started by then, it stops unless priceChange allows a better price; for a same game parlay that is bet365's price for the whole bet. A slip of several bets (singles on more than one leg, a round robin, a system bet) is only placed at the quoted prices, whatever priceChange says. The result gives the policy in force: asking again with a different priceChange changes it only until the customer first tries to approve. Safe to repeat: one quote can only ever become one bet.",
   input: z.object({ quoteId: z.string().min(1).max(100), priceChange: PriceChangePolicy.optional() }),
   output: PlaceResult,
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
@@ -199,7 +218,7 @@ export const placeBet = defineTool({
     // calling the quote expired or failed, which would send the customer off to bet twice.
     let rec = await recoverPlacement(caller, loaded, ctx.providers)
     const reported = await reportQuote(ctx, caller, rec)
-    if (reported) return reported
+    if (reported) return underPolicy(reported, rec)
     const avail = await availabilityFor(caller, ctx.providers)
     const needed = rec.quote.legs.some((l) => l.inPlay) ? 'place_in_play' : 'place_pre_match'
     if (!avail.can[needed]) throw new Bet365Error('JURISDICTION_BLOCKED', avail.reasons.join(' '), { appLink: avail.appLink })
@@ -228,24 +247,49 @@ export const placeBet = defineTool({
       }
       rec = now ?? rec
       const settled = await reportQuote(ctx, caller, rec)
-      if (settled) return settled
+      if (settled) return underPolicy(settled, rec)
     }
+    // A different policy asked for later applies until the customer first tries to approve; after
+    // that, what they approved under stays. Either way the result says which one is in force.
+    let policyNote = ''
+    const wanted = args.priceChange
+    if (rec.pending && wanted && wanted !== rec.pending.priceChange) {
+      const was = rec.pending.priceChange
+      let tried = false
+      const { rec: now, changed } = await updateQuote(rec.quote.quoteId, async (fresh) => {
+        if (!fresh.pending || fresh.pending.priceChange === wanted || quoteState(fresh) !== 'pending_approval') return null
+        if (await approvalTried(fresh)) {
+          tried = true
+          return null
+        }
+        return { ...fresh, pending: { ...fresh.pending, priceChange: wanted } }
+      })
+      rec = now ?? rec
+      if (changed) {
+        policyNote = ` The price-change policy is now ${wanted} (${POLICY[wanted]}), changed from ${was}.`
+        await audit(caller, 'bet_price_change_policy', { quoteId: rec.quote.quoteId, from: was, to: wanted })
+      } else if (tried && rec.pending) policyNote = ` The price-change policy stays ${rec.pending.priceChange}: the customer has already tried to approve this bet under it, so it can't change now. Quote the slip again to use ${wanted}.`
+      const settled = await reportQuote(ctx, caller, rec)
+      if (settled) return underPolicy(settled, rec)
+    }
+    // A slip of several bets is only placed at the quoted prices, whatever the policy says.
+    const onMove = rec.pending ? ` If a price moves first: ${rec.quote.betCount !== 1 ? 'a slip of several bets is only placed at the quoted prices, so it stops' : POLICY[rec.pending.priceChange]} (priceChange ${rec.pending.priceChange}).${policyNote}` : ''
     if (rec.approvalId) {
-      const message = `Waiting for the customer to approve it in the bet365 app. Check with get_bet_status.`
-      return ok({ status: 'pending_approval', quote: rec.quote, message }, `${readBack} ${message}`)
+      const message = `Waiting for the customer to approve it in the bet365 app. Check with get_bet_status.${onMove}`
+      return underPolicy(ok({ status: 'pending_approval', quote: rec.quote, message }, `${readBack} ${message}`), rec)
     }
     const url = confirmUrl(rec.quote.quoteId, caller.userId, rec.quote.expiresAt)
     const step = approvalStep(ctx, caller, 'place_bet', rec.quote.quoteId, url, `Approve on bet365: ${readBack}`)
     if (step) return step
     const reloaded = await loadQuote(rec.quote.quoteId)
     const after = reloaded && (await recoverPlacement(caller, reloaded, ctx.providers))
-    if (after?.betId) return placedResult(await ctx.providers.betting.getBet(caller, after.betId), after.quote, `${readBack} `)
+    if (after?.betId) return underPolicy(placedResult(await ctx.providers.betting.getBet(caller, after.betId), after.quote, `${readBack} `), after)
     const settled = after && (await reportQuote(ctx, caller, after))
-    if (settled) return settled
+    if (settled) return underPolicy(settled, after)
     // An approval that didn't go through but can be tried again (a location check, a fault at bet365).
     const lastTry = after?.failure ? ` The last attempt to approve it didn't go through: ${after.failure.message}` : ''
-    const message = `The customer approves it on bet365: ${url} . Nothing is placed until they do. Then check with get_bet_status.${lastTry}`
-    return ok({ status: 'pending_approval', quote: rec.quote, approveUrl: url, message }, `${readBack} ${message}`)
+    const message = `The customer approves it on bet365: ${url} . Nothing is placed until they do. Then check with get_bet_status.${lastTry}${onMove}`
+    return underPolicy(ok({ status: 'pending_approval', quote: rec.quote, approveUrl: url, message }, `${readBack} ${message}`), rec)
   },
 })
 
@@ -352,8 +396,8 @@ export const listBets = defineTool({
   input: z.object({
     status: z.enum(['open', 'settled', 'all']).optional().describe('Default open; settled when a result is given'),
     limit: z.number().int().min(1).max(50).optional(),
-    from: day.describe('Only bets placed on or after this date, YYYY-MM-DD'),
-    to: day.describe('Only bets placed before this date, YYYY-MM-DD'),
+    from: day.describe('Only bets placed on or after this date, YYYY-MM-DD, in the account’s time zone'),
+    to: day.describe('Only bets placed on or before this date, YYYY-MM-DD: the whole of that day, in the account’s time zone'),
     sport: z.string().max(40).optional().describe('Only bets with a leg in this sport, as the customer said it'),
     result: z.enum(['won', 'lost', 'void', 'cashed_out']).optional(),
     cursor: z.string().max(300).optional().describe('For the next page: the nextCursor value from the last result, exactly as given'),
@@ -364,15 +408,21 @@ export const listBets = defineTool({
   widget: 'bets',
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'bets:read')
-    const when = (text: string | undefined, name: string) => {
-      if (!text) return undefined
-      const t = Date.parse(text)
-      if (!Number.isFinite(t)) throw new Bet365Error('NOT_FOUND', `Couldn't read "${text}" as a date for ${name}. Use YYYY-MM-DD.`)
-      return new Date(t).toISOString()
+    // A bare date is a whole day in the account's time zone, and `to` takes in all of its day.
+    const tz = args.from || args.to ? timeZoneFor((await ctx.providers.account.getAccount(caller)).jurisdiction) : 'UTC'
+    const when = (text: string | undefined, name: string, edge: 'start' | 'end') => {
+      const t = parseDay(text, name, tz, edge)
+      return t === undefined ? undefined : new Date(t).toISOString()
     }
     const status = args.status ?? (args.result ? 'settled' : 'open')
     const limit = args.limit ?? 20
-    const bets = await ctx.providers.betting.listBets(caller, { status, limit, from: when(args.from, 'from'), to: when(args.to, 'to'), after: readCursor(args.cursor), sport: sportFromText(args.sport), result: args.result })
+    const from = when(args.from, 'from', 'start')
+    const to = when(args.to, 'to', 'end')
+    const after = readCursor(args.cursor)
+    // A sport the customer named that matches none is answered as such, never with every sport.
+    if (args.sport && !sportFromText(args.sport))
+      throw new Bet365Error('NOT_FOUND', `Found nothing for "${args.sport}": it doesn't match a sport bet365 offers, so no bets were listed. Ask for one of these instead: ${SPORT_CATALOG.filter((s) => s.slug !== 'other').map((s) => s.name).join(', ')}; or leave the sport out to list bets on every sport.`)
+    const bets = await ctx.providers.betting.listBets(caller, { status, limit, from, to, after, sport: sportFromText(args.sport), result: args.result })
     const nextCursor = bets.length === limit ? betCursor(bets.at(-1)!) : undefined
     const suggestion = await bettingReviewSuggestion(ctx)
     const format = await oddsFormatFor(ctx)
@@ -518,19 +568,22 @@ export const listPendingApprovals = defineTool({
     const out: { kind: 'bet' | 'cash_out' | 'edit'; id: string; summary: string; expiresAt: string; approveUrl?: string }[] = []
     const seen = new Set<string>()
     // Something approved and sent to bet365 with its answer lost stays listed, expired or not,
-    // until bet365 says what happened: it is never quietly dropped as if nothing had.
+    // until bet365 says what happened: it is never quietly dropped as if nothing had. Bets and edits
+    // are looked up again first, as the other tools do, so one bet365 has made isn't listed as waiting.
     const NOT_CONFIRMED = ' (sent to bet365 and not confirmed either way: check My Bets)'
     const live = (expiresAt: string) => Date.parse(expiresAt) > Date.now()
     for (const p of await pendingIndex(caller.userId)) {
       if (seen.has(p.id)) continue
       seen.add(p.id)
       if (p.kind === 'bet') {
-        const rec = await loadQuote(p.id)
-        const state = rec && rec.userId === caller.userId ? quoteState(rec) : null
+        const loaded = await loadQuote(p.id)
+        const rec = loaded && loaded.userId === caller.userId ? await recoverPlacement(caller, loaded, ctx.providers) : null
+        const state = rec ? quoteState(rec) : null
         if (rec && (state === 'pending_approval' || state === 'unresolved'))
           out.push({ kind: 'bet', id: p.id, summary: `${rec.quote.legs.map((l) => l.label).join(' + ')}, stake ${rec.quote.totalStake.display}${state === 'unresolved' ? NOT_CONFIRMED : ''}`, expiresAt: rec.quote.expiresAt, approveUrl: rec.approvalId || !live(rec.quote.expiresAt) ? undefined : confirmUrl(p.id, caller.userId, rec.quote.expiresAt) })
       } else if (p.kind === 'edit') {
         const req = await loadEditRequest(p.id)
+        if (req && req.userId === caller.userId && req.status === 'pending_approval' && req.attempted && (await recoverEdit(req, caller, ctx.providers))) continue
         if (req && req.userId === caller.userId && req.status === 'pending_approval' && (req.attempted || live(req.expiresAt)))
           out.push({ kind: 'edit', id: p.id, summary: `Edit bet ${req.reference}${req.attempted ? NOT_CONFIRMED : ''}`, expiresAt: req.expiresAt, approveUrl: confirmUrl(p.id, caller.userId, live(req.expiresAt) ? req.expiresAt : new Date(Date.now() + 120_000).toISOString()) })
       } else {
@@ -593,9 +646,10 @@ export const editBet = defineTool({
         const offer = await ctx.providers.betting.getCashOutOffer(caller, bet.betId)
         if (!offer.available || !offer.amount) throw new Bet365Error('CASH_OUT_UNAVAILABLE', offer.reason ?? 'The bet can’t be edited right now.')
         // The same checks as a new bet of this value, now, so the customer isn't sent to approve
-        // something that would be refused. They run again at approval.
-        const { legs: keptLegs } = await checkEdit(caller, kept.map(({ result: _result, closingPrice: _closing, ...l }) => l), offer.amount, ctx.providers)
-        const expectedReturn = keptLegs.length > 1 ? parlayReturn(offer.amount, keptLegs.map((l) => l.price)) : returnFor(offer.amount, keptLegs[0].price)
+        // something that would be refused. They run again at approval. The return is the kept legs
+        // priced as a new slip of their kind (a same game parlay by bet365's pricer): what the
+        // customer is shown here and on the page, and what bet365 is held to (`minReturn`).
+        const { legs: keptLegs, expectedReturn } = await checkEdit(caller, kept.map(({ result: _result, closingPrice: _closing, ...l }) => l), offer.amount, ctx.providers)
         const created: EditRequest = { id: newEditId(), userId: caller.userId, betId: bet.betId, reference: bet.reference, removeSelectionIds: args.removeSelectionIds, keptLegs, offerAmount: offer.amount, expectedReturn, expiresAt: new Date(Date.now() + 120_000).toISOString(), status: 'pending_approval' }
         await saveEditRequest(created)
         await getStore().set(key, created.id, 3600)
