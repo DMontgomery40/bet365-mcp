@@ -191,6 +191,16 @@ export async function decline(id: string, token: string) {
   if (pending.kind === 'edit' && pending.req.attempted && pending.req.status === 'pending_approval') throw new Bet365Error('UPSTREAM_UNAVAILABLE', MAYBE_DONE)
   if (pending.kind === 'cash_out' && cashOutUnresolved(pending.req)) throw new Bet365Error('UPSTREAM_UNAVAILABLE', MAYBE_DONE)
   await consume(claims)
+  try {
+    await decideDecline(id, pending, caller)
+  } catch (e) {
+    // Turned away before anything was done (busy): the same link works again.
+    if (outcomeOf(e).retry) await bookkeeping('free a confirmation link nothing was done with', () => getStore().del(usedKey(claims)))
+    throw e
+  }
+}
+
+async function decideDecline(id: string, pending: Pending, caller: Caller) {
   if (pending.kind === 'bet') {
     // The claim and the record change together, from the record as it is now, under its lock.
     let taken: Awaited<ReturnType<typeof claimQuote>> | undefined
@@ -201,15 +211,31 @@ export async function decline(id: string, token: string) {
     })
     if (taken && !taken.ok) throw new Bet365Error('DUPLICATE_REQUEST', taken.current === 'executing' ? 'This bet was already approved.' : `This bet was already ${taken.current}.`)
     await audit(caller, 'bet_declined', { quoteId: id })
-  } else if (pending.kind === 'edit') {
-    if (!(await getStore().setIfAbsent(`edit-claim:${id}`, 'decline', 86400))) throw new Bet365Error('DUPLICATE_REQUEST', 'This edit was already decided.')
-    await saveEditRequest({ ...pending.req, status: 'declined' })
+    return
+  }
+  if (pending.kind === 'edit') {
+    const latest = await takeDecline(`edit-claim:${id}`, 'edit', () => loadEditRequest(id), (r) => !!r.attempted)
+    await saveEditRequest({ ...latest, status: 'declined' })
     await audit(caller, 'bet_edit_declined', { requestId: id })
   } else {
-    if (!(await getStore().setIfAbsent(`cashout-claim:${id}`, 'decline', 86400))) throw new Bet365Error('DUPLICATE_REQUEST', 'This cash out was already decided.')
-    await saveCashOutRequest({ ...pending.req, status: 'declined' })
+    const latest = await takeDecline(`cashout-claim:${id}`, 'cash out', () => loadCashOutRequest(id), (r) => !!r.attempt)
+    await saveCashOutRequest({ ...latest, status: 'declined' })
     await audit(caller, 'cash_out_declined', { requestId: id })
   }
+}
+
+/**
+ * Take a cash out's or an edit's decision for a decline, and return the request as it is now, to
+ * decline from: an approval may have reached bet365, and lost its answer, since the decline first
+ * read it. One that has, or a request no longer waiting, lets the decision go again and is refused.
+ */
+async function takeDecline<R extends { status: string }>(claim: string, what: string, load: () => Promise<R | null>, sent: (r: R) => boolean): Promise<R> {
+  if (!(await getStore().setIfAbsent(claim, 'decline', 86400))) throw new Bet365Error('DUPLICATE_REQUEST', `This ${what} was already decided.`)
+  const latest = await load()
+  if (latest?.status === 'pending_approval' && !sent(latest)) return latest
+  await getStore().delIfEquals(claim, 'decline')
+  if (latest?.status === 'pending_approval') throw new Bet365Error('UPSTREAM_UNAVAILABLE', MAYBE_DONE)
+  throw new Bet365Error('DUPLICATE_REQUEST', `This ${what} was already decided.`)
 }
 
 export async function executeCashOut(req: CashOutRequest, caller: Caller): Promise<Bet> {

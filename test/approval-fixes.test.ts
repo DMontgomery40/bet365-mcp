@@ -7,7 +7,7 @@ import { APPROVAL_CLAIM_SECONDS, loadQuote } from '../src/betting/quote'
 import { executeCashOut, loadCashOutRequest } from '../src/betting/confirm'
 import { executeEdit, loadEditRequest } from '../src/betting/edit'
 import type { Caller } from '../src/providers/types'
-import { approveOnPage, call, config, confirmGet, confirmPost, connect, customer, getStore, install, link, odds, placed, providers, quoteAndRequest, reset, sandbox, signDevBrowserId, tokenFor } from './helpers'
+import { approveOnPage, call, config, confirmGet, confirmPost, connect, customer, decline, getStore, install, link, odds, placed, providers, quoteAndRequest, reset, sandbox, signDevBrowserId, tokenFor } from './helpers'
 import { money } from '../src/canonical/price'
 
 beforeEach(() => {
@@ -181,6 +181,30 @@ test('an approval that finds the account busy did nothing: it says so, records n
   assert.match((await approveOnPage('b1', p.structuredContent!.approveUrl)).text, /Bet placed/)
 })
 
+test('a decline, or an edit approval, that finds the account busy did nothing, and the same link works after', async () => {
+  await customer('b2')
+  const c = await connect({ token: tokenFor('b2') })
+  const bet = await placed(c, ['E1|ml|away', 'E2|ml|away', 'E3|ml|home'], 5)
+  const edit = (await call(c, 'edit_bet', { betId: bet.betId, removeSelectionIds: ['E3|ml|home'] })).structuredContent!.approveUrl
+  const { q, p } = await quoteAndRequest(c, ['E1|ml|home'], 5)
+  const declining = p.structuredContent!.approveUrl
+  const [shownEdit, shownBet] = [await viewPage('b2', edit), await viewPage('b2', declining)]
+  await getStore().set('lock:place:b2', 'another request', 15)
+  await getStore().set(`lock:quote:${q.quoteId}`, 'another request', 15)
+  const [editBusy, declineBusy] = await Promise.all([press('b2', edit, shownEdit.fields), press('b2', declining, shownBet.fields, 'decline')])
+  for (const r of [editBusy, declineBusy]) {
+    assert.match(r.text, /[Nn]othing was done/, r.text)
+    assert.equal(r.buttons, true, r.text)
+  }
+  const req = (await loadEditRequest(link(edit).id))!
+  assert.equal(req.status, 'pending_approval')
+  assert.equal(req.error, undefined)
+  await getStore().del('lock:place:b2')
+  await getStore().del(`lock:quote:${q.quoteId}`)
+  assert.match((await press('b2', edit, shownEdit.fields)).text, /Bet edited/)
+  assert.match((await press('b2', declining, shownBet.fields, 'decline')).text, /Declined/)
+})
+
 // ── 3. A lock that can't be released ─────────────────────────────────────────────────────────
 
 test('a lock that fails to release after the bet is placed does not change what the customer is told', async () => {
@@ -308,6 +332,68 @@ test('an unanswered cash out past its expiry is still called expired, whoever ho
   const res = await approveOnPage('x3', url)
   assert.match(res.text, /expired/, res.text)
   assert.equal((await loadCashOutRequest(link(url).id))!.status, 'expired')
+})
+
+/**
+ * A decline that read the request before an approval reached bet365, and takes the decision after
+ * that approval's answer was lost: `during` runs at the moment the decline uses up its link.
+ */
+async function declineAround(url: string, during: () => Promise<unknown>) {
+  const store = getStore()
+  const real = store.setIfAbsent.bind(store)
+  let armed = true
+  store.setIfAbsent = async (key, value, ttl) => {
+    if (armed && key.startsWith('confirm-used:')) {
+      armed = false
+      await during()
+    }
+    return real(key, value, ttl)
+  }
+  try {
+    const { id, token } = link(url)
+    return await decline(id, token).then(() => 'declined', (e: Error) => e.message)
+  } finally {
+    store.setIfAbsent = real
+  }
+}
+
+test('a decline that read a cash out before an approval reached bet365 does not call it declined', async () => {
+  await customer('d1')
+  const c = await connect({ token: tokenFor('d1') })
+  const bet = await placed(c, ['E1|ml|away'], 5)
+  const offer = (await call(c, 'get_cash_out_offer', { betId: bet.betId })).structuredContent!.offer
+  const args = { betId: bet.betId, offerId: offer.offerId }
+  const approving = (await call(c, 'cash_out', args)).structuredContent!.approveUrl
+  const declining = (await call(c, 'list_pending_approvals')).structuredContent!.pending[0].approveUrl
+  const cash = providers.betting.cashOut.bind(providers.betting)
+  providers.betting.cashOut = async (...a) => {
+    await cash(...a)
+    throw new Error('socket hang up') // cashed out, and the answer lost
+  }
+  const said = await declineAround(declining, () => approveOnPage('d1', approving))
+  assert.match(said, /may already have gone through/)
+  assert.equal((await call(c, 'cash_out', args)).structuredContent!.status, 'unresolved')
+})
+
+test('a decline that read an edit before an approval reached bet365 does not call it declined', async () => {
+  await customer('d2')
+  const c = await connect({ token: tokenFor('d2') })
+  const bet = await placed(c, ['E1|ml|away', 'E2|ml|away', 'E3|ml|home'], 5)
+  const approving = (await call(c, 'edit_bet', { betId: bet.betId, removeSelectionIds: ['E3|ml|home'] })).structuredContent!.approveUrl
+  const declining = (await call(c, 'list_pending_approvals')).structuredContent!.pending[0].approveUrl
+  const edit = providers.betting.editBet!.bind(providers.betting)
+  const lookup = providers.betting.findByIdempotencyKey.bind(providers.betting)
+  providers.betting.editBet = async (...a) => {
+    await edit(...a)
+    throw new Error('socket hang up')
+  }
+  const said = await declineAround(declining, async () => {
+    providers.betting.findByIdempotencyKey = async () => null // and bet365 can't say whether it was made
+    await approveOnPage('d2', approving)
+    providers.betting.findByIdempotencyKey = lookup
+  })
+  assert.doesNotMatch(said, /^declined$/)
+  assert.notEqual((await loadEditRequest(link(approving).id))!.status, 'declined')
 })
 
 // ── 7. A receipt that can't be read ──────────────────────────────────────────────────────────
