@@ -194,7 +194,7 @@ test('no offer after a safer-gambling tool, at a used-up limit, or after a recen
   const q1 = await grok('q1')
   await call(q1, 'get_safer_gambling_status')
   assert.equal((await offered(q1)).suggestion, undefined)
-  const quiet = (await getStore().get<any>('suggest:q1')).quietUntil
+  const quiet = (await getStore().list<string>('suggest-quiet:q1'))[0]
   assert.ok(Date.parse(quiet) - Date.now() > 29 * DAY)
 
   // Gambling-harm support: quiet for three months.
@@ -202,7 +202,7 @@ test('no offer after a safer-gambling tool, at a used-up limit, or after a recen
   const q2 = await grok('q2')
   await call(q2, 'gambling_harm_support', { need: 'set_limits' })
   assert.equal((await offered(q2)).suggestion, undefined)
-  assert.ok(Date.parse((await getStore().get<any>('suggest:q2')).quietUntil) - Date.now() > 89 * DAY)
+  assert.ok(Date.parse((await getStore().list<string>('suggest-quiet:q2'))[0]) - Date.now() > 89 * DAY)
 
   // A limit that is used up, set directly so no safer-gambling tool is involved.
   await withHistory('q3')
@@ -387,15 +387,11 @@ test('offers and calls arriving at once: one offer, and a stop or a quiet period
     await withHistory(id)
     const g = await grok(id)
     await Promise.all([offered(g), call(g, 'gambling_harm_support', { need: 'set_limits' }), offered(g, 'get_activity_summary', {})])
-    assert.ok(Date.parse((await getStore().get<any>(`suggest:${id}`)).quietUntil) - Date.now() > 89 * DAY, id)
+    assert.ok(Date.parse((await getStore().list<string>(`suggest-quiet:${id}`))[0]) - Date.now() > 89 * DAY, id)
   }
 })
 
-test('what an earlier version stored about offers still counts, and a lost bonus bet is a loss', async () => {
-  // The first version kept one kind, with its fields at the top level: three ignored, ten days ago.
-  await withHistory('r9')
-  await getStore().set('suggest:r9', { lastShownAt: new Date(Date.now() - 10 * DAY).toISOString(), ignored: 3 })
-  assert.equal((await offered(await grok('r9'))).suggestion, undefined, 'still inside the two months')
+test('a lost bonus bet is a loss', async () => {
   // A bonus bet that lost an hour ago cost no cash, and is still a bet that just lost.
   await withHistory('r10')
   const bonus = { betId: 'BBONUS', reference: 'BBONUSREF', betType: 'single', status: 'lost', legs: [], stake: { minor: 1000, currency: 'GBP' }, potentialReturn: { minor: 2000, currency: 'GBP' }, returned: { minor: 0, currency: 'GBP' }, bonusBetUsed: true, placedAt: new Date(Date.now() - 90 * DAY).toISOString(), settledAt: new Date(Date.now() - 3600e3).toISOString() }

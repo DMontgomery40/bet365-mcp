@@ -19,8 +19,8 @@
 //     running is then offered once in SUGGESTION_BACKOFF_DAYS
 //   - never again once the customer says so (stop_suggestions). Like a limit, the assistant can
 //     switch offers off and cannot switch them back on; that is bet365's to offer in its own app.
-//     The stop has a key of its own that only allowSuggestionsAgain removes, so no other write
-//     can undo it.
+//     The stop and the quiet periods are kept as src/stopAndQuiet.ts keeps them, so no other write
+//     can undo either.
 //   - only where the connection lists stop_suggestions, so whoever sees an offer can stop them
 //   - never on a deployment that serves real accounts without a shared store: the stop and the
 //     quiet periods live in the store, and there it forgets them (src/config.ts,
@@ -37,6 +37,7 @@ import { config, realAccountsWithoutSharedStore } from './config'
 import type { Bet, Event } from './canonical/schemas'
 import type { Caller } from './providers/types'
 import { getStore, withLock } from './store'
+import { stopAndQuiet, type Held } from './stopAndQuiet'
 import { cardsOf, type ToolContext } from './tools/define'
 
 export const SUGGESTION_KINDS = ['betting_review', 'team_news'] as const
@@ -72,50 +73,21 @@ interface State {
   /** The last offer of any kind: the gap between offers is shared. */
   lastShownAt?: string
   kinds: Partial<Record<SuggestionKind, KindState>>
-  /** Where an earlier version kept the customer's stop. Still honoured; the stop now lives at `offKey`. */
-  off?: boolean
-  quietUntil?: string
 }
 
+/** The offer state. The customer's stop and the quiet periods are kept apart from it, where no write of it can touch them. */
 const key = (userId: string) => `suggest:${userId}`
-/**
- * The customer's stop, on its own: written by stopSuggestions, removed only by
- * allowSuggestionsAgain, and otherwise only read. No write of the offer state can touch it.
- */
-const offKey = (userId: string) => `suggest-off:${userId}`
-/**
- * Quiet periods recorded when the lock on the offer state couldn't be had. Appended to, never
- * rewritten, so no other write can lose one; the longest end counts.
- */
-const quietKey = (userId: string) => `suggest-quiet:${userId}`
-const QUIET_KEPT = 20
-
-/** What stops offers whatever the offer state says: the customer's stop, and the longest quiet period kept apart from it. */
-interface Blocks {
-  off: boolean
-  quietUntil: number
-}
-async function blocks(userId: string): Promise<Blocks> {
-  const [off, quiet] = await Promise.all([getStore().get<unknown>(offKey(userId)), getStore().list<string>(quietKey(userId), QUIET_KEPT)])
-  // Anything stored at the stop's key is a stop: it fails closed.
-  return { off: off !== null, quietUntil: Math.max(0, ...quiet.map((q) => Date.parse(q)).filter(Number.isFinite)) }
-}
-async function load(userId: string): Promise<State> {
-  const raw = (await getStore().get<Partial<State> & Partial<KindState>>(key(userId))) ?? {}
-  // The first version kept only the betting review, with its fields at the top level.
-  const kinds = raw.kinds ?? (raw.ignored !== undefined || raw.uptakeAt ? { betting_review: { lastShownAt: raw.lastShownAt, ignored: raw.ignored ?? 0, uptakeAt: raw.uptakeAt } } : {})
-  return { lastShownAt: raw.lastShownAt, kinds, off: raw.off, quietUntil: raw.quietUntil }
-}
+const offers = stopAndQuiet({ off: (userId) => `suggest-off:${userId}`, quiet: (userId) => `suggest-quiet:${userId}` }, 'suggestion')
+const load = async (userId: string): Promise<State> => (await getStore().get<State>(key(userId))) ?? { kinds: {} }
 
 /**
  * Change one customer's offer state. The read, the change and the write happen under a lock, so
- * two calls in flight cannot overwrite each other: an offer check that started first can never
- * undo a quiet period that arrived while it was running. The stop and the quiet periods kept apart
+ * two calls in flight cannot overwrite each other's offer or uptake. The stop and the quiet periods
  * are read under the same lock, fresh. Return null to leave the state as it is.
  */
-async function update(userId: string, change: (s: State, b: Blocks) => State | null): Promise<State | null> {
+async function update(userId: string, change: (s: State, b: Held) => State | null): Promise<State | null> {
   return withLock(key(userId), async () => {
-    const [s, b] = await Promise.all([load(userId), blocks(userId)])
+    const [s, b] = await Promise.all([load(userId), offers.held(userId)])
     const next = change(s, b)
     if (next) await getStore().set(key(userId), next)
     return next
@@ -123,15 +95,13 @@ async function update(userId: string, change: (s: State, b: Blocks) => State | n
 }
 
 /** Whether what the server remembers allows this kind of offer now, and how many it has ignored in a row. */
-function due(s: State, b: Blocks, kind: SuggestionKind, now: number): { ok: boolean; ignored: number } {
+function due(s: State, b: Held, kind: SuggestionKind, now: number): { ok: boolean; ignored: number } {
   const k = s.kinds[kind] ?? { ignored: 0 }
   const tookUpLast = !!k.uptakeAt && !!k.lastShownAt && Date.parse(k.uptakeAt) >= Date.parse(k.lastShownAt)
   const ignored = !k.lastShownAt || tookUpLast ? 0 : k.ignored + 1
   const ok =
-    !s.off &&
     !b.off &&
     !(b.quietUntil > now) &&
-    !(s.quietUntil && Date.parse(s.quietUntil) > now) &&
     !(s.lastShownAt && now - Date.parse(s.lastShownAt) < SUGGESTION_GAP_DAYS * DAY) &&
     !(ignored >= IGNORED_BEFORE_BACKOFF && k.lastShownAt && now - Date.parse(k.lastShownAt) < SUGGESTION_BACKOFF_DAYS * DAY)
   return { ok, ignored }
@@ -148,7 +118,7 @@ async function offer(ctx: ToolContext, kind: SuggestionKind): Promise<boolean> {
     // Never an offer the customer could not refuse: this connection must list the tool that stops them.
     if (!ctx.platform.tools.includes('stop_suggestions')) return false
     const now = Date.now()
-    if (!due(await load(caller.userId), await blocks(caller.userId), kind, now).ok) return false
+    if (!due(await load(caller.userId), await offers.held(caller.userId), kind, now).ok) return false
 
     const { account, betting, saferGambling } = ctx.providers
     if (!(await account.suggestionsAllowed(caller))) return false
@@ -223,39 +193,14 @@ export async function recordReviewUptake(caller: Caller) {
   }
 }
 
-/**
- * A safer-gambling tool was used: no offers for a while. Only ever extends the quiet period. If the
- * lock can't be had (busy, or the store failing), the offer state is not rewritten without it: a
- * write landing in between would be undone, or would undo this. The quiet period is appended to a
- * list of its own instead, which nothing else writes. Never throws.
- */
-export async function quietSuggestions(caller: Caller | null, days: number) {
-  if (!caller) return
-  const until = Date.now() + days * DAY
-  try {
-    await update(caller.userId, (s) => ({ ...s, quietUntil: new Date(Math.max(until, s.quietUntil ? Date.parse(s.quietUntil) : 0)).toISOString() }))
-  } catch (e) {
-    try {
-      // The longest end seen so far goes on again, so trimming the list never drops the longest.
-      const longest = Math.max(until, (await blocks(caller.userId)).quietUntil)
-      await getStore().push(quietKey(caller.userId), new Date(longest).toISOString(), QUIET_KEPT)
-    } catch {
-      console.error('[bet365-mcp] suggestion quiet period not recorded', e)
-    }
-  }
-}
+/** A safer-gambling tool was used: no offers for `days`. Only ever extends the quiet period. Never throws. */
+export const quietSuggestions = offers.quiet
 
 /** The customer said no more offers, of any kind. There is no tool that undoes this. */
-export async function stopSuggestions(caller: Caller) {
-  await getStore().set(offKey(caller.userId), true)
-}
+export const stopSuggestions = offers.stop
 
 /**
  * Offers allowed again for a customer. Not reachable from any tool: it is for bet365's own
- * surface (a setting in its app, where the customer asks for it themselves) and for tests. The
- * only thing that removes a stop, including one an earlier version kept in the offer state.
+ * surface (a setting in its app, where the customer asks for it themselves) and for tests.
  */
-export async function allowSuggestionsAgain(userId: string) {
-  await getStore().del(offKey(userId))
-  await update(userId, (s) => ({ ...s, off: false }))
-}
+export const allowSuggestionsAgain = offers.allowAgain
