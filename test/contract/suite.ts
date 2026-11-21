@@ -617,6 +617,25 @@ export function providerContract(name: string, subject: ContractSubject): void {
         await nothingPlaced(c, before, input.idempotencyKey)
       })
 
+      clause('betting.restricted-at-commit', 'placeBet after a time-out, a self-exclusion or a lower wager limit has taken effect since approval is refused, and nothing is placed', [], async () => {
+        const { a } = await pick()
+        // Each lands after the server's approval checks, so only the provider's own check at commit can stop the bet.
+        const cases: { what: string; code: ErrorCode; land: (c: Caller, currency: string) => Promise<unknown> }[] = [
+          { what: 'a time-out', code: 'TIMED_OUT', land: (c) => p.saferGambling.restrict(c, { kind: 'time_out', days: 1 }) },
+          { what: 'a wager limit below the stake', code: 'LIMIT_REACHED', land: (c, currency) => p.saferGambling.restrict(c, { kind: 'limit', type: 'wager', period: 'day', amount: money(stakeMinor() - 1, currency) }) },
+        ]
+        if (hooks.selfExclude) cases.push({ what: 'a self-exclusion', code: 'SELF_EXCLUDED', land: (c) => hooks.selfExclude!(c) })
+        for (const { what, code, land } of cases) {
+          const c = await customer()
+          const currency = await currencyOf(c)
+          const input = placeInput(c, [legOf(a)], currency)
+          await land(c, currency)
+          const before = await snapshot(c)
+          await refused(() => p.betting.placeBet(c, input), [code], `a bet after ${what}`)
+          await nothingPlaced(c, before, input.idempotencyKey)
+        }
+      })
+
       clause('betting.pending', 'getBalance pendingBets, when given, is the stake on open bets and drops when one is cashed out', [], async (t) => {
         const c = await customer()
         const { a, b } = await pick()
@@ -902,6 +921,16 @@ export function providerContract(name: string, subject: ContractSubject): void {
         // The bet's value already allows for the removed leg losing, so staked on the kept leg alone
         // at the same prices it can't return what the whole bet would: this bound can't be met.
         await refused(() => edit(c, bet, b.selection.id, { idempotencyKey, minReturn: bet.potentialReturn }), ['PRICE_CHANGED'], 'an edit returning less than minReturn')
+        assert.deepEqual(await stateOf(c, bet.betId), before.bet)
+        await nothingPlaced(c, before, idempotencyKey)
+      })
+
+      clause('edit.restricted-at-commit', 'editBet after a time-out has started since approval is refused with TIMED_OUT, and changes nothing', ['editBet', 'parlay'], async () => {
+        const { c, b, bet } = await parlay()
+        await p.saferGambling.restrict(c, { kind: 'time_out', days: 1 })
+        const before = { ...(await snapshot(c)), bet: await stateOf(c, bet.betId) }
+        const idempotencyKey = newKey()
+        await refused(() => edit(c, bet, b.selection.id, { idempotencyKey }), ['TIMED_OUT'], 'an edit during a time-out')
         assert.deepEqual(await stateOf(c, bet.betId), before.bet)
         await nothingPlaced(c, before, idempotencyKey)
       })

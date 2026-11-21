@@ -306,6 +306,25 @@ export async function setSandboxAllowance(userId: string, choice: { enabled: boo
   await underLock(userId, () => getStore().set(k.allowance(userId), { ...DEFAULT_ALLOWANCE, ...Object.fromEntries(Object.entries(choice).filter(([, v]) => v !== undefined)) }))
 }
 
+/**
+ * The approval checks that a change made under this ledger lock can overturn, made again as a stake
+ * commits (PlaceBetInput). The server makes them at approval under its own `place:` lock, but a
+ * time-out, self-exclusion, limit or allowance change commits under `ledger:` and can land between
+ * the two. `cash` is what counts against the customer's own limits and the day's allowance: none for
+ * a bonus bet (`newMoney` false for the same money staked again by an edit).
+ */
+async function assertStillAllowed(c: Caller, slip: { stake: Money; cash: Money; inPlay: boolean; newMoney: boolean; assistant: boolean }) {
+  const a = await loadAccount(c)
+  if (a.status !== 'active') throw new Bet365Error(a.status === 'verification_required' ? 'VERIFICATION_REQUIRED' : 'ACCOUNT_RESTRICTED')
+  await new SandboxSaferGambling().assertCanBet(c, slip.cash)
+  if (!slip.assistant) return
+  const allowance = await new SandboxAccounts().getAssistantAllowance(c)
+  if (!allowance.enabled || allowance.paused) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Betting through assistants is ${allowance.paused ? 'paused' : 'off'} for this account.`)
+  if (slip.stake.minor > allowance.perBet.minor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Over the customer's assistant allowance of ${allowance.perBet.display} a slip.`)
+  if (slip.newMoney && slip.cash.minor > allowance.remainingToday.minor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Over the customer's assistant allowance for today: ${allowance.remainingToday.display} left of ${allowance.perDay.display}.`)
+  if (slip.inPlay && !allowance.inPlay) throw new Bet365Error('ASSISTANT_STAKE_CAP', "The customer's assistant allowance doesn't include in-play bets.")
+}
+
 export class SandboxBetting implements BettingProvider {
   readonly name = 'sandbox'
   readonly capabilities = {
@@ -341,6 +360,7 @@ export class SandboxBetting implements BettingProvider {
         a.cashMinor -= stake.minor
         a.withdrawableMinor = Math.max(0, Math.min(a.withdrawableMinor, a.cashMinor))
       }
+      await assertStillAllowed(c, { stake, cash: bonusBetUsed ? money(0, stake.currency) : stake, inPlay: input.legs.some((l) => l.inPlay), newMoney: !bonusBetUsed, assistant: !!input.channel?.startsWith('assistant') })
       const prices = input.legs.map((l) => l.price)
       const single = q.betType === 'single' && input.legs.length === 1
       const combined = q.betType === 'parlay' ? parlayPrice(prices) : single ? prices[0] : q.combinedPrice
@@ -497,6 +517,8 @@ export class SandboxBetting implements BettingProvider {
       // A parlay returns the product of its legs' true prices; a single or a same game parlay its price.
       const potentialReturn = betType === 'parlay' ? parlayReturn(value, prices) : returnFor(value, combined)
       if (potentialReturn.minor < input.minReturn.minor) throw new Bet365Error('PRICE_CHANGED', `The edited bet would now return ${potentialReturn.display}, less than the ${input.minReturn.display} approved.`)
+      // Edits come only through the assistant; the value is staked again, not new money for the day's allowance.
+      await assertStillAllowed(c, { stake: value, cash: value, inPlay: legs.some((l) => l.inPlay), newMoney: false, assistant: true })
       const a = await loadAccount(c)
       const closed: LedgerBet = { ...bet, rev: (bet.rev ?? 0) + 1, status: 'cashed_out', returned: addMoney(bet.returned ?? money(0, value.currency), value), settledAt: now(), cashOut: { available: false }, autoCashOutAt: undefined }
       const edited: LedgerBet = {

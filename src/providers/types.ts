@@ -143,6 +143,15 @@ export interface BetHistoryQuery {
   result?: 'won' | 'lost' | 'void' | 'cashed_out'
 }
 
+/**
+ * A bet the customer approved. The server checked the account, its limits and the assistant
+ * allowance at approval, but a time-out, self-exclusion, limit or allowance change can take effect
+ * between that check and the commit. So check again as the stake commits, in the same transaction
+ * that serialises those changes, and place nothing if any fails: ACCOUNT_RESTRICTED or
+ * VERIFICATION_REQUIRED for an account that is not active; SELF_EXCLUDED; TIMED_OUT; LIMIT_REACHED
+ * when the cash staked would go over a limit the customer set (a bonus bet stakes no cash); and,
+ * where the provider holds the assistant allowance, ASSISTANT_STAKE_CAP.
+ */
 export interface PlaceBetInput {
   quote: Quote
   /**
@@ -202,6 +211,8 @@ export interface BettingProvider {
    *    `keptLegs`, or its line differs (a line that has gone counts as moved); or if the edited bet
    *    would return less than `minReturn`.
    *  - STAKE_TOO_HIGH if the value is above `maxValue`.
+   *  - The account, safer-gambling and allowance checks of PlaceBetInput, at the commit, on the
+   *    value staked again (it is not new money for the day's allowance).
    * Without this method edit_bet is unavailable: the server never cashes out and re-stakes in two
    * steps itself.
    */
