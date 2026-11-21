@@ -40,7 +40,7 @@ test('step-up consent: the first sign-in asks only to look, and a bet asks for t
   await customer('s1')
 
   // Logged out, an account tool: 401 naming the scopes to ask for. No write scope among them.
-  const first = await rpc(stepUp, 'get_balance')
+  const first = await rpc(stepUp, 'get_account')
   assert.equal(first.status, 401)
   const asked = /scope="([^"]+)"/.exec(first.headers.get('www-authenticate')!)![1].split(' ')
   assert.deepEqual(asked.sort(), [...FIRST_CONSENT_SCOPES].sort())
@@ -59,7 +59,7 @@ test('step-up consent: the first sign-in asks only to look, and a bet asks for t
   assert.ok(wanted.includes('bets:place') && FIRST_CONSENT_SCOPES.every((s) => wanted.includes(s)), 'never narrower than the token it replaces')
   assert.ok(!wanted.includes('bets:cashout'), 'and nothing that was not needed')
   // With the scope, the call runs.
-  assert.equal((await rpc(stepUp, 'get_balance', { authorization: `Bearer ${looking}` })).status, 200)
+  assert.equal((await rpc(stepUp, 'get_account', { authorization: `Bearer ${looking}` })).status, 200)
 
   // The metadata a host reads before sign-in lists only the first-consent scopes on such an endpoint.
   const claude = PLATFORMS.claude as { consent: string }
@@ -74,7 +74,7 @@ test('step-up consent: the first sign-in asks only to look, and a bet asks for t
 
 test('by default nothing about sign-in changes: no scope in the 401, and a missing scope is a tool error', async () => {
   await customer('s2')
-  const first = await rpc(PLATFORMS.claude, 'get_balance')
+  const first = await rpc(PLATFORMS.claude, 'get_account')
   assert.equal(first.status, 401)
   assert.doesNotMatch(first.headers.get('www-authenticate')!, /scope=/)
   const looking = tokenFor('s2', 'claude', FIRST_CONSENT_SCOPES.join(' '))
@@ -145,13 +145,13 @@ test('a failed call is a tool error the model can read, with nothing outside the
   assert.equal(meta.code, 'JURISDICTION_BLOCKED')
   assert.match(meta.appLink, /^https:\/\//)
   // ChatGPT's sign-in challenge still rides on the result, next to it.
-  const gpt = await call(await connect({ platform: PLATFORMS.chatgpt }), 'get_balance')
+  const gpt = await call(await connect({ platform: PLATFORMS.chatgpt }), 'get_account')
   assert.ok(gpt._meta!['mcp/www_authenticate'] && gpt._meta!['com.bet365/error'])
 })
 
 test('sign-in details: a bare challenge when no token was sent, no scope asked means no more than the endpoint lists', async () => {
   // Nothing was wrong with a token (none was sent), so the challenge carries no error code.
-  const first = await rpc(PLATFORMS.claude, 'get_balance')
+  const first = await rpc(PLATFORMS.claude, 'get_account')
   assert.equal(first.headers.get('www-authenticate'), 'Bearer resource_metadata="https://mcp.test/.well-known/oauth-protected-resource/mcp/claude"')
 
   // Under step-up consent, a client that names no scope is asked for the first-consent set only.
@@ -219,7 +219,7 @@ test('MCP Apps: the server declares the extension, and the generic endpoint foll
   assert.equal(plain.getServerCapabilities()?.resources, undefined)
   assert.equal((await cardMeta(plain))?.ui, undefined)
   // Served no cards, it also lists the text-host tool that stops offers.
-  assert.equal((await plain.listTools()).tools.length, 43)
+  assert.equal((await plain.listTools()).tools.length, 42)
   assert.equal((await call(plain, 'get_event_markets', { eventId: 'E1' })).isError, undefined, 'the tool still answers in text')
   // Declaring the extension without the MCP Apps MIME type is not declaring MCP Apps.
   assert.equal((await cardMeta(await client(PLATFORMS.generic, { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html'] } } })))?.ui, undefined)
@@ -261,13 +261,13 @@ test("ChatGPT cards carry bet365's dedicated origin when one is configured, and 
 })
 
 test('ChatGPT sign-in challenge in a result names the metadata URL and the scope, as well as the error', async () => {
-  const anon = await call(await client(PLATFORMS.chatgpt, {}), 'get_balance')
+  const anon = await call(await client(PLATFORMS.chatgpt, {}), 'get_account')
   assert.deepEqual(anon._meta!['mcp/www_authenticate'], [
     'Bearer resource_metadata="https://mcp.test/.well-known/oauth-protected-resource/mcp/chatgpt", error="invalid_token", error_description="Sign in to bet365", scope="account:read"',
   ])
   // A token without the scope: asked for what it needs, and never less than it already holds.
   await customer('c1')
-  const narrow = await call(await client(PLATFORMS.chatgpt, {}, { token: tokenFor('c1', 'chatgpt', 'promotions:read') }), 'get_balance')
+  const narrow = await call(await client(PLATFORMS.chatgpt, {}, { token: tokenFor('c1', 'chatgpt', 'promotions:read') }), 'get_account')
   const challenge = (narrow._meta!['mcp/www_authenticate'] as string[])[0]
   assert.match(challenge, /^Bearer resource_metadata="https:\/\/mcp\.test\/\.well-known\/oauth-protected-resource\/mcp\/chatgpt", error="insufficient_scope", /)
   assert.match(challenge, /scope="account:read promotions:read"$/)

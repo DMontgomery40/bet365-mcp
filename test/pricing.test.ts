@@ -206,7 +206,7 @@ test('a bonus bet is held to the per-slip allowance and ASSISTANT_MAX_STAKE, at 
   const bonusPlace = await call(c, 'place_bet', { quoteId: bonusQuote.structuredContent!.quote.quoteId })
   assert.equal((await approveLink(bonusPlace.structuredContent!.approveUrl)).bet.stake.minor, 10_000)
   await approveLink(again.p.structuredContent!.approveUrl)
-  assert.equal((await call(c, 'get_assistant_allowance')).structuredContent!.allowance.usedToday.minor, 1_000, 'the cash bet only')
+  assert.equal((await call(c, 'get_account', { view: 'allowance' })).structuredContent!.allowance.usedToday.minor, 1_000, 'the cash bet only')
 })
 
 // ── 5. The price-change policy says what it is ──────────────────────────────────────────────────

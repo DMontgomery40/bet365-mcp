@@ -71,14 +71,14 @@ async function quoteAndRequest(c: Client, legs: string[], stake: number, betType
 
 test('platforms: each endpoint lists its own tools, with each platform\'s metadata', async () => {
   const tools = (await (await connect()).listTools()).tools
-  assert.equal(tools.length, 42)
+  assert.equal(tools.length, 41)
   for (const t of tools) {
     assert.ok(t.annotations?.title && typeof t.annotations.readOnlyHint === 'boolean' && typeof t.annotations.destructiveHint === 'boolean', `${t.name} has annotations`)
     assert.ok(t.name.length <= 64)
   }
   const gpt = (await (await connect({ platform: PLATFORMS.chatgpt })).listTools()).tools
-  assert.equal(gpt.length, 42)
-  assert.deepEqual((gpt.find((t) => t.name === 'get_balance')!._meta as any).securitySchemes, [{ type: 'oauth2', scopes: ['account:read'] }])
+  assert.equal(gpt.length, 41)
+  assert.deepEqual((gpt.find((t) => t.name === 'get_account')!._meta as any).securitySchemes, [{ type: 'oauth2', scopes: ['account:read'] }])
   assert.equal((gpt.find((t) => t.name === 'get_event_markets')!._meta as any)['openai/outputTemplate'], 'ui://bet365/event.html')
   await assert.rejects(connect({ platform: PLATFORMS.grok }).then((c) => c.listTools()), 'Grok needs sign-in for everything')
 })
@@ -94,8 +94,8 @@ test('odds work logged out, with nothing implied about betting', async () => {
 })
 
 test('sign-in challenges: HTTP 401 per tool, or a challenge in the result where a platform wants that', async () => {
-  await assert.rejects(call(await connect(), 'get_balance'))
-  const r = await call(await connect({ platform: PLATFORMS.chatgpt }), 'get_balance')
+  await assert.rejects(call(await connect(), 'get_account'))
+  const r = await call(await connect({ platform: PLATFORMS.chatgpt }), 'get_account')
   assert.equal(r.isError, true)
   assert.ok((r._meta as any)['mcp/www_authenticate'])
 })
@@ -106,14 +106,14 @@ test('the assistant allowance starts off: quoting works, requesting a bet does n
   const { q, p } = await quoteAndRequest(c, ['E1|ml|home'], 10)
   assert.ok(q.warnings.some((w: string) => /off/.test(w)))
   assert.match(p.content[0].text, /ASSISTANT_STAKE_CAP.*off/)
-  const bal = (await call(c, 'get_balance')).structuredContent!
+  const bal = (await call(c, 'get_account')).structuredContent!
   assert.equal(bal.assistantAllowance.enabled, false)
 })
 
 test('request, approve on bet365, placed exactly once; the page never acts on GET', async () => {
   await customer('u1')
   const c = await connect({ token: tokenFor('u1') })
-  const bal0 = (await call(c, 'get_balance')).structuredContent!.balance.total.minor
+  const bal0 = (await call(c, 'get_account')).structuredContent!.balance.total.minor
   const { q, p } = await quoteAndRequest(c, ['E1|ml|home', 'E2|ml|away'], 10)
   assert.equal(q.combinedPrice.decimal, 1.71) // 1.16 × 1.47 = 1.7052, shown rounded
   assert.equal(q.potentialReturn.minor, 1705) // paid on the true product, not on the rounded price
@@ -138,7 +138,7 @@ test('request, approve on bet365, placed exactly once; the page never acts on GE
   assert.equal(first.bet.betId, again.bet.betId)
   assert.equal((await call(c, 'get_bet_status', { quoteId: q.quoteId })).structuredContent!.status, 'placed')
   assert.equal((await call(c, 'place_bet', { quoteId: q.quoteId })).structuredContent!.status, 'placed')
-  assert.equal(bal0 - (await call(c, 'get_balance')).structuredContent!.balance.total.minor, 1000)
+  assert.equal(bal0 - (await call(c, 'get_account')).structuredContent!.balance.total.minor, 1000)
   assert.equal((await call(c, 'list_bets')).structuredContent!.bets.length, 1)
 })
 
@@ -260,7 +260,7 @@ test('races: two approvals inside one daily allowance, and cancel racing approve
   const b = await quoteAndRequest(c, ['E2|ml|away'], 25)
   const results = await Promise.allSettled([approveLink(a.p.structuredContent!.approveUrl), approveLink(b.p.structuredContent!.approveUrl)])
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1, 'only one fits under the $40 daily allowance')
-  const bal = (await call(c, 'get_balance')).structuredContent!
+  const bal = (await call(c, 'get_account')).structuredContent!
   assert.equal(bal.balance.total.minor, 50_000 - 2_500)
   const q = await quoteAndRequest(c, ['E3|ml|home'], 10)
   const [cancel, approval] = await Promise.allSettled([call(c, 'cancel_pending_bet', { quoteId: q.q.quoteId }), approveLink(q.p.structuredContent!.approveUrl)])
@@ -288,7 +288,7 @@ test('US states: odds and the account work, betting says it is waiting on the st
   await customer('us1', 'US-PA')
   const c = await connect({ token: tokenFor('us1') })
   assert.equal((await call(c, 'get_event_markets', { eventId: 'E1' })).isError, undefined)
-  const bal = (await call(c, 'get_balance')).structuredContent!
+  const bal = (await call(c, 'get_account')).structuredContent!
   assert.equal(bal.availability.can.view_account, true)
   assert.equal(bal.availability.can.place_pre_match, false)
   assert.match(bal.availability.reasons.join(' '), /regulator approval/)
@@ -326,7 +326,7 @@ test('statement, activity, profile, allowance, odds format', async () => {
   const act = (await call(c, 'get_transactions', { period: 'week' })).structuredContent!.summary
   assert.equal(act.staked.minor, 1000)
   assert.equal(act.betCount, 1)
-  assert.equal((await call(c, 'get_assistant_allowance')).structuredContent!.allowance.enabled, true)
+  assert.equal((await call(c, 'get_account', { view: 'allowance' })).structuredContent!.allowance.enabled, true)
   assert.equal((await call(c, 'set_odds_format', { format: 'decimal' })).structuredContent!.account.oddsFormat, 'decimal')
   assert.match((await call(c, 'set_reality_check', { minutes: 30 })).content[0].text, /30 minutes/)
   assert.match((await call(c, 'set_reality_check', { minutes: 90 })).content[0].text, /TIGHTEN_ONLY/)

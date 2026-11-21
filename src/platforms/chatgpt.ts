@@ -150,6 +150,6 @@ const INVOKING: Record<string, string> = {
   search_events: 'Finding events…',
   get_event_markets: 'Getting odds…',
   get_player_props: 'Getting player props…',
-  get_balance: 'Checking your balance…',
+  get_account: 'Checking your account…',
   list_bets: 'Getting your bets…',
 }

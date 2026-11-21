@@ -225,7 +225,7 @@ const VIEWS: Record<string, (d: Any, meta?: Any) => string> = {
   },
 
   balance: (d) => {
-    // get_assistant_allowance: the allowance alone, with no balance to show.
+    // get_account with view allowance: the allowance alone, with no balance to show.
     if (d.allowance) {
       const a = d.allowance
       return (

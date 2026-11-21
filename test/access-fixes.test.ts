@@ -314,7 +314,7 @@ test('each card shows what its tool returned: boosts, one promotion, an opt-in, 
   assert.doesNotMatch(bonus.html, EMPTY, 'list_bonus_bets')
   assert.ok(bonus.html.includes(bonus.r.structuredContent!.bonusBets[0].amount.display))
 
-  const allowance = await show('get_assistant_allowance')
+  const allowance = await show('get_account', { view: 'allowance' })
   assert.ok(allowance.html.includes(allowance.r.structuredContent!.allowance.remainingToday.display), 'what is left today is on the card')
   assert.doesNotMatch(allowance.html, /<b><\/b>/, 'no empty balance tiles')
 })

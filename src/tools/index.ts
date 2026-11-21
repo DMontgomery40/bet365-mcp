@@ -1,7 +1,7 @@
 import { getEventMarkets, getPlayerProps, searchEvents } from './odds'
 import { cancelPendingBet, cashOut, editBet, getBetStatus, getCashOutOffer, listBets, listPendingApprovals, placeBet, quoteBetSlip, setAutoCashOut } from './betting'
 import {
-  getAccountProfile, getAssistantAllowance, getBalance, getLocationStatus, getSaferGambling,
+  getAccount, getAccountProfile, getLocationStatus, getSaferGambling,
   getSelfExclusionOptions, getTransactions, listBonusBets, listPromotions, optInPromotion, setOddsFormat, setRealityCheck, setSaferGamblingLimit, stopSuggestions,
 } from './account'
 import { getBettingReview } from './review'
@@ -21,7 +21,7 @@ import type { ToolDef } from './define'
 export const TOOLS: ToolDef[] = [
   listSports, sportsLookup, stopSportsCards, searchEvents, getLiveScores, getEventMarkets, getAlternateLines, getPlayerProps, searchMarkets, getFutures, getPriceHistory, getBetBoosts, listRaceMeetings, getRacecard,
   quoteBetSlip, placeBet, cancelPendingBet, listPendingApprovals, getBetStatus, listBets, getBettingReview, getCashOutOffer, cashOut, setAutoCashOut, editBet,
-  getBalance, getAccountProfile, getAssistantAllowance, getTransactions, getLocationStatus, setOddsFormat, stopSuggestions,
+  getAccount, getAccountProfile, getTransactions, getLocationStatus, setOddsFormat, stopSuggestions,
   createAlert, listAlerts, deleteAlert,
   listPromotions, listBonusBets, optInPromotion,
   getSaferGambling, setSaferGamblingLimit, setRealityCheck, getSelfExclusionOptions, gamblingHarmSupport,

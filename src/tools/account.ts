@@ -22,27 +22,36 @@ const QUIET_DAYS = 30
 const PERIODLY = { day: 'daily', week: 'weekly', month: 'monthly' } as const
 const titleCase = (s: string) => s[0].toUpperCase() + s.slice(1)
 
-export const getBalance = defineTool({
-  name: 'get_balance', group: 'Account',
+export const getAccount = defineTool({
+  name: 'get_account', group: 'Account',
   title: 'Balance and account',
   guide: {
     returns:
-      "The customer's bet365 balance (cash and withdrawable), account status, assistant allowance, and what they can do through this assistant where they are.",
+      "The customer's bet365 balance (cash and withdrawable), account status, assistant allowance (on or off, per-slip and per-day limits, in-play), and what they can do through this assistant where they are.",
   },
-  input: z.object({}),
+  input: z.object({
+    view: z.enum(['balance', 'allowance']).optional().describe('allowance: only what the customer lets assistants bet for them, set in bet365. Default balance'),
+  }),
   output: z.object({
-    account: Account,
-    balance: Balance,
-    assistantAllowance: AssistantAllowance,
-    bonusBets: z.array(BonusBet),
-    availability: Availability,
-    links: z.object({ account: z.string(), deposit: z.string(), withdraw: z.string(), saferGambling: z.string(), openBets: z.string() }),
+    account: Account.optional(),
+    balance: Balance.optional(),
+    assistantAllowance: AssistantAllowance.optional(),
+    bonusBets: z.array(BonusBet).optional(),
+    availability: Availability.optional(),
+    links: z.object({ account: z.string(), deposit: z.string(), withdraw: z.string(), saferGambling: z.string(), openBets: z.string() }).optional(),
+    allowance: AssistantAllowance.optional().describe('With view allowance: the assistant allowance alone'),
   }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: 'account:read',
   widget: 'balance',
-  async run(_args, ctx) {
+  async run(args, ctx) {
     const caller = requireCaller(ctx, 'account:read')
+    if (args.view === 'allowance') {
+      await requireCapability(caller, 'view_account', ctx)
+      const a = await ctx.providers.account.getAssistantAllowance(caller)
+      const text = !a.enabled ? 'Betting through assistants is off; the customer can turn it on in bet365.' : a.paused ? 'Betting through assistants is paused.' : `Up to ${a.perBet.display} a slip and ${a.perDay.display} a day (${a.usedToday.display} used today)${a.inPlay ? '' : ', no in-play'}. Every bet is approved by the customer on bet365.`
+      return ok({ allowance: a }, text)
+    }
     const { account: accounts, promotions } = ctx.providers
     const [account, balance, assistantAllowance, availability] = await Promise.all([accounts.getAccount(caller), accounts.getBalance(caller), accounts.getAssistantAllowance(caller), availabilityFor(caller, ctx.providers)])
     if (!availability.can.view_account) throw new Bet365Error('JURISDICTION_BLOCKED', availability.reasons.join(' '), { appLink: availability.appLink })
@@ -240,27 +249,6 @@ export const getAccountProfile = defineTool({
     const account = await ctx.providers.account.getAccount(caller)
     const r = rule(account.jurisdiction)
     return ok({ account, timeZone: timeZoneFor(account.jurisdiction), regulator: r?.regulator, minAge: r?.minAge }, `${account.displayName ?? 'Account'}: ${account.status.replace(/_/g, ' ')}, ${account.verified ? 'verified' : 'not verified'}, ${r?.name ?? account.jurisdiction}, ${account.currency}, ${account.oddsFormat} odds.`)
-  },
-})
-
-export const getAssistantAllowance = defineTool({
-  name: 'get_assistant_allowance', group: 'Account',
-  title: 'Assistant allowance',
-  guide: {
-    returns:
-      'What the customer lets assistants bet for them, set in bet365: whether it is on, the per-slip and per-day limits, in-play and bet types.',
-  },
-  input: z.object({}),
-  output: z.object({ allowance: AssistantAllowance }),
-  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  scope: 'account:read',
-  widget: 'balance',
-  async run(_args, ctx) {
-    const caller = requireCaller(ctx, 'account:read')
-    await requireCapability(caller, 'view_account', ctx)
-    const a = await ctx.providers.account.getAssistantAllowance(caller)
-    const text = !a.enabled ? 'Betting through assistants is off; the customer can turn it on in bet365.' : a.paused ? 'Betting through assistants is paused.' : `Up to ${a.perBet.display} a slip and ${a.perDay.display} a day (${a.usedToday.display} used today)${a.inPlay ? '' : ', no in-play'}. Every bet is approved by the customer on bet365.`
-    return ok({ allowance: a }, text)
   },
 })
 

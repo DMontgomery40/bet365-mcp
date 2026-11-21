@@ -755,29 +755,28 @@
       }
     },
     {
-      "name": "get_balance",
+      "name": "get_account",
       "title": "Balance and account",
-      "description": "The customer's bet365 balance (cash and withdrawable), account status, assistant allowance, and what they can do through this assistant where they are.",
+      "description": "The customer's bet365 balance (cash and withdrawable), account status, assistant allowance (on or off, per-slip and per-day limits, in-play), and what they can do through this assistant where they are.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
-        "properties": {}
+        "properties": {
+          "view": {
+            "description": "allowance: only what the customer lets assistants bet for them, set in bet365. Default balance",
+            "type": "string",
+            "enum": [
+              "balance",
+              "allowance"
+            ]
+          }
+        }
       }
     },
     {
       "name": "get_account_profile",
       "title": "Account details",
       "description": "The customer's bet365 account details: status, verification, where it's registered, currency, odds format and time zone.",
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {}
-      }
-    },
-    {
-      "name": "get_assistant_allowance",
-      "title": "Assistant allowance",
-      "description": "What the customer lets assistants bet for them, set in bet365: whether it is on, the per-slip and per-day limits, in-play and bet types.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

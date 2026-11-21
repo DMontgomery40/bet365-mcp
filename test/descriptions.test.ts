@@ -49,10 +49,10 @@ async function onLab(id: (typeof LABS)[number], opts: { capabilities?: Record<st
 // ── Descriptions: the same on every endpoint ────────────────────────────────────────────────────
 
 /**
- * Tools each endpoint lists to a client that sends no capabilities: all 43, less stop_suggestions
+ * Tools each endpoint lists to a client that sends no capabilities: all 42, less stop_suggestions
  * where cards are served (generic, Claude and ChatGPT by default); Grok serves no cards by default.
  */
-const LISTED = { generic: 42, claude: 42, chatgpt: 42, grok: 43 } as const
+const LISTED = { generic: 41, claude: 41, chatgpt: 41, grok: 42 } as const
 
 test("every endpoint serves each tool's guide as one description, the same on every lab", async () => {
   for (const id of LABS) {
@@ -282,7 +282,7 @@ test('ChatGPT: a tool that works signed out and does more signed in lists the sc
     for (const s of scopes) assert.ok((ALL_SCOPES as string[]).includes(s), `${def.name}: ${s}`)
   }
   // Account tools keep their one scope; public tools with no prices stay noauth (every price tool is optional: test/access-fixes.test.ts).
-  assert.deepEqual((tools.find((t) => t.name === 'get_balance')!._meta as any).securitySchemes, [{ type: 'oauth2', scopes: ['account:read'] }])
+  assert.deepEqual((tools.find((t) => t.name === 'get_account')!._meta as any).securitySchemes, [{ type: 'oauth2', scopes: ['account:read'] }])
   assert.deepEqual((tools.find((t) => t.name === 'list_sports')!._meta as any).securitySchemes, [{ type: 'noauth' }])
 })
 

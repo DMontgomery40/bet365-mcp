@@ -240,7 +240,7 @@ test('cash out and Auto Cash Out are checked against where the customer may cash
   front.cashOut = lostAnswer(real.cashOut.bind(real))
   await approveOnPage('j1', sent.structuredContent!.approveUrl)
   front.cashOut = real.cashOut.bind(real)
-  const balance = async () => (await call(c, 'get_balance')).structuredContent!.balance.total.minor
+  const balance = async () => (await call(c, 'get_account')).structuredContent!.balance.total.minor
   const before = await balance()
 
   process.env.JURISDICTION_OVERRIDES = JSON.stringify({ GB: { cash_out: 'no' } })
@@ -409,7 +409,7 @@ test("an unexpected failure of a tool that changes things never says nothing was
     assert.match(r.content[0].text, /may or may not have gone through/)
     assert.doesNotMatch(r.content[0].text, /Nothing was changed/)
     assert.equal((await account.getAccount({ userId: 'x1', scopes: [] })).oddsFormat, 'american', 'it had gone through')
-    assert.match((await call(c, 'get_balance')).content[0].text, /Nothing was changed/)
+    assert.match((await call(c, 'get_account')).content[0].text, /Nothing was changed/)
   } finally {
     errors.mock.restore()
   }

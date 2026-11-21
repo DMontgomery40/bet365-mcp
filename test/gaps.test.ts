@@ -126,7 +126,7 @@ test('JURISDICTION_OVERRIDES that is set and does not read is a health problem, 
     assert.equal(markets.isError, undefined, markets.content[0].text)
     const q = (await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E1|ml|away' }], stake: 10 })).structuredContent!.quote
     assert.match((await call(c, 'place_bet', { quoteId: q.quoteId })).content[0].text, /^JURISDICTION_BLOCKED/)
-    assert.equal((await call(c, 'get_balance')).isError, undefined)
+    assert.equal((await call(c, 'get_account')).isError, undefined)
     assert.equal((await call(c, 'list_alerts')).isError, undefined)
 
     // Unset, blank, or a well-formed value: no problem, and the override applies as written.

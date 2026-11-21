@@ -198,7 +198,7 @@ test('betting and cash out stay off in an "unclear" jurisdiction, on either prov
   assert.equal(slip.isError, undefined, slip.content[0].text)
   assert.match(slip.content[0].text, /Placing this through an assistant is not available here: Austria: not available through an assistant: placing pre-match bets \(legal position unclear\)/)
   assert.match((await call(c, 'place_bet', { quoteId: slip.structuredContent!.quote.quoteId })).content[0].text, /^JURISDICTION_BLOCKED/)
-  assert.equal((await call(c, 'get_balance')).isError, undefined)
+  assert.equal((await call(c, 'get_account')).isError, undefined)
   // Texas grades promotions "no": no boosts there, and the prices are not withheld for it.
   await customer('tx2', 'US-TX')
   const tx = await connect({ token: tokenFor('tx2', 'generic', EVERYTHING) })

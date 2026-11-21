@@ -9,9 +9,9 @@ import { EVERYTHING, call, connect, customer, install, reset, sandbox, tokenFor 
 beforeEach(() => reset())
 
 const ACCOUNT_READS: [string, Record<string, unknown>][] = [
-  ['get_balance', {}],
+  ['get_account', {}],
+  ['get_account', { view: 'allowance' }],
   ['get_account_profile', {}],
-  ['get_assistant_allowance', {}],
   ['get_transactions', {}],
   ['get_transactions', { period: 'month' }],
   ['get_betting_review', {}],

@@ -58,7 +58,7 @@ test('Edit Bet is one operation: when the betting service refuses, the bet is no
   assert.match(page.text, /Nothing was placed or changed/)
   const bets = (await call(c, 'list_bets', { status: 'all' })).structuredContent!.bets
   assert.deepEqual(bets.map((b: any) => [b.status, b.legs.length]), [['open', 3]], 'the original bet is whole')
-  const bal = (await call(c, 'get_balance')).structuredContent!.balance
+  const bal = (await call(c, 'get_account')).structuredContent!.balance
   assert.equal(bal.total.minor, 50_000 - 1_000, 'no cash-out money arrived')
 })
 
@@ -266,7 +266,7 @@ test('Edit Bet and Auto Cash Out approved inside the tool call report what happe
   const bets = (await call(plain, 'list_bets', { status: 'all' })).structuredContent!.bets
   assert.deepEqual(bets.map((b: any) => b.status).sort(), ['cashed_out', 'open'], 'edited once: the old bet closed, one new bet')
   // The re-stake is the same money: it doesn't count again towards the daily allowance.
-  assert.equal((await call(plain, 'get_assistant_allowance')).structuredContent!.allowance.usedToday.minor, 1000)
+  assert.equal((await call(plain, 'get_account', { view: 'allowance' })).structuredContent!.allowance.usedToday.minor, 1000)
 })
 
 test('approving an Auto Cash Out rule says a rule was set, not that money was cashed out', async () => {
@@ -483,7 +483,7 @@ test("an edit re-stakes the same money, so it doesn't need room in the day's all
   const edit = await call(c, 'edit_bet', { betId: bet.betId, removeSelectionIds: ['E3|ml|home'] })
   assert.equal(edit.structuredContent!.status, 'pending_approval', edit.content[0].text)
   assert.equal((await approveLink(edit.structuredContent!.approveUrl)).kind, 'edit')
-  assert.equal((await call(c, 'get_assistant_allowance')).structuredContent!.allowance.usedToday.minor, 6000)
+  assert.equal((await call(c, 'get_account', { view: 'allowance' })).structuredContent!.allowance.usedToday.minor, 6000)
 })
 
 test('a teaser can be approved: its lines and price are the teaser table’s, not the live legs’', async () => {

@@ -49,10 +49,10 @@ test('rate limits: each signed-in customer has a budget a minute for changes, an
   assert.equal((await providers.account.getAccount({ userId: 'r1', scopes: [] })).oddsFormat, 'decimal')
 
   // Looking has its own budget, still open, and then it closes too.
-  for (let i = 0; i < 3; i++) assert.equal((await call(c, 'get_balance')).isError, undefined)
-  assert.match((await call(c, 'get_balance')).content[0].text, /^RATE_LIMITED: Too many requests /)
+  for (let i = 0; i < 3; i++) assert.equal((await call(c, 'get_account')).isError, undefined)
+  assert.match((await call(c, 'get_account')).content[0].text, /^RATE_LIMITED: Too many requests /)
   // Another customer is counted on their own.
-  assert.equal((await call(await connect({ token: tokenFor('r2') }), 'get_balance')).isError, undefined)
+  assert.equal((await call(await connect({ token: tokenFor('r2') }), 'get_account')).isError, undefined)
   // Calls with no customer are not counted: they all come from the AI host's servers.
   const anonymous = await connect()
   for (let i = 0; i < 6; i++) assert.equal((await call(anonymous, 'list_sports')).isError, undefined)
@@ -87,7 +87,7 @@ test('rate limits: a store that fails while counting lets the call through, and 
   }
   const errors = mock.method(console, 'error', () => {})
   try {
-    for (let i = 0; i < 3; i++) assert.equal((await call(c, 'get_balance')).isError, undefined)
+    for (let i = 0; i < 3; i++) assert.equal((await call(c, 'get_account')).isError, undefined)
     assert.ok(errors.mock.calls.some((e) => /rate limit not counted/.test(String(e.arguments[0]))))
   } finally {
     errors.mock.restore()
