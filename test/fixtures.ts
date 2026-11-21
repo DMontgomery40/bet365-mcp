@@ -41,7 +41,12 @@ export class FixtureOdds implements OddsProvider {
   }
 
   async searchEvents(q: EventQuery) {
-    return this.events.filter((e) => !q.text || teamMatches(q.text, e.home.name) || teamMatches(q.text, e.away.name)).filter((e) => !q.sport || e.sport === q.sport).slice(0, q.limit ?? 25)
+    return this.events
+      .filter((e) => !q.text || teamMatches(q.text, e.home.name) || teamMatches(q.text, e.away.name))
+      .filter((e) => !q.sport || e.sport === q.sport)
+      // No status, or 'all', is every state; otherwise only events in the state asked for.
+      .filter((e) => !q.status || q.status === 'all' || e.status === q.status)
+      .slice(0, q.limit ?? 25)
   }
   async getEvent(id: string) {
     return this.events.find((e) => e.id === id) ?? null

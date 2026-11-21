@@ -145,7 +145,14 @@ export interface BetHistoryQuery {
 
 export interface PlaceBetInput {
   quote: Quote
-  /** Legs with prices re-checked just now; a provider places at these or rejects. */
+  /**
+   * Legs with prices re-checked just now; a provider places at these or rejects. Check them again
+   * as the bet commits: SELECTION_SUSPENDED if a selection or market isn't open or the event is
+   * over; QUOTE_EXPIRED if the event is no longer in the state the leg was priced in, or a pre-match
+   * leg's start time has passed by the clock; PRICE_CHANGED if a leg's line differs (or has gone) or
+   * its price is shorter. A longer price is placed at the price given. (A teaser's lines and price
+   * are bet365's teaser table's, so only its events and markets are checked against the live ones.)
+   */
   legs: QuotedLeg[]
   idempotencyKey: string
   channel: string
@@ -265,6 +272,11 @@ export interface NewAlert {
   price?: Price
   amount?: Money
   minutesBefore?: number
+  /**
+   * When it stops waiting, set by the server: a price or event alert's event start, however far
+   * off; for an alert on a bet, a backstop a year on (the alert ends anyway once the bet settles).
+   * The customer is told this date, so never let an alert lapse before it.
+   */
   expiresAt: string
 }
 

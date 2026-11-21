@@ -51,6 +51,9 @@ const k = {
   tx: (u: string) => `tx:${u}`,
   usage: (u: string) => `usage:${u}`,
   open: (u: string) => `open:${u}`,
+  // The alerts and their log are ./alerts.ts's (its `k`); named here only so a self-exclusion can delete them.
+  alerts: (u: string) => `alerts:${u}`,
+  alertLog: (u: string) => `alertlog:${u}`,
 }
 
 /** Every change to one customer's account, allowance, safer-gambling state or bets is made under this lock, from a fresh read. */
@@ -269,8 +272,9 @@ export class SandboxAccounts implements AccountProvider {
   }
   async suggestionsAllowed(c: Caller) {
     const a = await loadAccount(c)
-    // Consent is a yes only when it was given: no flag at all is a no.
-    return a.status === 'active' && a.suggestionsAllowed === true
+    // Consent is a yes only when it was given: no flag at all is a no. The status is the account's
+    // as getAccount gives it, so a time-out or a self-exclusion counts, not only the stored status.
+    return (await this.getAccount(c)).status === 'active' && a.suggestionsAllowed === true
   }
   links() {
     return bet365Links()
@@ -320,6 +324,7 @@ export class SandboxBetting implements BettingProvider {
       const done = await this.done(c, input.idempotencyKey)
       if (done) return done
       const q = input.quote
+      await this.assertLegsStand(input.legs, q.betType)
       const a = await loadAccount(c)
       const stake = q.totalStake
       let bonusBetUsed = false
@@ -374,6 +379,28 @@ export class SandboxBetting implements BettingProvider {
       ])
       return receipt
     })
+  }
+
+  /**
+   * Each leg as it is now, at the moment the bet commits (PlaceBetInput.legs: placed at these or
+   * refused): selection and market open, the event in the state the leg was priced in and, for a
+   * pre-match leg, not past its start by the clock, the same line, and a price no shorter. A longer
+   * price is placed at the price given. A teaser's lines and price are the teaser table's, not the
+   * live legs', so only the state of its events and markets is checked.
+   */
+  private async assertLegsStand(legs: PlaceBetInput['legs'], betType: BetType) {
+    const current = await this.odds.resolveSelections(legs.map((l) => l.selectionId))
+    for (const l of legs) {
+      const now = current.get(l.selectionId)
+      if (!now || now.selection.status !== 'open' || now.market.status !== 'open') throw new Bet365Error('SELECTION_SUSPENDED', `Suspended: ${l.label}.`)
+      if (now.event.status !== 'pre_match' && now.event.status !== 'in_play') throw new Bet365Error('SELECTION_SUSPENDED', `${l.eventName} is ${now.event.status.replace(/_/g, ' ')}.`)
+      if ((now.event.status === 'in_play') !== l.inPlay) throw new Bet365Error('QUOTE_EXPIRED', `${l.eventName} has ${l.inPlay ? 'not started' : 'started'} since this was priced.`)
+      // The clock as well as the feed: a status that lags must not let a pre-match price through.
+      if (!l.inPlay && !(Date.parse(now.event.startsAt) > Date.now())) throw new Bet365Error('QUOTE_EXPIRED', `${l.eventName} was due to start by now.`)
+      if (betType === 'teaser') continue
+      if (l.line !== undefined && now.selection.line !== l.line) throw new Bet365Error('PRICE_CHANGED', `The line on ${l.label} has moved.`)
+      if (shorterThan(now.selection.price, l.price)) throw new Bet365Error('PRICE_CHANGED', `The price of ${l.label} has shortened.`)
+    }
   }
 
   /** What an earlier placeBet or editBet with this key returned, if there was one. */
@@ -745,6 +772,25 @@ export class SandboxSaferGambling implements SaferGamblingProvider {
     })
     return this.getStatus(c)
   }
+}
+
+/**
+ * Start or end a development account's self-exclusion, as bet365's own tools do. Starting one
+ * deletes the customer's alerts and the record of what they were sent, at that moment and in the
+ * same commit, whether or not anything reads the alerts while it lasts; ending one brings nothing
+ * back. Every self-exclusion in the sandbox goes through here. (./alerts.ts also deletes them on any
+ * read during an exclusion, as a second line of defence.)
+ */
+export async function setSandboxSelfExclusion(userId: string, excluded: boolean) {
+  // The ledger lock, as for every safer-gambling change, then the alerts' own: a read of the alerts
+  // part way through (./alerts.ts) would otherwise write them back after they were deleted.
+  await underLock(userId, () =>
+    withLock(`alerts:${userId}`, async () => {
+      const s = (await getStore().get<SaferState>(k.safer(userId))) ?? { limits: [], selfExcluded: false, realityCheckMinutes: 60 }
+      const gone: StoreWrite[] = excluded ? [{ op: 'del', key: k.alerts(userId) }, { op: 'del', key: k.alertLog(userId) }] : []
+      await getStore().commit([{ op: 'set', key: k.safer(userId), value: { ...s, selfExcluded: excluded } satisfies SaferState }, ...gone])
+    }),
+  )
 }
 
 export class SandboxLocation implements LocationProvider {

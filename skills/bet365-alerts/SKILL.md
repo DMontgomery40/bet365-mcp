@@ -24,12 +24,12 @@ A price alert is reached when the selection is at that price or longer. Ids come
 
 1. When you are not sure the kind is available, call `list_alerts` first. Its `kinds` lists what this customer may set right now. It can be fewer than four, or none. If the kind they asked for is not in `kinds`, say that it is not available on their account, and stop. Do not offer a different kind in its place.
 2. Call `create_alert` with the kind and its ids. Pass `price` in the customer's own words; do not convert it.
-3. Say back exactly what was set, from the result. Say that it arrives as a bet365 app notification, not as a message in this chat.
+3. Say back exactly what was set, from the result. Say that it arrives as a bet365 app notification, not as a message in this chat. Read back the date it stops waiting, from the result: a price or event alert stops when the event starts; an alert on a bet stops when the bet settles, or on the date given if it has not settled by then. Never say an alert waits for ever.
 4. If `create_alert` refuses, say what the result says: for example the value is already reached, the game has started, the bet has settled, or the account cannot set alerts now. Do not change the request to make it pass.
 
 ## Listing and removing
 
-- "What alerts do I have?" or "Has anything triggered?": call `list_alerts`. `alerts` are the customer's alerts. `triggered` are the ones that have fired since `since` (an ISO date-time; the default is the last 7 days).
+- "What alerts do I have?" or "Has anything triggered?": call `list_alerts`. `alerts` are the customer's alerts. `triggered` are the ones that have fired since `since` (an ISO date-time; the default is the last 7 days). For each alert still waiting, give the date it stops waiting, as the result text gives it.
 - To remove one when the customer asks: `delete_alert` with its `alertId` from `list_alerts`.
 
 ## A triggered alert is a fact to report

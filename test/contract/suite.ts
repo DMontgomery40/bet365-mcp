@@ -867,6 +867,45 @@ export function providerContract(name: string, subject: ContractSubject): void {
         await nothingPlaced(c, before, idempotencyKey)
       })
 
+      clause('edit.kept-price', "editBet refuses with PRICE_CHANGED when a kept leg's price is shorter than in keptLegs, and changes nothing", ['editBet', 'parlay', 'movePrice'], async () => {
+        const { c, a, b, bet } = await parlay()
+        const input = editInput(bet, b.selection.id)
+        await hooks.movePrice!(a.selection.id, 'shorter')
+        assert.ok(shorterThan((await resolveOne(a.selection.id)).selection.price, a.selection.price), "movePrice('shorter') did not shorten the price")
+        const before = { ...(await snapshot(c)), bet: await stateOf(c, bet.betId) }
+        await refused(() => p.betting.editBet!(c, input), ['PRICE_CHANGED'], 'an edit keeping a leg whose price has shortened')
+        assert.deepEqual(await stateOf(c, bet.betId), before.bet)
+        await nothingPlaced(c, before, input.idempotencyKey)
+      })
+
+      clause('edit.kept-line', "editBet refuses with PRICE_CHANGED when a kept leg is not on the line in keptLegs, or has no line any more, and changes nothing", ['editBet', 'parlay'], async () => {
+        const c = await customer()
+        const { b, all } = await pick()
+        // Kept legs approved on a line they are not on: one that has a line (it differs), and one
+        // that has none (the line has gone), each in a parlay with b, which the edit removes.
+        const others = all.filter((r) => r.event.id !== b.event.id)
+        const kept = [others.find((r) => r.selection.line !== undefined), others.find((r) => r.selection.line === undefined)].filter((r): r is ResolvedSelection => !!r)
+        for (const r of kept) {
+          const bet = (await place(c, [r, b])).bet
+          const input = { ...editInput(bet, b.selection.id), keptLegs: [{ selectionId: r.selection.id, price: r.selection.price, line: (r.selection.line ?? 0) + 0.5 }] }
+          const before = { ...(await snapshot(c)), bet: await stateOf(c, bet.betId) }
+          await refused(() => p.betting.editBet!(c, input), ['PRICE_CHANGED'], r.selection.line === undefined ? 'an edit keeping a leg whose line has gone' : 'an edit keeping a leg on another line')
+          assert.deepEqual(await stateOf(c, bet.betId), before.bet)
+          await nothingPlaced(c, before, input.idempotencyKey)
+        }
+      })
+
+      clause('edit.min-return', 'editBet refuses with PRICE_CHANGED when the edited bet would return less than minReturn, and changes nothing', ['editBet', 'parlay'], async () => {
+        const { c, b, bet } = await parlay()
+        const before = { ...(await snapshot(c)), bet: await stateOf(c, bet.betId) }
+        const idempotencyKey = newKey()
+        // The bet's value already allows for the removed leg losing, so staked on the kept leg alone
+        // at the same prices it can't return what the whole bet would: this bound can't be met.
+        await refused(() => edit(c, bet, b.selection.id, { idempotencyKey, minReturn: bet.potentialReturn }), ['PRICE_CHANGED'], 'an edit returning less than minReturn')
+        assert.deepEqual(await stateOf(c, bet.betId), before.bet)
+        await nothingPlaced(c, before, idempotencyKey)
+      })
+
       clause('edit.refused-unchanged', 'editBet that cannot go ahead (a kept leg suspended) throws and leaves the original bet as it was', ['editBet', 'parlay', 'suspendSelection'], async () => {
         const { c, a, b, bet } = await parlay()
         await hooks.suspendSelection!(a.selection.id)

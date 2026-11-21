@@ -4,10 +4,9 @@
 // customer" by writing to the alert log. It keeps the promises the real one must (see
 // AlertsProvider in ../types.ts) as far as reading on demand allows: one-shot; held during a
 // time-out and while the customer has that kind of alert switched off; and the alerts and their log
-// deleted on self-exclusion or account closure, but only when the alerts are read while the
-// exclusion or closure is in force. One that begins and ends between two reads is never seen here,
-// and the alerts survive it. That is a limit of a stand-in with no worker, not a design to copy:
-// the real service owes the deletion at the moment of the exclusion or closure, whatever is read.
+// deleted on self-exclusion, at that moment, by setSandboxSelfExclusion (./index.ts). Every read
+// also deletes them while an exclusion or an account closure is in force: a second line of defence
+// for a record written some other way, and the only one for a closure, which the sandbox never makes.
 import { Bet365Error } from '../../canonical/errors'
 import { decimalOf, showPrice } from '../../canonical/price'
 import type { Alert, AlertEvent, AlertKind } from '../../canonical/schemas'
@@ -57,7 +56,9 @@ export class SandboxAlerts implements AlertsProvider {
 
   async getAlertLog(c: Caller, q: { since: string; limit: number }): Promise<AlertEvent[]> {
     await this.check(c)
-    return (await this.log(c)).filter((e) => e.at >= q.since).slice(0, q.limit)
+    // As instants: compared as text, 10:00:00Z would come after 10:00:00.123Z.
+    const since = Date.parse(q.since)
+    return (await this.log(c)).filter((e) => Date.parse(e.at) >= since).slice(0, q.limit)
   }
 
   private load = async (c: Caller) => (await getStore().get<Alert[]>(k.alerts(c.userId))) ?? []

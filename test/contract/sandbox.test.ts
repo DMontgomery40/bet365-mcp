@@ -2,13 +2,15 @@
 // betting, promotions, safer-gambling, location and alerts providers, with the fixture odds
 // (../fixtures.ts) on the in-memory store. The hooks move the world the way the existing tests do,
 // through the fixture and the store, because the sandbox has no trading or settlement of its own.
+// Self-exclusion is the exception: it goes through the sandbox's setSandboxSelfExclusion, which
+// deletes the customer's alerts as it starts, as bet365's service must.
 //
 // Where the sandbox breaks a clause, the clause is listed in knownGaps with what is wrong, so it
 // runs as todo: the run stays green and the gap stays visible. Fix the sandbox, then remove the line.
 import type { Bet, Market, Selection, Transaction } from '../../src/canonical/schemas'
 import { addMoney, money } from '../../src/canonical/price'
 import { getStore, useMemoryStore } from '../../src/store'
-import { SandboxAccounts, SandboxBetting, SandboxLocation, SandboxPromotions, SandboxSaferGambling, createSandboxAccount, setSandboxAllowance, setSandboxSuggestionsAllowed } from '../../src/providers/sandbox'
+import { SandboxAccounts, SandboxBetting, SandboxLocation, SandboxPromotions, SandboxSaferGambling, createSandboxAccount, setSandboxAllowance, setSandboxSelfExclusion, setSandboxSuggestionsAllowed } from '../../src/providers/sandbox'
 import { SandboxAlerts } from '../../src/providers/sandbox/alerts'
 import type { Caller, ResolvedSelection } from '../../src/providers/types'
 import { FixtureOdds } from '../fixtures'
@@ -117,18 +119,10 @@ providerContract('development sandbox', {
     async withdrawContactConsent(c) {
       await setSandboxSuggestionsAllowed(c.userId, false)
     },
-    selfExclude: (c) => safer(c.userId, { selfExcluded: true }),
-    endSelfExclusion: (c) => safer(c.userId, { selfExcluded: false }),
+    selfExclude: (c) => setSandboxSelfExclusion(c.userId, true),
+    endSelfExclusion: (c) => setSandboxSelfExclusion(c.userId, false),
     endTimeOut: (c) => safer(c.userId, { timeOutUntil: undefined }),
   },
-  knownGaps: {
-    'odds.search-status': 'the fixture odds (test/fixtures.ts:43) ignore EventQuery.status, so in_play lists pre-match events',
-    'betting.suspended': 'sandbox placeBet (src/providers/sandbox/index.ts:230) places the legs it is given without resolving them, so a suspended selection is placed',
-    'betting.price-moved': 'sandbox placeBet (src/providers/sandbox/index.ts:230) places at the price it is given without checking the current one',
-    'betting.started': 'sandbox placeBet (src/providers/sandbox/index.ts:230) places a pre-match leg after the event has started',
-    'betting.pending': 'sandbox getBalance (src/providers/sandbox/index.ts:116) sums pendingBets from the copies pushed at placement, so a cashed out bet still counts',
-    'account.suggestions-inactive': 'sandbox suggestionsAllowed (src/providers/sandbox/index.ts:190) reads the stored status, which a time-out or self-exclusion never changes',
-    'alerts.log-since-instant': 'sandbox getAlertLog (src/providers/sandbox/alerts.ts:56) compares since as a string, so 10:00:00Z is after 10:00:00.123Z',
-    'alerts.after-exclusion': 'sandbox alerts (src/providers/sandbox/alerts.ts:63) delete on the next read during an exclusion, so an exclusion nobody looked at leaves them in place',
-  },
+  // The sandbox keeps every clause.
+  knownGaps: {},
 })

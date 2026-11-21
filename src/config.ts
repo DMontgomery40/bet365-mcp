@@ -16,6 +16,7 @@
 //   ASSISTANT_SUGGESTIONS     on | off | a list of kinds (betting_review,team_news): the occasional offers (see src/suggestions.ts)
 //   SUGGESTION_BETTING_REVIEW_TEXT   the wording of the betting review offer
 //   SUGGESTION_TEAM_NEWS_TEXT        the wording of the team news offer
+//   JURISDICTION_OVERRIDES    reviewed grades by jurisdiction (src/jurisdiction); a value that doesn't read leaves only odds on
 //   BET365_APP_URL            bet365's own site/app, for deep links
 //   KV_REST_API_URL / _TOKEN  approved Redis REST store for quotes, idempotency, rate limits and the sandbox
 //                             (required in production with real accounts; see configProblems)
@@ -27,6 +28,7 @@ import { SandboxAlerts } from './providers/sandbox/alerts'
 import { accountProviderMode, oddsProviderMode } from './providers/mode'
 import { allowedDeploymentHost } from './http/siteAccess'
 import { MEMORY_STORE_WARNING, memoryStoreInProduction } from './store'
+import { overridesProblem } from './jurisdiction'
 import type { AccountLinks, Providers } from './providers/types'
 
 const env = (name: string, fallback?: string) => process.env[name]?.trim() || fallback
@@ -150,6 +152,10 @@ export function configProblems(): string[] {
     }
   if (realAccountsWithoutSharedStore())
     problems.push(`${MEMORY_STORE_WARNING} With real accounts (BET365_ACCOUNT_PROVIDER=internal) a lost idempotency record could place a bet twice, so betting, cash out and Edit Bet are refused until a shared store is configured.`)
+  // A jurisdiction override that doesn't read could have been one that tightens a rule: it turns off
+  // everything but odds (src/jurisdiction) and fails the health check, never just goes missing.
+  const overrides = overridesProblem()
+  if (overrides) problems.push(overrides)
   if (config.usingDevAuth && config.accountProvider === 'internal')
     problems.push('AUTH_ISSUER is not set and BET365_ACCOUNT_PROVIDER is internal: the development sign-in is switched off in front of real accounts, so nobody can sign in. Set AUTH_ISSUER to bet365\'s issuer.')
   return problems

@@ -19,22 +19,27 @@ import { audit } from '../betting/quote'
 import { withLock } from '../store'
 import { findBet } from './betting'
 import { availabilityFor, defineTool, oddsFormatFor, ok, requireCaller, type ToolContext } from './define'
+import { timeZoneFor } from '../jurisdiction'
 
 const DAY = 864e5
-/** A price alert lasts until the event starts, and never longer than this. */
-const PRICE_ALERT_DAYS = 30
-/** An alert on a bet lasts as long as a bet reasonably can. */
-const BET_ALERT_DAYS = 90
+// A price or event alert lasts until its event starts, however far off that is. An alert on a bet
+// lasts until the bet settles; this is only the backstop, so nothing waits for ever: long enough for
+// a future that settles months away. Either way the customer is told the date it stops waiting.
+const BET_ALERT_DAYS = 365
 const DEFAULT_LOOK_BACK_DAYS = 7
 /** No bookmaker offers longer than this; a target beyond it could never be reached. */
 const LONGEST_PRICE = 1001
 /** How long one creation may hold the customer's alert lock: long enough for a slow alerts service. */
 export const ALERT_LOCK_SECONDS = 30
 
-/** Alerts are part of the account: where the account can't be used through an assistant, neither can they. */
+/**
+ * Alerts are part of the account: where the account can't be used through an assistant, neither can
+ * they. Returns the customer's time zone, for the dates they are shown.
+ */
 async function assertAccountAvailable(ctx: ToolContext) {
   const availability = await availabilityFor(ctx.caller, ctx.providers)
   if (!availability.can.view_account) throw new Bet365Error('JURISDICTION_BLOCKED', availability.reasons.join(' '), { appLink: availability.appLink })
+  return timeZoneFor(availability.jurisdiction)
 }
 
 /** Alerts about the customer's bets say what those bets are, so they need the scope that shows bets. */
@@ -42,6 +47,17 @@ const aboutABet = (kind: AlertKind) => kind === 'bet_settled' || kind === 'cash_
 const canSeeBets = (ctx: ToolContext) => !!ctx.caller?.scopes.includes('bets:read')
 /** The scope `create_alert` needs beyond its own for these arguments: the HTTP 403 check and the tool both use it. */
 const alertScopes = (args: { kind?: AlertKind }): Scope[] => (args.kind !== undefined && aboutABet(args.kind) ? ['bets:read'] : [])
+
+/**
+ * When an alert stops waiting, in words and as a date in the customer's time zone, so nothing
+ * lapses unseen: "stops waiting when the event starts, Sun, Nov 23, 2026, 6:00 PM GMT".
+ */
+function stopsWaiting(a: Pick<Alert, 'kind' | 'expiresAt'>, tz: string) {
+  const at = Date.parse(a.expiresAt)
+  if (!Number.isFinite(at)) return 'has no end date on record'
+  const when = new Date(at).toLocaleString('en-US', { timeZone: tz, weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+  return aboutABet(a.kind) ? `stops waiting when the bet settles, or on ${when} if it hasn't settled by then` : `stops waiting when the event starts, ${when}`
+}
 
 const refuse = (message: string): never => {
   throw new Bet365Error('ALERT_NOT_AVAILABLE', message)
@@ -81,7 +97,7 @@ export const createAlert = defineTool({
     const caller = requireCaller(ctx, 'account:preferences')
     for (const scope of alertScopes(args)) requireCaller(ctx, scope)
     const { account, alerts, betting, odds } = ctx.providers
-    await assertAccountAvailable(ctx)
+    const tz = await assertAccountAvailable(ctx)
 
     // The account's own state first: no alerts for someone who has stepped away from betting.
     const status = (await account.getAccount(caller)).status
@@ -108,7 +124,7 @@ export const createAlert = defineTool({
         selectionId: args.selectionId,
         eventId: current.event.id,
         price: target,
-        expiresAt: new Date(Math.min(Date.parse(current.event.startsAt), now + PRICE_ALERT_DAYS * DAY)).toISOString(),
+        expiresAt: new Date(Date.parse(current.event.startsAt)).toISOString(),
       }
     } else if (args.kind === 'event_start') {
       if (!args.eventId) refuse('An event alert needs an eventId.')
@@ -151,12 +167,12 @@ export const createAlert = defineTool({
     }, ALERT_LOCK_SECONDS)
     if (made.alreadySet) {
       const alert = asShown(made.alert, format)
-      const message = `Already set: ${alert.description}. bet365 will tell the customer by ${alerts.delivery}. [${alert.alertId}]`
+      const message = `Already set: ${alert.description}. bet365 will tell the customer by ${alerts.delivery}. It ${stopsWaiting(alert, tz)}. [${alert.alertId}]`
       return ok({ alert, alreadySet: true, delivery: alerts.delivery, message }, message)
     }
     const alert = asShown(made.alert, format)
     await audit(caller, 'alert_created', { alertId: alert.alertId, kind: alert.kind })
-    const message = `Alert set: ${alert.description}. bet365 will tell the customer once, by ${alerts.delivery}; nothing is posted here. [${alert.alertId}]`
+    const message = `Alert set: ${alert.description}. bet365 will tell the customer once, by ${alerts.delivery}; nothing is posted here. It ${stopsWaiting(alert, tz)}. [${alert.alertId}]`
     return ok({ alert, alreadySet: false, delivery: alerts.delivery, message }, message)
   },
 })
@@ -178,7 +194,7 @@ export const listAlerts = defineTool({
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'account:preferences')
     const { alerts } = ctx.providers
-    await assertAccountAvailable(ctx)
+    const tz = await assertAccountAvailable(ctx)
     const sinceMs = args.since ? Date.parse(args.since) : Date.now() - DEFAULT_LOOK_BACK_DAYS * DAY
     if (!Number.isFinite(sinceMs)) throw new Bet365Error('NOT_FOUND', `"${args.since}" is not a time. Give it like 2026-11-20T09:00:00Z.`)
     const since = new Date(sinceMs).toISOString()
@@ -190,7 +206,7 @@ export const listAlerts = defineTool({
     const waiting = mine.filter((a) => a.status === 'active' || a.status === 'paused')
     const text = [
       triggered.length ? `Triggered since ${since.slice(0, 16).replace('T', ' ')} UTC:\n${triggered.map((e) => `${e.at.slice(0, 16).replace('T', ' ')} UTC: ${e.message}`).join('\n')}` : `Nothing has triggered since ${since.slice(0, 16).replace('T', ' ')} UTC.`,
-      waiting.length ? `Waiting:\n${waiting.map((a) => `${a.description}${a.status === 'paused' ? ' (on hold: nothing is sent while the account is on a time-out or this kind of alert is switched off)' : ''} [${a.alertId}]`).join('\n')}` : 'No alerts waiting.',
+      waiting.length ? `Waiting:\n${waiting.map((a) => `${a.description}${a.status === 'paused' ? ' (on hold: nothing is sent while the account is on a time-out or this kind of alert is switched off)' : ''} [${a.alertId}]: ${stopsWaiting(a, tz)}.`).join('\n')}` : 'No alerts waiting.',
       kinds.length ? `Can be set on this account: ${kinds.map((x) => x.replace(/_/g, ' ')).join(', ')}.` : 'No alerts can be set on this account right now.',
     ].join('\n')
     return ok({ alerts: mine, triggered, kinds, delivery: alerts.delivery }, text)

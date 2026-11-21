@@ -125,6 +125,12 @@ export const getEventMarkets = defineTool({
     if (shown.length > TEXT_MARKETS) lines.push(`…and ${shown.length - TEXT_MARKETS} more markets. Ask for specific marketTypes, or use search_markets or get_player_props.`)
     const live = event.status === 'in_play' ? `LIVE${event.inPlay?.score ? ` ${event.away.name} ${event.inPlay.score.away}-${event.inPlay.score.home} ${event.home.name}` : ''}` : kickoff(event.startsAt, tz)
     const stale = event.status === 'in_play' && !odds.capabilities.inPlayPrices ? ' In-play prices are not available from the connected odds service, so these markets are suspended.' : ''
+    // A team name can match more than one game ("United", or a team that plays twice this week), and
+    // the first match is taken. On a host that shows only text the others are invisible unless named
+    // here, so name them, and have the model check which game is meant before it quotes a price.
+    const alsoMatches = others.length
+      ? `\n"${args.team}" also matches: ${others.map((e) => `${e.name} (${e.status === 'in_play' ? 'LIVE, started ' : ''}${kickoff(e.startsAt, tz)}) [${e.id}]`).join('; ')}. These prices are for ${event.name} only: check with the customer which game they mean before quoting any of them. For another game, call get_event_markets with its eventId.`
+      : ''
     // Now and then, on hosts without cards, an offer to check the team news for this game (src/suggestions.ts).
     const suggestion = await teamNewsSuggestion(ctx, event)
     return ok(
@@ -138,7 +144,7 @@ export const getEventMarkets = defineTool({
         availability,
         suggestion,
       },
-      `${event.name} (${event.league.name}, ${live}) [${event.id}]\n${lines.join('\n')}\nPrices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id for quote_bet_slip.${stale}${availabilityNote(ctx, availability)}${suggestionLine(suggestion)}`,
+      `${event.name} (${event.league.name}, ${live}) [${event.id}]${alsoMatches}\n${lines.join('\n')}\nPrices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id for quote_bet_slip.${stale}${availabilityNote(ctx, availability)}${suggestionLine(suggestion)}`,
     )
   },
 })
