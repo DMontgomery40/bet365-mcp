@@ -63,9 +63,10 @@ const canOpenUrl = (ctx: ToolContext) => !!(ctx.clientCapabilities?.elicitation 
 /**
  * Hands the customer off to approve on bet365 via MCP URL-mode elicitation (`input_required` MRTR)
  * when the client supports it; returns `null` otherwise so the tool falls back to a link in its
- * result. `url` is never pre-authenticated (the confirmation page verifies the browser's own
- * sign-in because the model has seen the link:
- * https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation#safe-url-handling).
+ * result. `url` carries a signed request reference, not a session; the page it opens MUST verify
+ * the browser's own sign-in
+ * (https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation#safe-url-handling).
+ * The development page does.
  * `requestState` is signed (user, tool, request ID, 900s expiry) because it is the only memory
  * across the stateless round trip and comes back through the client as untrusted input.
  */

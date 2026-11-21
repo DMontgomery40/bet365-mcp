@@ -13,10 +13,12 @@ export const chatgpt: PlatformProfile = {
   id: 'chatgpt',
   name: 'ChatGPT',
 
-  // All tools are available for synthetic development accounts. As of November 2026, OpenAI Plugin
-  // Guidelines Section 5.2 prohibit "Real-money gambling services, casino credits, sportsbook wagers"
-  // (https://developers.openai.com/plugins/plugin-guidelines); this does not establish that a
-  // real-money gambling connector is permitted on ChatGPT (see docs/research/openai.md).
+  // All tools are available for synthetic development accounts. As of November 2026, OpenAI's Plugin
+  // Guidelines list "Real-money gambling services, casino credits, sportsbook wagers" among what a
+  // plugin may not sell, promote, facilitate or meaningfully enable
+  // (https://developers.openai.com/plugins/plugin-guidelines). A real-money connector would need an
+  // explicit approved exception from OpenAI, and none has been obtained; this profile serves the
+  // synthetic prototype only (see docs/research/openai.md).
   tools: ALL_TOOLS,
   // tools: NO_BETTING_TOOLS,       // odds and the account only, if OpenAI's review asks for that
   // tools: ODDS_TOOLS,             // odds only
@@ -30,8 +32,9 @@ export const chatgpt: PlatformProfile = {
   auth: 'result-challenge',
   // auth: 'required',
 
-  // ChatGPT reads each tool's scopes from `securitySchemes` and asks for them when the tool is
-  // first used, so the pre-SDK HTTP 403 step-up challenge in `src/http/mcp.ts` does not apply here.
+  // ChatGPT starts sign-in from tool results, not HTTP status, so the pre-SDK HTTP 403 step-up
+  // challenge in `src/http/mcp.ts` does not apply here; whether it requests scopes tool by tool is
+  // not verified.
   consent: 'all-at-sign-in',
 
   // ChatGPT renders standard MCP Apps `ui://` cards over the same `ui/*` bridge as Claude.

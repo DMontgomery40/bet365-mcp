@@ -23,7 +23,7 @@ import pkg from '../package.json'
 // approval rules lead and the tool summary comes last (test/protocol.test.ts enforces that order).
 // Longer workflow skills ship in per-host plugin packages rather than over MCP: the SDK implements
 // the Beta Skills extension (`io.modelcontextprotocol/skills`, SEP-2640), but none of Claude,
-// ChatGPT, or Grok loads skills from a remote connector as of November 2026 (docs/research/mcp-protocol.md, H6-H7).
+// ChatGPT, or Grok documents loading skills from a remote connector as of November 2026 (docs/research/mcp-protocol.md, H6-H7).
 // - Discover `instructions`: https://modelcontextprotocol.io/specification/2026-07-28/server/discover#discoverresult
 // - OpenAI guidance: https://developers.openai.com/plugins/build/mcp-server#create-the-server
 // - Skills extension: https://modelcontextprotocol.io/extensions/skills/overview
@@ -95,8 +95,7 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
   const caller = auth && typeof sub === 'string' && sub ? { userId: sub, scopes: auth.scopes, clientId: auth.clientId, host: platform.id } : null
   const resourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(new URL(served.resourceUrl))
 
-  // Registers tools in `TOOLS`'s fixed order (`tools/list` SHOULD be deterministic:
-  // https://modelcontextprotocol.io/specification/2026-07-28/server/tools#capabilities).
+  // Registers tools in `TOOLS`'s fixed order (see `src/tools/index.ts`).
   // MCP Apps metadata (`_meta.ui.resourceUri`, optional `visibility: ["app"]`) is attached when
   // cards are served (above); every tool still returns text. Only `_meta.ui.resourceUri` is sent:
   // the flat `_meta["ui/resourceUri"]` key is deprecated and "will be removed before GA"
@@ -137,8 +136,7 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
           if (isInputRequired(r)) return toSdkInputRequired(r)
           const result = truncate(r as ToolResult, platform.limits.maxResultChars)
           // A card reads prices from `structuredContent`, which holds all three formats; tell it
-          // which format this customer uses via vendor-prefixed `_meta` (outside `outputSchema`,
-          // and hidden from the model in ChatGPT: https://developers.openai.com/plugins/reference).
+          // which format this customer uses via vendor-prefixed `_meta` (see `src/oddsFormat.ts`).
           return uri ? { ...result, _meta: { ...result._meta, [ODDS_FORMAT_META_KEY]: await oddsFormatFor(ctx) } } : result
         } catch (e) {
           // A tool handler can only produce HTTP 200 results; thrown exceptions become `isError: true`

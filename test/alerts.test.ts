@@ -228,3 +228,29 @@ test('withdrawing consent holds alerts about betting; a self-exclusion clears th
   await getStore().set('safer:a11', { limits: [], selfExcluded: false, realityCheckMinutes: 60 })
   assert.deepEqual((await alerts(c)).triggered, [])
 })
+
+test('an alert on hold counts as already set, and creating one holds the lock long enough for a slow service', async () => {
+  await customer('a12')
+  const c = await everything('a12')
+  // A service that holds an alert itself (paused) while the kind can still be set.
+  const now = new Date().toISOString()
+  const event = odds.events.find((e) => e.id === 'E1')!
+  const held = { alertId: 'ALHELD0001', kind: 'event_start' as const, status: 'paused' as const, description: 'held', eventId: 'E1', minutesBefore: 45, createdAt: now, expiresAt: event.startsAt }
+  let created = 0
+  install({ alerts: { maxActive: 20, delivery: 'the app', kindsFor: async () => ['event_start'], listAlerts: async () => [held], createAlert: async () => (created++, held), deleteAlert: async () => {}, getAlertLog: async () => [] } })
+  const store = getStore()
+  const setIfAbsent = store.setIfAbsent.bind(store)
+  const ttls: number[] = []
+  store.setIfAbsent = async (key, value, ttl) => {
+    if (key === 'lock:alert-set:a12') ttls.push(ttl ?? 0)
+    return setIfAbsent(key, value, ttl)
+  }
+  try {
+    const r = await call(c, 'create_alert', { kind: 'event_start', eventId: 'E1', minutesBefore: 45 })
+    assert.equal(r.structuredContent!.alreadySet, true, r.content[0].text)
+    assert.equal(created, 0, 'no second alert next to the one on hold')
+    assert.deepEqual(ttls, [30])
+  } finally {
+    store.setIfAbsent = setIfAbsent
+  }
+})

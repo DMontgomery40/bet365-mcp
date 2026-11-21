@@ -203,7 +203,8 @@ async function readAuthzParams(p: URLSearchParams): Promise<{ params?: AuthzPara
   if (!client.redirectUris.includes(redirectUri)) return { error: 'redirect_uri is not registered for this client.' }
   const back = (code: string, error: string) => ({ error, redirect: { redirectUri, state: p.get('state') ?? '', code } })
   if (p.get('response_type') !== 'code') return back('unsupported_response_type', 'response_type must be code')
-  // OAuth 2.1 requires PKCE `S256` (https://www.rfc-editor.org/rfc/rfc7636.html#section-4.2).
+  // OAuth 2.1 requires PKCE; MCP clients MUST use `S256` when capable, and this server accepts only
+  // `S256` (https://www.rfc-editor.org/rfc/rfc7636.html#section-4.2).
   if (p.get('code_challenge_method') !== 'S256' || !p.get('code_challenge')) return back('invalid_request', 'PKCE with S256 is required')
   const requested = (p.get('scope') ?? '').split(/\s+/).filter(Boolean)
   const scope = requested.filter((s): s is Scope => (ALL_SCOPES as string[]).includes(s))
@@ -355,7 +356,7 @@ export async function token(request: Request) {
     // refused, before the token is spent, as the authorization-code grant does for its own mismatch.
     const resource = form.get('resource')?.replace(/\/$/, '')
     if (resource && resource !== rt.aud) return oauthError('invalid_target', 'resource does not match the one this refresh token was granted for')
-    // OAuth 2.1 requires rotating refresh tokens for public clients (DCR and CIMD are public):
+    // MCP requires rotating refresh tokens for public clients (DCR and CIMD are public):
     // each `jti` works once and a fresh refresh token is issued below
     // (https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations#token-theft).
     if (!(await getStore().setIfAbsent(`refresh-used:${rt.jti}`, 1, 31 * 86400))) return oauthError('invalid_grant', 'Refresh token already used')

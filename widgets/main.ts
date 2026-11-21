@@ -2,7 +2,7 @@
 // the view). Receives each tool's `CallToolResult` (`structuredContent`, `isError`, `_meta`) from
 // the host via `ui/notifications/tool-result` and talks back through `./bridge.ts` (`tools/call`,
 // `ui/open-link`, `ui/message`). Cards display data and link out; they never place bets or take
-// payment (Claude also disallows purchases in interactive views as of November 2026).
+// payment (Claude also does not support purchases in interactive views as of November 2026).
 // - `ui/notifications/tool-result`:
 //   https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L1145-L1155
 // - Claude interactive connectors FAQ: https://support.claude.com/en/articles/13454812-use-interactive-connectors-in-claude
@@ -19,8 +19,8 @@ const when = (e: Any) =>
     : esc(e.kickoff ?? new Date(e.startsAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))
 
 // Prices arrive in `structuredContent` in all three formats; `src/server.ts` tells the card which
-// one this customer reads via `_meta["com.bet365/oddsFormat"]` (outside `outputSchema`, and hidden
-// from the model in ChatGPT). Error details arrive in `_meta["com.bet365/error"]` because error
+// one this customer reads via `_meta["com.bet365/oddsFormat"]` (outside `outputSchema`; see
+// `src/oddsFormat.ts`). Error details arrive in `_meta["com.bet365/error"]` because error
 // results carry no `structuredContent`. Decimal until told: it reads the same everywhere.
 let oddsFormat = 'decimal'
 const FORMAT_KEY = 'com.bet365/oddsFormat'

@@ -27,7 +27,7 @@
 // ASSISTANT_SUGGESTIONS chooses which kinds exist: on, off, or a list such as `betting_review`.
 import * as z from 'zod'
 import { config } from './config'
-import type { Event } from './canonical/schemas'
+import type { Bet, Event } from './canonical/schemas'
 import type { Caller } from './providers/types'
 import { getStore, withLock } from './store'
 import type { ToolContext } from './tools/define'
@@ -50,6 +50,9 @@ export const SUGGESTION_BACKOFF_DAYS = 60
 export const TEAM_NEWS_WINDOW_HOURS = 48
 const IGNORED_BEFORE_BACKOFF = 3
 const HOURS_AFTER_A_LOSS = 24
+/** Bets read per page when looking for a recent loss, and the most pages read before giving up with no offer. */
+export const SETTLED_PAGE_SIZE = 50
+export const MAX_SETTLED_PAGES = 10
 const DAY = 864e5
 
 interface KindState {
@@ -114,10 +117,25 @@ async function offer(ctx: ToolContext, kind: SuggestionKind): Promise<boolean> {
     if ((await account.getAccount(caller)).status !== 'active') return false
     const sg = await saferGambling.getStatus(caller)
     if (sg.selfExcluded || sg.timeOutUntil || sg.limits.some((l) => l.remaining && l.remaining.minor <= 0)) return false
-    // Anything that settled in the last day, whenever it was placed. A loss is a losing bet
-    // (a bonus bet too: it still lost), or a cash out for less than was staked.
-    const justSettled = await betting.listBets(caller, { status: 'settled', limit: 50, settledFrom: new Date(now - HOURS_AFTER_A_LOSS * 3600e3).toISOString() })
-    const staked = (b: (typeof justSettled)[number]) => (b.bonusBetUsed ? 0 : (b.originalStake ?? b.stake).minor)
+    // Anything that settled in the last day, whenever it was placed, read a page at a time to the
+    // end (as get_betting_review does). More than MAX_SETTLED_PAGES pages, or a service that keeps
+    // returning the same page, and there is no offer: a loss must never go unseen.
+    const settledFrom = new Date(now - HOURS_AFTER_A_LOSS * 3600e3).toISOString()
+    const justSettled: Bet[] = []
+    const seen = new Set<string>()
+    let after: { placedAt: string; betId: string } | undefined
+    for (let pages = 0; ; pages++) {
+      if (pages === MAX_SETTLED_PAGES) return false
+      const page = await betting.listBets(caller, { status: 'settled', limit: SETTLED_PAGE_SIZE, settledFrom, after })
+      const fresh = page.filter((b) => !seen.has(b.betId))
+      for (const b of fresh) seen.add(b.betId)
+      justSettled.push(...fresh)
+      const last = page.at(-1)
+      if (page.length < SETTLED_PAGE_SIZE || !last) break
+      if (!fresh.length) return false
+      after = { placedAt: last.placedAt, betId: last.betId }
+    }
+    const staked = (b: Bet) => (b.bonusBetUsed ? 0 : (b.originalStake ?? b.stake).minor)
     if (justSettled.some((b) => b.status === 'lost' || (b.status !== 'void' && (b.returned?.minor ?? 0) < staked(b)))) return false
     // A review needs something to review.
     if (kind === 'betting_review' && !justSettled.length && !(await betting.listBets(caller, { status: 'settled', limit: 1 })).length) return false
@@ -167,13 +185,22 @@ export async function recordReviewUptake(caller: Caller) {
   }
 }
 
-/** A safer-gambling tool was used: no offers for a while. Only ever extends the quiet period. */
+/**
+ * A safer-gambling tool was used: no offers for a while. Only ever extends the quiet period. If the
+ * lock can't be had (busy, or the store failing), the quiet period is written without it rather
+ * than lost: it only ever moves later, so an unlocked write can't shorten one. Never throws.
+ */
 export async function quietSuggestions(caller: Caller | null, days: number) {
   if (!caller) return
+  const quieter = (s: State): State => ({ ...s, quietUntil: new Date(Math.max(Date.now() + days * DAY, s.quietUntil ? Date.parse(s.quietUntil) : 0)).toISOString() })
   try {
-    await update(caller.userId, (s) => ({ ...s, quietUntil: new Date(Math.max(Date.now() + days * DAY, s.quietUntil ? Date.parse(s.quietUntil) : 0)).toISOString() }))
+    await update(caller.userId, quieter)
   } catch (e) {
-    console.error('[bet365-mcp] suggestion quiet period not recorded', e)
+    try {
+      await getStore().set(key(caller.userId), quieter(await load(caller.userId)))
+    } catch {
+      console.error('[bet365-mcp] suggestion quiet period not recorded', e)
+    }
   }
 }
 

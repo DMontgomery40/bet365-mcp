@@ -3,7 +3,7 @@
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { PLATFORMS, approveLink, call, connect, customer, getStore, odds, placed, reset, sandbox, tokenFor } from './helpers'
-import { SUGGESTION_BACKOFF_DAYS, SUGGESTION_GAP_DAYS, allowSuggestionsAgain } from '../src/suggestions'
+import { MAX_SETTLED_PAGES, SETTLED_PAGE_SIZE, SUGGESTION_BACKOFF_DAYS, SUGGESTION_GAP_DAYS, allowSuggestionsAgain } from '../src/suggestions'
 
 beforeEach(() => {
   reset()
@@ -402,4 +402,45 @@ test('what an earlier version stored about offers still counts, and a lost bonus
   await getStore().set('bet:r10:BBONUS', bonus)
   await getStore().push('bets:r10', bonus)
   assert.equal((await offered(await grok('r10'))).suggestion, undefined)
+})
+
+test('a recent loss is found however many bets settled in the day, and too many to read means no offer', async () => {
+  const bet = (id: string, status: string, returnedMinor: number, placedDaysAgo: number) => ({ betId: id, reference: `${id}REF`, betType: 'single', status, legs: [], stake: { minor: 1000, currency: 'GBP' }, potentialReturn: { minor: 2000, currency: 'GBP' }, returned: { minor: returnedMinor, currency: 'GBP' }, placedAt: new Date(Date.now() - placedDaysAgo * DAY).toISOString(), settledAt: new Date(Date.now() - 3600e3).toISOString() })
+  const add = async (user: string, b: { betId: string }) => {
+    await getStore().set(`bet:${user}:${b.betId}`, b)
+    await getStore().push(`bets:${user}`, b, 10_000)
+  }
+  // More wins than one page, all placed after the one loss, so the loss is on a later page.
+  await withHistory('l1')
+  await add('l1', bet('BLOSS', 'lost', 0, 200))
+  for (let i = 0; i < SETTLED_PAGE_SIZE + 10; i++) await add('l1', bet(`BW${i}`, 'won', 2000, 1 + i / 1000))
+  assert.equal((await offered(await grok('l1'))).suggestion, undefined)
+
+  // More settled in the day than the pages read: no offer, even with nothing but wins.
+  await withHistory('l2')
+  for (let i = 0; i <= SETTLED_PAGE_SIZE * MAX_SETTLED_PAGES; i++) await add('l2', bet(`BW${i}`, 'won', 2000, 1 + i / 10_000))
+  assert.equal((await offered(await grok('l2'))).suggestion, undefined)
+
+  // A few wins, all read: the offer still comes.
+  await withHistory('l3')
+  for (let i = 0; i < 5; i++) await add('l3', bet(`BW${i}`, 'won', 2000, 1 + i / 1000))
+  assert.ok((await offered(await grok('l3'))).suggestion)
+})
+
+test('the quiet period after a safer-gambling tool is kept when the lock cannot be had', async () => {
+  await withHistory('q7')
+  const q7 = await grok('q7')
+  const store = getStore()
+  const setIfAbsent = store.setIfAbsent.bind(store)
+  store.setIfAbsent = async (key, value, ttl) => {
+    if (key === 'lock:suggest:q7') throw new Error('store unavailable')
+    return setIfAbsent(key, value, ttl)
+  }
+  try {
+    assert.equal((await call(q7, 'get_safer_gambling_status')).isError, undefined)
+  } finally {
+    store.setIfAbsent = setIfAbsent
+  }
+  assert.ok(Date.parse((await getStore().get<any>('suggest:q7')).quietUntil) - Date.now() > 29 * DAY)
+  assert.equal((await offered(q7)).suggestion, undefined)
 })

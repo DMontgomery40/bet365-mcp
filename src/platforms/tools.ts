@@ -1,5 +1,5 @@
-// Tool subsets selected by `PlatformProfile.tools`. Under MCP, `tools/list` may vary per endpoint
-// or caller as long as ordering stays deterministic
+// Tool subsets selected by `PlatformProfile.tools`. Under MCP, `tools/list` MAY vary by the
+// caller's authorization and SHOULD keep a deterministic order
 // (https://modelcontextprotocol.io/specification/2026-07-28/server/tools#capabilities).
 export const ODDS_TOOLS = [
   'list_sports', 'search_events', 'get_live_scores', 'get_event_markets', 'get_alternate_lines', 'get_player_props', 'search_markets', 'get_futures',

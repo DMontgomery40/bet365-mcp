@@ -1,7 +1,7 @@
 // Hand-written MCP Apps (`io.modelcontextprotocol/ui`, spec 2026-01-26) bridge: JSON-RPC 2.0 over
 // `window.parent.postMessage` between the sandboxed card iframe ("View") and the host. Kept to a
 // few KB instead of bundling `@modelcontextprotocol/ext-apps` into every self-contained HTML card.
-// Target origin is `'*'` because web hosts mount the view inside a sandbox proxy on a host origin.
+// Target origin is `'*'` because the view cannot know the host's origin.
 // - postMessage JSON-RPC transport:
 //   https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L411-L413
 // - Handshake (`ui/initialize` -> `ui/notifications/initialized`):

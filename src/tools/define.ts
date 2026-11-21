@@ -119,7 +119,7 @@ export const ERROR_META_KEY = 'com.bet365/error'
 /**
  * Turns a business error into an HTTP 200 `CallToolResult` with `isError: true` so the model can
  * read the reason and recover (https://modelcontextprotocol.io/specification/2026-07-28/schema#calltoolresult-iserror);
- * JSON-RPC protocol errors are reserved for malformed requests.
+ * JSON-RPC protocol errors are for malformed requests and unknown tools.
  */
 export function fail(e: unknown, platform?: PlatformProfile, challenge?: { resourceMetadataUrl: string; scopes: readonly string[] }): ToolResult {
   if (!isBet365Error(e)) console.error('[bet365-mcp] tool error', e)

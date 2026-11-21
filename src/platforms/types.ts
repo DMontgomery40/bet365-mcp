@@ -10,7 +10,7 @@
 export interface PlatformProfile {
   id: 'generic' | 'claude' | 'chatgpt' | 'grok'
   name: string
-  /** Tools this platform's endpoint exposes (`tools/list` may vary per endpoint). */
+  /** Tools this platform's endpoint exposes. */
   tools: readonly string[]
   /**
    * How sign-in starts when an unauthenticated caller invokes a protected tool:

@@ -73,7 +73,8 @@ export async function authenticate(request: Request, resourceUrl: string): Promi
  * token: it starts a host's OAuth discovery and sign-in. Passing `scopes` adds a `scope` parameter
  * (RFC 6750); omitting it causes hosts such as Claude to request every scope in Protected Resource
  * Metadata `scopes_supported` (docs/research/mcp-protocol.md, B3, B8, F-A3). There is no `error`
- * attribute: nothing was wrong with a token, none was sent.
+ * attribute in the header: nothing was wrong with a token, none was sent. The JSON body still says
+ * `invalid_token`, as it did before; only the header carries no `error`.
  */
 export function signInChallenge(resourceUrl: string, scopes?: string[]): Response {
   const resourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(new URL(resourceUrl))

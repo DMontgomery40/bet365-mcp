@@ -42,8 +42,9 @@ export const claude: PlatformProfile = {
 
   // Cards never place bets. The development confirmation page is not a bet365 customer approval.
 
-  // Directory policy and review criteria require `title`, `readOnlyHint`, and `destructiveHint` on
-  // every tool (set in `src/tools/`); they drive Claude's default per-call confirmation prompts.
+  // Directory policy and review criteria require a `title` and the applicable hint (`readOnlyHint`
+  // or `destructiveHint`) on every tool; this server sets all three on every tool (in `src/tools/`).
+  // They drive Claude's default per-call confirmation prompts.
   toolMeta: () => ({}),
   // Directory policy caps tool names at 64 chars (Claude Code also drops full `mcp__<server>__<tool>`
   // names over 128 chars). Above ~150,000 chars with code execution active, Claude writes results

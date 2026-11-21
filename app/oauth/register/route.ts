@@ -1,9 +1,5 @@
-// Development OAuth 2.0 Dynamic Client Registration endpoint (RFC 7591). Deprecated in MCP
-// 2026-07-28 in favor of Client ID Metadata Documents (CIMD), kept for hosts that still fall back
-// to DCR (such as Claude when CIMD is not selected). Returns 404 when `AUTH_ISSUER` is set.
-// - MCP DCR (deprecated):
-//   https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration#dynamic-client-registration
-// - RFC 7591: https://www.rfc-editor.org/rfc/rfc7591.html
+// Development Dynamic Client Registration endpoint (deprecated in MCP, kept for hosts that fall back
+// to it). Behaviour and references are in `src/auth/devServer.ts`.
 import { register } from '@/src/auth/devServer'
 export const dynamic = 'force-dynamic'
 export const POST = (req: Request) => register(req)

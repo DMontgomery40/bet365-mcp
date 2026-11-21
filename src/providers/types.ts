@@ -254,9 +254,9 @@ export interface NewAlert {
 /**
  * Alerts the customer asks for ("tell me when this bet settles"). bet365's own service watches for
  * the condition and tells the customer through bet365's own channel, normally a notification from
- * the bet365 app. This server only sets, lists, and removes them: an MCP server cannot initiate a
- * conversation on any host, so an assistant learns what triggered by calling `list_alerts`
- * (`getAlertLog`).
+ * the bet365 app. This server only sets, lists, and removes them: without the Events extension
+ * below, an MCP server only answers requests, so an assistant finds out what has triggered by
+ * asking, with `list_alerts` (`getAlertLog`).
  *
  * The MCP Events extension (`io.modelcontextprotocol/events`, SEP-3415 Final, extension Beta as of
  * November 2026) defines `events/list`, `events/poll`, `events/stream`, `events/subscribe`, and

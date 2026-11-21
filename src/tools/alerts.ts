@@ -1,16 +1,10 @@
 // Alerts the customer asks for ("tell me when this bet settles", "when cash out reaches £20").
 //
 // Exposed as ordinary `tools/call` tools while bet365's own app watches and sends the push
-// (`AlertsProvider` in `src/providers/types.ts`). An MCP server cannot start a conversation on any
-// host -- it only answers requests -- so an assistant learns what triggered by calling `list_alerts`
-// (e.g. from a user-created scheduled task in the host). MCP's Events extension
-// (`io.modelcontextprotocol/events`, SEP-3415 Final, extension Beta as of November 2026) adds
-// `events/list`, `events/poll`, `events/stream`, `events/subscribe`, and `events/unsubscribe`, but
-// `@modelcontextprotocol/server` 2.4 does not implement it and among Claude, ChatGPT, and Grok
-// only ChatGPT documents support (webhook delivery only, tracking the draft spec).
-// - Events extension overview: https://modelcontextprotocol.io/extensions/events/overview
-// - Client support matrix: https://modelcontextprotocol.io/extensions/client-matrix
-// - ChatGPT MCP Events (webhook only): https://developers.openai.com/plugins/build/mcp-events#before-you-start
+// (`AlertsProvider` in `src/providers/types.ts`). Without the Events extension, an MCP server only
+// answers requests, so an assistant finds out what has triggered by asking, with `list_alerts`
+// (e.g. from a user-created scheduled task in the host). The Events extension, and what adding it
+// would take, is described on `AlertsProvider`.
 //
 // The server, not the model, decides what may be set: only kinds bet365 allows this customer, only
 // on an account that can bet, only conditions that can still happen, and never more than the cap.
@@ -34,6 +28,8 @@ const BET_ALERT_DAYS = 90
 const DEFAULT_LOOK_BACK_DAYS = 7
 /** No bookmaker offers longer than this; a target beyond it could never be reached. */
 const LONGEST_PRICE = 1001
+/** How long one creation may hold the customer's alert lock: long enough for a slow alerts service. */
+export const ALERT_LOCK_SECONDS = 30
 
 /** Alerts are part of the account: where the account can't be used through an assistant, neither can they. */
 async function assertAccountAvailable(ctx: ToolContext) {
@@ -52,7 +48,7 @@ const refuse = (message: string): never => {
 }
 
 const sameAlert = (a: Alert, b: NewAlert) =>
-  a.status === 'active' && a.kind === b.kind && a.betId === b.betId && a.selectionId === b.selectionId && a.eventId === b.eventId &&
+  (a.status === 'active' || a.status === 'paused') && a.kind === b.kind && a.betId === b.betId && a.selectionId === b.selectionId && a.eventId === b.eventId &&
   a.amount?.minor === b.amount?.minor && a.minutesBefore === b.minutesBefore && (a.price && b.price ? decimalOf(a.price) === decimalOf(b.price) : !a.price && !b.price)
 
 export const createAlert = defineTool({
@@ -129,7 +125,8 @@ export const createAlert = defineTool({
 
     // Looking for the same alert, counting against the cap and creating it happen under one lock
     // per customer. The same tools/call can arrive twice at once (a host retrying, or the model
-    // calling in parallel), and without it both would pass the checks and both would create.
+    // calling in parallel), and without it both would pass the checks and both would create. The
+    // lock spans two provider calls, so it is held for up to ALERT_LOCK_SECONDS, not the default 15.
     const made = await withLock(`alert-set:${caller.userId}`, async () => {
       const existing = await alerts.listAlerts(caller)
       // A repeated call (a retry, or the customer asking twice) returns the alert they already have.
@@ -138,7 +135,7 @@ export const createAlert = defineTool({
       const active = existing.filter((a) => a.status === 'active' || a.status === 'paused').length
       if (active >= alerts.maxActive) refuse(`This account already has ${active} alerts waiting, which is the most allowed. Remove one with delete_alert first.`)
       return { alert: await alerts.createAlert(caller, input), alreadySet: false }
-    })
+    }, ALERT_LOCK_SECONDS)
     if (made.alreadySet) {
       const message = `Already set: ${made.alert.description}. bet365 will tell the customer by ${alerts.delivery}. [${made.alert.alertId}]`
       return ok({ alert: made.alert, alreadySet: true, delivery: alerts.delivery, message }, message)

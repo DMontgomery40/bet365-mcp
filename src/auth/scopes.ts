@@ -33,8 +33,9 @@ export const FIRST_CONSENT_SCOPES: Scope[] = [...READ_SCOPES, ...PREFERENCE_SCOP
 /**
  * The scopes to name in a sign-in or step-up challenge (`PlatformProfile.consent === 'step-up'`):
  * the first-consent set, whatever the customer has already granted, and what this call needs. MCP
- * says servers SHOULD include all scopes required in one challenge, and a host may replace the
- * token with exactly this list, so it must never be narrower than what the token already holds.
+ * says servers SHOULD include all scopes required in one challenge. It also names what the token
+ * already holds, in case a host requests exactly this list and replaces the token with it: that is
+ * our caution, not documented host behaviour.
  */
 export const scopesToAskFor = (needed: readonly string[], held: readonly string[] = []): string[] =>
   ALL_SCOPES.filter((s) => FIRST_CONSENT_SCOPES.includes(s) || held.includes(s) || needed.includes(s))
