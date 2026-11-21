@@ -8,7 +8,10 @@ import { helplineFor, rule, timeZoneFor } from '../jurisdiction'
 import { audit } from '../betting/quote'
 import { availabilityFor, defineTool, ok, requireCaller } from './define'
 import { sign, verify } from '../auth/tokens'
+import { Suggestion, bettingReviewSuggestion, quietSuggestions, stopSuggestions as stopOffers, suggestionLine } from '../suggestions'
 
+/** After any safer-gambling tool is used, no offers of extras for this long. */
+const QUIET_DAYS = 30
 
 const PERIODLY = { day: 'daily', week: 'weekly', month: 'monthly' } as const
 const titleCase = (s: string) => s[0].toUpperCase() + s.slice(1)
@@ -118,6 +121,7 @@ export const getSaferGambling = defineTool({
   widget: 'balance',
   async run(_args, ctx) {
     const caller = requireCaller(ctx, 'safer_gambling:read')
+    await quietSuggestions(caller, QUIET_DAYS)
     const status = await ctx.providers.saferGambling.getStatus(caller)
     const limits = status.limits.map((l) => `${PERIODLY[l.period]} ${l.type} limit ${l.amount?.display ?? `${l.minutes} min`}${l.remaining ? ` (${l.remaining.display} left)` : ''}`)
     const h = status.helpline
@@ -145,6 +149,7 @@ export const setSaferGamblingLimit = defineTool({
   widget: 'balance',
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'safer_gambling:restrict')
+    await quietSuggestions(caller, QUIET_DAYS)
     const account = await ctx.providers.account.getAccount(caller)
     let status
     if (args.action === 'lower_assistant_allowance' || args.action === 'pause_assistant_betting' || args.action === 'no_in_play_through_assistant') {
@@ -224,13 +229,14 @@ export const getActivitySummary = defineTool({
   title: 'Activity summary',
   description: 'How much the customer has staked, won back, deposited and withdrawn over a day, week, month or year, and where that leaves them. Plain facts for safer gambling, not a nudge either way.',
   input: z.object({ period: z.enum(['day', 'week', 'month', 'year']).optional() }),
-  output: z.object({ summary: ActivitySummary }),
+  output: z.object({ summary: ActivitySummary, suggestion: Suggestion.optional() }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: 'account:read',
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'account:read')
     const summary = await ctx.providers.account.getActivitySummary(caller, args.period ?? 'month')
-    return ok({ summary }, `Last ${summary.period}: staked ${summary.staked.display} on ${summary.betCount} bets, returned ${summary.returned.display} (net ${summary.net.display}); deposited ${summary.deposits.display}, withdrew ${summary.withdrawals.display}.`)
+    const suggestion = await bettingReviewSuggestion(ctx)
+    return ok({ summary, suggestion }, `Last ${summary.period}: staked ${summary.staked.display} on ${summary.betCount} bets, returned ${summary.returned.display} (net ${summary.net.display}); deposited ${summary.deposits.display}, withdrew ${summary.withdrawals.display}.` + suggestionLine(suggestion))
   },
 })
 
@@ -310,6 +316,7 @@ export const setRealityCheck = defineTool({
   scope: 'safer_gambling:restrict',
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'safer_gambling:restrict')
+    await quietSuggestions(caller, QUIET_DAYS)
     const status = await ctx.providers.saferGambling.restrict(caller, { kind: 'reality_check', minutes: args.minutes })
     await audit(caller, 'reality_check_set', args)
     return ok({ status }, `Reality check every ${args.minutes} minutes.`)
@@ -326,6 +333,7 @@ export const getSelfExclusionOptions = defineTool({
   scope: null,
   optionalAuth: true,
   async run(_args, ctx) {
+    await quietSuggestions(ctx.caller, QUIET_DAYS)
     const jurisdiction = ctx.caller ? (await ctx.providers.account.getAccount(ctx.caller).catch(() => null))?.jurisdiction ?? null : null
     const SCHEMES: Record<string, { name: string; url: string }> = {
       GB: { name: 'GAMSTOP', url: 'https://www.gamstop.co.uk' },
@@ -342,5 +350,25 @@ export const getSelfExclusionOptions = defineTool({
     const bet365Url = ctx.providers.account.links(ctx.caller ?? { userId: '', scopes: [] }).saferGambling
     const message = `To self-exclude, use bet365's safer gambling page (${bet365Url})${schemes.length ? ` and ${schemes.map((s) => `${s.name} (${s.url})`).join(', ')}` : ''}. Help: ${helpline.name}${helpline.phone ? ` ${helpline.phone}` : ''}.`
     return ok({ bet365Url, helpline, schemes, message }, message)
+  },
+})
+
+export const stopSuggestions = defineTool({
+  name: 'stop_suggestions',
+  title: 'Stop suggestions',
+  description:
+    "Stops the assistant's occasional offers of extra help with bet365, such as a review of past bets, for this customer. They stay stopped: like a limit, this can be switched off from here and not back on. It changes nothing about the account, bets or limits.",
+  input: z.object({}),
+  output: z.object({ stopped: z.boolean(), message: z.string() }),
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  // Any signed-in connection can say no to offers: it must never need a permission the customer didn't grant.
+  scope: 'account:read',
+  // Only hosts without cards ever carry the offer, so only they list the way to stop it.
+  textHostsOnly: true,
+  async run(_args, ctx) {
+    const caller = requireCaller(ctx, 'account:read')
+    await stopOffers(caller)
+    const message = 'No more offers of extra help. The customer can still ask for anything directly.'
+    return ok({ stopped: true, message }, message)
   },
 })

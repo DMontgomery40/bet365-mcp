@@ -64,6 +64,9 @@ export class InternalAccounts implements AccountProvider {
   async getActivitySummary(_c: Caller, _p: ActivitySummary['period']): Promise<ActivitySummary> { return notWired('Activity statement') }
   // Proposed assistant allowance change, contingent on a product-owned setting.
   async tightenAssistantAllowance(_c: Caller, _x: AllowanceChange): Promise<AssistantAllowance> { return notWired('Assistant allowance changes') }
+  // bet365: marketing consent for this channel AND no safer-gambling or account flag. Until that is
+  // wired the answer is no, so no customer is ever offered anything on a guess.
+  async suggestionsAllowed(_c: Caller): Promise<boolean> { return false }
   links(): AccountLinks { return bet365Links() }
 }
 

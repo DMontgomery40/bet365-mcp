@@ -6,6 +6,7 @@
 // app, a bet, odds or an account is not this tool.
 import * as z from 'zod'
 import { helplineFor } from '../jurisdiction'
+import { quietSuggestions } from '../suggestions'
 import { defineTool, ok } from './define'
 
 const NEEDS = {
@@ -73,6 +74,8 @@ export const gamblingHarmSupport = defineTool({
   scope: null,
   optionalAuth: true,
   async run(args, ctx) {
+    // Someone worried about gambling is never offered extras: a long quiet period, whatever happens next.
+    await quietSuggestions(ctx.caller, 90)
     const account = ctx.caller ? await ctx.providers.account.getAccount(ctx.caller).catch(() => null) : null
     const h = helplineFor(args.jurisdiction ?? account?.jurisdiction ?? null)
     const helpline = { name: h.name, phone: h.phone, url: h.url }

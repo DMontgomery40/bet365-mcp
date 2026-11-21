@@ -10,6 +10,7 @@ import { buildQuote, claimQuote, loadQuote, quoteState, recoverPlacement, saveQu
 import { confirmUrl, loadCashOutRequest, newCashOutRequest, pendingIndex, saveCashOutRequest, trackPending, type CashOutRequest } from '../betting/confirm'
 import { checkEdit, loadEditRequest, newEditId, saveEditRequest, type EditRequest } from '../betting/edit'
 import { getStore } from '../store'
+import { Suggestion, bettingReviewSuggestion, suggestionLine } from '../suggestions'
 import type { Caller } from '../providers/types'
 import { availabilityFor, defineTool, ok, requireCaller, type InputRequired, type ToolContext, type ToolResult } from './define'
 
@@ -274,7 +275,7 @@ export const listBets = defineTool({
     result: z.enum(['won', 'lost', 'void', 'cashed_out']).optional(),
     cursor: z.string().max(300).optional().describe('For the next page: the nextCursor value from the last result, exactly as given'),
   }),
-  output: z.object({ bets: z.array(Bet), nextCursor: z.string().optional().describe('Present when there may be more: pass it as `cursor` for the next page') }),
+  output: z.object({ bets: z.array(Bet), nextCursor: z.string().optional().describe('Present when there may be more: pass it as `cursor` for the next page'), suggestion: Suggestion.optional() }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: 'bets:read',
   widget: 'bets',
@@ -290,8 +291,9 @@ export const listBets = defineTool({
     const limit = args.limit ?? 20
     const bets = await ctx.providers.betting.listBets(caller, { status, limit, from: when(args.from, 'from'), to: when(args.to, 'to'), after: readCursor(args.cursor), sport: sportFromText(args.sport), result: args.result })
     const nextCursor = bets.length === limit ? betCursor(bets.at(-1)!) : undefined
+    const suggestion = await bettingReviewSuggestion(ctx)
     const text = bets.length ? bets.map(betLine).join('\n') + (nextCursor ? `\nThere may be more: call again with cursor "${nextCursor}".` : '') : `No ${status === 'all' ? '' : status + ' '}bets${args.from || args.to || args.sport || args.result || args.cursor ? ' matching that' : ''}.`
-    return ok({ bets, nextCursor }, text)
+    return ok({ bets, nextCursor, suggestion }, text + suggestionLine(suggestion))
   },
 })
 

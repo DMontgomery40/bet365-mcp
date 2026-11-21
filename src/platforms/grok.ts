@@ -20,7 +20,8 @@ export const grok: PlatformProfile = {
 
   // Text only for now. grok.com's release notes (2026-10-03) say connector apps now render in
   // answers, which has not been tested with this server in a signed-in account: switch to
-  // 'mcp-apps' once it has.
+  // 'mcp-apps' once it has. While this is 'none', Grok gets the occasional text offer of a betting
+  // review (src/suggestions.ts) in place of the button on the bets card.
   widgets: 'none',
   // widgets: 'mcp-apps',
 

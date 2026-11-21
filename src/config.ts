@@ -10,6 +10,8 @@
 //   CONFIRMATION_MODE         url | form | app            how customers confirm bets (see src/tools/confirm.ts)
 //   ASSISTANT_MAX_STAKE       per-bet stake cap through assistants, major units (default 1000)
 //   ASSISTANT_DAILY_STAKE     daily total cap through assistants, major units (default 2500)
+//   ASSISTANT_SUGGESTIONS     on | off   the occasional offer of a betting review (see src/suggestions.ts)
+//   SUGGESTION_BETTING_REVIEW_TEXT   the wording of that offer
 //   BET365_APP_URL            bet365's own site/app, for deep links
 //   KV_REST_API_URL / _TOKEN  approved Redis REST store for quotes, idempotency and the sandbox
 import { DevFeedOdds } from './providers/dev-feed/odds'
@@ -70,6 +72,14 @@ export const config = {
   },
   get dailyStakeMinor() {
     return stakeCap('ASSISTANT_DAILY_STAKE', '2500')
+  },
+  /** The occasional offer of a betting review on hosts without cards. `off` switches it off for everyone. */
+  get suggestions() {
+    return env('ASSISTANT_SUGGESTIONS', 'on') !== 'off'
+  },
+  /** What the assistant may say when it makes that offer. bet365 owns this wording. */
+  get suggestionText() {
+    return env('SUGGESTION_BETTING_REVIEW_TEXT', 'Want me to break down how your bets have gone this season?')!
   },
   /** Quotes are short-lived: prices move. In-play quotes are shorter still. */
   quoteTtlSeconds: { preMatch: 120, inPlay: 20 },

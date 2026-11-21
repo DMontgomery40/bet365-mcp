@@ -55,6 +55,8 @@ export interface ToolDef<I extends z.ZodObject = z.ZodObject> {
   widget?: string
   /** Only the widget can call it, never the model (MCP Apps `visibility: ["app"]`). */
   appOnly?: boolean
+  /** Only listed on hosts that show no cards (`widgets: 'none'`), where its feature exists. */
+  textHostsOnly?: boolean
   run: (args: z.infer<I>, ctx: ToolContext) => Promise<ToolResult | InputRequired>
 }
 

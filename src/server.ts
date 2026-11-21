@@ -42,7 +42,7 @@ export function buildServer(platform: PlatformProfile, auth?: AuthInfo): McpServ
   const widgets = platform.widgets === 'mcp-apps'
 
   for (const def of TOOLS) {
-    if (!platform.tools.includes(def.name)) continue
+    if (!platform.tools.includes(def.name) || (def.textHostsOnly && widgets)) continue
     const uri = widgets && def.widget ? widgetUri(def.widget) : undefined
     const meta: Record<string, unknown> = {
       ...(uri ? { ui: { resourceUri: uri, ...(def.appOnly ? { visibility: ['app'] } : {}) }, 'ui/resourceUri': uri } : {}),

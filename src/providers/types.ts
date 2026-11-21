@@ -105,6 +105,13 @@ export interface AccountProvider {
   getTransactions(c: Caller, q: { limit: number; type?: Transaction['type'] }): Promise<Transaction[]>
   /** Totals over a period (activity statement). */
   getActivitySummary(c: Caller, period: ActivitySummary['period']): Promise<ActivitySummary>
+  /**
+   * Whether bet365 allows this customer to be offered an optional extra through an assistant right
+   * now (see src/suggestions.ts). True only when the customer has agreed to marketing in this
+   * channel and has no safer-gambling or account flag that would stop marketing to them. Return
+   * false whenever that isn't known: the server shows nothing unless this says yes.
+   */
+  suggestionsAllowed(c: Caller): Promise<boolean>
   links(c: Caller): AccountLinks
 }
 

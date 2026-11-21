@@ -2,7 +2,7 @@ import { getEventMarkets, getPlayerProps, searchEvents } from './odds'
 import { cancelPendingBet, cashOut, editBet, getBetStatus, getCashOutOffer, listBets, listPendingApprovals, placeBet, quoteBetSlip, setAutoCashOut } from './betting'
 import {
   getAccountProfile, getActivitySummary, getAssistantAllowance, getBalance, getLocationStatus, getPromotionTerms, getSaferGambling,
-  getSelfExclusionOptions, getTransactions, listBonusBets, listPromotions, optInPromotion, setOddsFormat, setRealityCheck, setSaferGamblingLimit,
+  getSelfExclusionOptions, getTransactions, listBonusBets, listPromotions, optInPromotion, setOddsFormat, setRealityCheck, setSaferGamblingLimit, stopSuggestions,
 } from './account'
 import { getBettingReview } from './review'
 import {
@@ -48,6 +48,7 @@ export const TOOLS: ToolDef[] = [
   getActivitySummary,
   getLocationStatus,
   setOddsFormat,
+  stopSuggestions,
   // Promotions
   listPromotions,
   getPromotionTerms,

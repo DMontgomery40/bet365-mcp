@@ -34,6 +34,8 @@ interface SandboxAccount {
   createdAt: string
   /** Give the account a synthetic season of settled bets (see ./history.ts). */
   history?: boolean
+  /** Stands in for bet365's marketing consent and safer-gambling flags (suggestionsAllowed). */
+  suggestionsAllowed?: boolean
 }
 
 const k = {
@@ -84,6 +86,7 @@ export async function createSandboxAccount(userId: string, jurisdiction: string,
     ],
     createdAt: now(),
     history: options.history,
+    suggestionsAllowed: true,
   }
   await getStore().set(k.account(userId), acct)
   await record(userId, 'deposit', money(50_000, currency), 'Development account funding', undefined, 50_000)
@@ -182,9 +185,19 @@ export class SandboxAccounts implements AccountProvider {
     const m = (n: number) => money(n, a.currency)
     return { period, from: new Date(from).toISOString(), to: now(), staked: m(staked), returned: m(returned), net: m(returned - staked), deposits: m(sum(['deposit'])), withdrawals: m(sum(['withdrawal'])), betCount: tx.filter((t) => t.type === 'bet').length }
   }
+  async suggestionsAllowed(c: Caller) {
+    const a = await loadAccount(c)
+    return a.status === 'active' && a.suggestionsAllowed !== false
+  }
   links() {
     return bet365Links()
   }
+}
+
+/** Development stand-in for the customer's marketing consent and bet365's flags. */
+export async function setSandboxSuggestionsAllowed(userId: string, allowed: boolean) {
+  const a = await getStore().get<SandboxAccount>(k.account(userId))
+  if (a) await getStore().set(k.account(userId), { ...a, suggestionsAllowed: allowed })
 }
 
 interface AllowanceState {

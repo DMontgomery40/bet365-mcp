@@ -7,6 +7,7 @@ import { decimalOf, money, shorterThan } from '../canonical/price'
 import { IsoTime, Money, type Bet, type MarketType } from '../canonical/schemas'
 import { sportFromText, sportName } from '../canonical/sports'
 import { timeZoneFor } from '../jurisdiction'
+import { recordReviewUptake } from '../suggestions'
 import { defineTool, ok, requireCaller } from './define'
 
 const PAGE = 100
@@ -119,6 +120,7 @@ export const getBettingReview = defineTool({
     const from = parseDate(args.from, 'from') ?? to - 365 * DAY
     if (from >= to) throw new Bet365Error('NOT_FOUND', 'The start date has to be before the end date.')
     const sport = sportFromText(args.sport)
+    await recordReviewUptake(caller)
 
     // Read the period a page at a time, newest first.
     const bets: Bet[] = []
