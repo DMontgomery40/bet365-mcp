@@ -146,15 +146,15 @@ const tools = TOOLS.map((def) => ({
   file: files.get(def.name),
   // What /mcp serves; `served` has every endpoint's text, rendered from `guide` by each profile.
   description: describeTool(PLATFORMS.generic, def),
-  guide: def.guide ?? null,
+  guide: def.guide,
   served: Object.fromEntries(platformOrder.map((id) => [id, describeTool(PLATFORMS[id], def)])),
   scope: def.scope,
   ...(def.extraScopes ? { extraScopes: extraScopeRules(def) } : {}),
   annotations: { readOnlyHint: def.annotations.readOnlyHint, destructiveHint: def.annotations.destructiveHint, idempotentHint: def.annotations.idempotentHint, openWorldHint: def.annotations.openWorldHint },
   card: def.widget ?? null,
-  flags: { optionalAuth: !!def.optionalAuth, appOnly: !!def.appOnly, textHostsOnly: !!def.textHostsOnly },
+  flags: { optionalAuth: !!def.optionalAuth, textHostsOnly: !!def.textHostsOnly },
   endpoints: platformOrder.filter((id) => listedOn(def, id)).map(endpointOf),
-  chatgptMeta: PLATFORMS.chatgpt.toolMeta?.({ name: def.name, title: def.title, scope: def.scope, widget: def.widget, appOnly: def.appOnly, optionalAuth: def.optionalAuth }) ?? {},
+  chatgptMeta: PLATFORMS.chatgpt.toolMeta?.({ name: def.name, title: def.title, scope: def.scope, widget: def.widget, optionalAuth: def.optionalAuth }) ?? {},
   input: inputFields(def.input),
   output: outputKeys(def.output),
 }))
@@ -186,7 +186,7 @@ function commentedOptions(id: string) {
 const platforms = platformOrder.map((id) => {
   const p = PLATFORMS[id]
   const metaKeys = new Set<string>()
-  for (const def of TOOLS) for (const k of Object.keys(p.toolMeta?.({ name: def.name, title: def.title, scope: def.scope, widget: def.widget, appOnly: def.appOnly, optionalAuth: def.optionalAuth }) ?? {})) metaKeys.add(k)
+  for (const def of TOOLS) for (const k of Object.keys(p.toolMeta?.({ name: def.name, title: def.title, scope: def.scope, widget: def.widget, optionalAuth: def.optionalAuth }) ?? {})) metaKeys.add(k)
   return {
     id,
     name: p.name,
@@ -197,7 +197,6 @@ const platforms = platformOrder.map((id) => {
     // 'negotiate': a client that sends capabilities gets cards only if it declares MCP Apps; `cards` is the default for one that sends none.
     cardMode: p.cardMode,
     instructions: { text: p.instructions, length: p.instructions.length },
-    disabled: p.disabled ?? null,
     limits: p.limits,
     oauthRedirectUris: p.oauthRedirectUris,
     listing: p.listing,

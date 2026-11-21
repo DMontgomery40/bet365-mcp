@@ -85,11 +85,6 @@ test("every endpoint serves each tool's guide in its own lab's form", async () =
   }
 })
 
-test('a tool written the old way, with a plain description, is served that description everywhere', () => {
-  const plain = { title: 'Old tool', description: 'Says what it does in one go.' }
-  for (const id of LABS) assert.equal(describeTool(PLATFORMS[id], plain), plain.description)
-})
-
 // ── Wording a lab refuses ───────────────────────────────────────────────────────────────────────
 
 /**

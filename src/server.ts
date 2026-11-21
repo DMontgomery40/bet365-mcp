@@ -139,8 +139,8 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
   const resourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(new URL(served.resourceUrl))
 
   // Registers tools in `TOOLS`'s fixed order (see `src/tools/index.ts`).
-  // MCP Apps metadata (`_meta.ui.resourceUri`, optional `visibility: ["app"]`) is attached when
-  // cards are served (above); every tool still returns text. Only `_meta.ui.resourceUri` is sent:
+  // MCP Apps metadata (`_meta.ui.resourceUri`) is attached when cards are served (above); every
+  // tool still returns text. Only `_meta.ui.resourceUri` is sent:
   // the flat `_meta["ui/resourceUri"]` key is deprecated and "will be removed before GA"
   // (https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L319-L347).
   // Tools only for hosts without cards are listed when this request is served none, the same
@@ -149,8 +149,8 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
     if (!platform.tools.includes(def.name) || (def.textHostsOnly && widgets)) continue
     const uri = widgets && def.widget ? widgetUri(def.widget) : undefined
     const meta: Record<string, unknown> = {
-      ...(uri ? { ui: { resourceUri: uri, ...(def.appOnly ? { visibility: ['app'] } : {}) } } : {}),
-      ...(platform.toolMeta?.({ name: def.name, title: def.title, scope: def.scope, widget: uri ? def.widget : undefined, appOnly: def.appOnly, optionalAuth: def.optionalAuth }) ?? {}),
+      ...(uri ? { ui: { resourceUri: uri } } : {}),
+      ...(platform.toolMeta?.({ name: def.name, title: def.title, scope: def.scope, widget: uri ? def.widget : undefined, optionalAuth: def.optionalAuth }) ?? {}),
     }
     server.registerTool(
       def.name,

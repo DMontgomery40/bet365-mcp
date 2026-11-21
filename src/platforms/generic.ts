@@ -4,8 +4,8 @@
 // `_meta`, and no pre-allowlisted redirect URIs (clients register via CIMD or DCR). It follows the
 // client's word on cards (`cardMode: 'negotiate'`, as `/mcp/claude` and `/mcp/grok` do): a
 // 2026-07-28 request whose capabilities leave out `io.modelcontextprotocol/ui` gets no card
-// metadata (`src/server.ts`, `buildServer`). The limits copy Claude's documented numbers; MCP itself
-// only says tool names SHOULD be 1 to 128 characters. What each lab does differently: docs/per-lab.md.
+// metadata (`src/server.ts`, `buildServer`). The result size limit copies Claude's documented
+// number; MCP itself sets none. What each lab does differently: docs/per-lab.md.
 // - MCP specification (2026-07-28): https://modelcontextprotocol.io/specification/2026-07-28
 // - MCP Apps overview: https://modelcontextprotocol.io/extensions/apps/overview
 // - MCP Inspector: https://modelcontextprotocol.io/docs/2026-07-28/tools/inspector
@@ -35,7 +35,7 @@ export const generic: PlatformProfile = {
   widgets: 'mcp-apps',
   cardMode: 'negotiate',
   // cardMode: 'always',            // cards whatever the client declares
-  limits: { maxToolNameLength: 64, maxResultChars: 150_000 },
+  limits: { maxResultChars: 150_000 },
   oauthRedirectUris: [],
   listing: { directory: 'None', status: 'Standard MCP server', policy: 'Host-specific', sources: ['https://modelcontextprotocol.io/specification/2026-07-28'] },
 }

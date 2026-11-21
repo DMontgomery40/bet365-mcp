@@ -122,7 +122,7 @@ export default function Home() {
                 {TOOLS.map((tool) => (
                   <tr key={tool.name}>
                     <td><code>{tool.name}</code></td>
-                    <td className="small">{tool.description}</td>
+                    <td className="small">{tool.guide.returns}</td>
                     <td><code className="small">{tool.scope ?? (tool.optionalAuth ? 'optional' : 'none')}</code></td>
                     <td className="small">{tool.annotations.readOnlyHint ? 'Read' : tool.annotations.destructiveHint ? 'Write: money' : 'Write'}</td>
                   </tr>

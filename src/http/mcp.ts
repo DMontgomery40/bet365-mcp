@@ -136,8 +136,6 @@ export async function handleMcp(request: Request, platform: PlatformProfile): Pr
   const badOrigin = originValidationResponse(request, allowedOrigins())
   if (badOrigin) return badOrigin
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS })
-  if (platform.disabled)
-    return withCors(new Response(JSON.stringify({ error: 'platform_disabled', error_description: platform.disabled }), { status: 403, headers: { 'content-type': 'application/json' } }))
   const resourceUrl = resourceUrlFor(platform)
   // Verifies any presented bearer token against `resourceUrl`; missing token stays anonymous here.
   const auth = await authenticate(request, resourceUrl)

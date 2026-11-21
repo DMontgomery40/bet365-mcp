@@ -114,9 +114,9 @@ export const chatgpt: PlatformProfile = {
     'mcp/www_authenticate': [`Bearer resource_metadata="${resourceMetadataUrl}", error="${error}", error_description="Sign in to bet365"${scopes.length ? `, scope="${scopes.join(' ')}"` : ''}`],
   }),
   // OpenAI publishes no tool-name-length, tool-count or tool-result-size limit as of 21 November
-  // 2026 (only 64 chars for invocation status strings and plugin names); these values are this
-  // server's own caps (docs/research/mcp-protocol.md, Not verified #5).
-  limits: { maxToolNameLength: 64, maxResultChars: 100_000 },
+  // 2026 (only 64 chars for invocation status strings and plugin names); this value is this
+  // server's own cap (docs/research/mcp-protocol.md, Not verified #5).
+  limits: { maxResultChars: 100_000 },
   // ChatGPT uses this static callback when the authorization server supports RFC 9207 `iss`
   // (`authorization_response_iss_parameter_supported: true`); otherwise it uses a per-connector
   // `/connector/oauth/{callback_id}` URI (docs/research/mcp-protocol.md, B9, F-O3).

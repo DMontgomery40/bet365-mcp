@@ -113,13 +113,13 @@ export const claude: PlatformProfile = {
     ...(MONEY_ACTIONS.has(t.name) ? { 'anthropic/requiresUserInteraction': true } : {}),
   }),
   // toolMeta: () => ({}),          // no Claude Code keys: money actions follow Claude Code's own permission settings, sports tools load through search
-  // Directory policy caps tool names at 64 chars (Claude Code also drops full `mcp__<server>__<tool>`
-  // names over 128 chars). claude.ai and Desktop take results up to "~150,000 characters" and wait
-  // "240 seconds per tool call"; Claude Code takes 25,000 tokens by default
+  // Directory policy caps tool names at 64 chars, as test/descriptions.test.ts holds every name here
+  // (Claude Code also drops full `mcp__<server>__<tool>` names over 128). claude.ai and Desktop take
+  // results up to "~150,000 characters" and wait "240 seconds per tool call"; Claude Code takes 25,000 tokens by default
   // (https://claude.com/docs/connectors/building). Above ~150,000 chars with code execution active,
   // Claude writes results to the sandbox filesystem instead of passing them inline, so MCP Apps
   // never receive their data (https://claude.com/docs/connectors/building/mcp-apps/troubleshooting).
-  limits: { maxToolNameLength: 64, maxResultChars: 150_000 },
+  limits: { maxResultChars: 150_000 },
   // Anthropic documents `https://claude.ai/api/mcp/auth_callback` for hosted apps (plus loopback on
   // any port for Claude Code). `https://claude.com/api/mcp/auth_callback` is also allowed here
   // although only the `claude.ai` callback is documented as of 21 November 2026 (docs/research/mcp-protocol.md, F-A2).

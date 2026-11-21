@@ -77,15 +77,15 @@ export const grok: PlatformProfile = {
   // Auto-review, Needs approval, or Blocked" (https://x.ai/changelog/bot).
 
   // xAI publishes no tool-name/result limits and no OAuth redirect URI or registration method as of
-  // 21 November 2026 (docs/research/mcp-protocol.md, Not verified #6). These limits are project
-  // choices. The `grok.com` callback below comes from third-party observations of DCR recorded in
+  // 21 November 2026 (docs/research/mcp-protocol.md, Not verified #6). This limit is a project
+  // choice. The `grok.com` callback below comes from third-party observations of DCR recorded in
   // docs/research/xai.md; Cursor's client metadata document (https://cursor.com/oauth/mcp-client.json,
   // read 2026-11-21) lists the same callback, so grok.com may also arrive as that CIMD client, and
   // lists `https://www.cursor.com/bot/mcp/oauth/callback` for Grok Bot (docs/per-lab.md section 5;
   // docs/research/xai.md). Neither is an xAI statement. Both are listed, so a Grok Bot client that
   // omits `resource` is also sent to /mcp/grok. `defaultResourceFor` matches the full redirect URI,
   // so Cursor's other callbacks on the same origin still get the generic /mcp.
-  limits: { maxToolNameLength: 64, maxResultChars: 100_000 },
+  limits: { maxResultChars: 100_000 },
   oauthRedirectUris: ['https://grok.com/connectors-oauth-exchange-code/', 'https://www.cursor.com/bot/mcp/oauth/callback'],
   // oauthRedirectUris: ['https://grok.com/connectors-oauth-exchange-code/'], // grok.com only
   listing: {

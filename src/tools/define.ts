@@ -109,10 +109,8 @@ export interface ToolGuide {
 export interface ToolDef<I extends z.ZodObject = z.ZodObject> {
   name: string
   title: string
-  /** The description's parts, rendered per lab by the profile's `describe`. Every tool here has one. */
-  guide?: ToolGuide
-  /** A ready-written description, served as it is on every endpoint: the fallback for a tool written without a `guide`. */
-  description?: string
+  /** The description's parts, rendered per lab by the profile's `describe`. */
+  guide: ToolGuide
   input: I
   output: z.ZodObject
   annotations: Omit<Annotations, 'title'>
@@ -128,12 +126,6 @@ export interface ToolDef<I extends z.ZodObject = z.ZodObject> {
   /** Optional scope that unlocks more (e.g. personal promotions when signed in; ChatGPT `noauth` + `oauth2`). */
   optionalAuth?: boolean
   widget?: string
-  /**
-   * Only the MCP Apps card can call it, never the model (`_meta.ui.visibility: ["app"]`;
-   * https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L395-L402).
-   * Enforced by the host; the server still verifies caller tokens and scopes itself.
-   */
-  appOnly?: boolean
   /** Only listed on a request served no cards (`ToolContext.cards` false), where its feature exists. */
   textHostsOnly?: boolean
   run: (args: z.infer<I>, ctx: ToolContext) => Promise<ToolResult | InputRequired>
@@ -252,9 +244,8 @@ export async function requireCapability(caller: Caller, capability: Capability, 
   return availability
 }
 
-/** The description this endpoint serves for a tool: its guide in the profile's form, or its plain description. */
-export const describeTool = (platform: PlatformProfile, def: Pick<ToolDef, 'guide' | 'description' | 'title'>): string =>
-  def.guide ? platform.describe(def.guide) : (def.description ?? def.title)
+/** The description this endpoint serves for a tool: its guide in the profile's form. */
+export const describeTool = (platform: PlatformProfile, def: Pick<ToolDef, 'guide'>): string => platform.describe(def.guide)
 
 /** Whether this call is served cards (`ToolContext.cards`); the profile's default when the server did not say. */
 export const cardsOf = (ctx: Pick<ToolContext, 'cards' | 'platform'>): boolean => ctx.cards ?? ctx.platform.widgets === 'mcp-apps'

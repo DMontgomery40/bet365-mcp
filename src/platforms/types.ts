@@ -60,17 +60,15 @@ export interface PlatformProfile {
   instructions: string
   /**
    * Assembles a tool's `guide` into the description this lab is served, in the form it documents
-   * (each renderer cites its rule). A tool without a guide is served its plain `description`.
+   * (each renderer cites its rule).
    */
   describe: (guide: ToolGuide) => string
-  /** Set when the platform's own rules don't allow this connector; the endpoint then refuses with this reason. */
-  disabled?: string
   /**
    * Vendor-prefixed `_meta` added to each tool definition in `tools/list` (e.g. OpenAI's status
    * strings and `securitySchemes`). Must not invent keys under MCP's reserved prefixes
    * (https://modelcontextprotocol.io/specification/2026-07-28/basic#_meta).
    */
-  toolMeta?: (tool: { name: string; title: string; scope: string | null; widget?: string; appOnly?: boolean; optionalAuth?: boolean }) => Record<string, unknown>
+  toolMeta?: (tool: { name: string; title: string; scope: string | null; widget?: string; optionalAuth?: boolean }) => Record<string, unknown>
   /**
    * Auth challenge attached to an `isError: true` tool result's `_meta` (used with `'result-challenge'`).
    * `resourceMetadataUrl` is this endpoint's RFC 9728 metadata URL, so the host can find the
@@ -78,8 +76,8 @@ export interface PlatformProfile {
    * caller's token already holds, so a replacement token is never narrower.
    */
   authChallengeInResult?: (error: 'invalid_token' | 'insufficient_scope', at: { resourceMetadataUrl: string; scopes: readonly string[] }) => Record<string, unknown>
-  /** `maxToolNameLength` (MCP allows 128; Claude's directory caps at 64) and text truncation ceiling `maxResultChars`. */
-  limits: { maxToolNameLength: number; maxResultChars: number }
+  /** `maxResultChars`: the most characters a result may take before its text is trimmed. */
+  limits: { maxResultChars: number }
   /** OAuth redirect URIs this platform uses; also used by `defaultResourceFor` when a client omits `resource`. */
   oauthRedirectUris: readonly string[]
   /** Directory / store listing facts, for the submission and the website. */

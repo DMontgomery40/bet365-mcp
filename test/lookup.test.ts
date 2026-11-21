@@ -484,7 +484,7 @@ test('no promotion, boost or bonus bet ever reaches the card or the text', async
 
 test('the two tools’ titles and the descriptions every lab is served are plain: no emphasis, nothing about preferring them, three to five sentences', async () => {
   for (const t of [sportsLookup, stopSportsCards]) {
-    assert.ok(t.guide && !t.description, `${t.name} is written as a guide`)
+    assert.ok(t.guide && !('description' in t), `${t.name} is written as a guide`)
     for (const platform of Object.values(PLATFORMS)) {
       const served = describeTool(platform, t)
       const text = `${t.title} ${served}`
