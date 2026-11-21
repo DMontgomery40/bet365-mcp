@@ -4,6 +4,7 @@ import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { EVERYTHING, FixtureOdds, PLATFORMS, call, configProblems, connect, customer, install, providers, reset, sandbox, setProviders, tokenFor } from './helpers'
 import { price } from '../src/canonical/price'
+import { DevFeedOdds } from '../src/providers/dev-feed/odds'
 import type { Race } from '../src/canonical/schemas'
 
 beforeEach(() => reset())
@@ -155,4 +156,38 @@ test('with no odds feed configured, health says so and tools that need no odds s
     if (before !== undefined) process.env.ODDS_FEED_URL = before
     reset()
   }
+})
+
+/** The dev feed's catalogue for one NFL game, served by a fake feed whose extras endpoint can be down. */
+function devFeed(extrasUp: boolean) {
+  const startsAt = new Date(Date.now() + 86_400_000).toISOString()
+  const game = { sport: 'nfl', sourceEventId: 'G1', startsAt, capturedAt: new Date().toISOString(), extrasCount: 4 }
+  const catalog = {
+    markets: [
+      { ...game, id: 'G1-home', kind: 'winner', yes: { name: 'Denver Broncos', decimal: 1.5 }, no: null },
+      { ...game, id: 'G1-away', kind: 'winner', yes: { name: 'Las Vegas Raiders', decimal: 2.8 }, no: null },
+      { ...game, id: 'G1-total', kind: 'total', threshold: 44.5, yes: { decimal: 1.9 }, no: { decimal: 1.9 } },
+    ],
+  }
+  const extras = { extras: [{ id: 'x1', group: 'Player props', player: 'Bo Nix', stat: 'Passing Yards', line: 230.5, yes: { decimal: 1.87 }, no: { decimal: 1.87 } }] }
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  const fetcher = (async (url: string) =>
+    url.includes('/api/direct/catalog') ? json(catalog) : url.includes('/api/live') ? json({ games: [] }) : extrasUp ? json(extras) : json({ error: 'down' }, 503)) as unknown as typeof fetch
+  return new DevFeedOdds('https://feed.test', fetcher)
+}
+
+test('an extras-feed outage is reported as the feed being unavailable, never as markets or selections that do not exist', async () => {
+  const up = devFeed(true)
+  const prop = (await up.getMarkets('G1')).find((m) => m.type === 'player_prop')!.selections[0].id
+  const down = devFeed(false)
+  // What the catalogue alone answers still works.
+  assert.equal((await down.getMarkets('G1', { types: ['moneyline', 'total'] })).length, 2)
+  assert.ok((await down.resolveSelections(['G1|ml|home'])).get('G1|ml|home'), 'a money-line selection still resolves')
+  // What needs the extras says the feed is unavailable.
+  await assert.rejects(down.getMarkets('G1'), { code: 'UPSTREAM_UNAVAILABLE' })
+  await assert.rejects(down.resolveSelections([prop]), { code: 'UPSTREAM_UNAVAILABLE' })
+  await assert.rejects(down.findPlayerProps({ player: 'Bo Nix' }), { code: 'UPSTREAM_UNAVAILABLE' })
+  // Through the tool: not "bet365 lists no props for that player".
+  install({ odds: devFeed(false) })
+  assert.match((await call(await connect(), 'get_player_props', { player: 'Bo Nix' })).content[0].text, /^UPSTREAM_UNAVAILABLE/)
 })

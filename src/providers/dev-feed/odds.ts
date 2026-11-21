@@ -183,8 +183,10 @@ export class DevFeedOdds implements OddsProvider {
     const game = (await this.games()).find((g) => g.id === eventId)
     if (!game) return []
     // The catalog alone has the money line and main total; skip the extras fetch when that's all that's asked.
+    // Otherwise the extras are part of the answer, so an extras request that fails fails this one
+    // (UPSTREAM_UNAVAILABLE) rather than answering as if the game had no other markets.
     const catalogOnly = !!q.types?.length && !q.includeAlternates && q.types.every((t) => t === 'moneyline' || t === 'result_1x2' || t === 'total')
-    const extras = !catalogOnly && game.event.marketCount && game.event.marketCount > 2 ? await this.get<FeedExtras>(`/api/direct/extras?id=${encodeURIComponent(eventId)}`).catch(() => null) : null
+    const extras = !catalogOnly && game.event.marketCount && game.event.marketCount > 2 ? await this.get<FeedExtras>(`/api/direct/extras?id=${encodeURIComponent(eventId)}`) : null
     let markets = buildMarkets(game, extras)
     if (!q.includeAlternates) markets = markets.filter((m) => m.isMainLine !== false)
     if (q.types?.length) markets = markets.filter((m) => q.types!.includes(m.type))
@@ -207,7 +209,10 @@ export class DevFeedOdds implements OddsProvider {
       }
       const event = await this.getEvent(eventId)
       if (!event) continue
-      const markets = await this.getMarkets(eventId, { includeAlternates: true })
+      // The catalog first: a money-line or main-total selection resolves while the extras are down.
+      const catalog = await this.getMarkets(eventId, { types: ['moneyline', 'result_1x2', 'total'] })
+      const inCatalog = ids.every((id) => catalog.some((m) => m.selections.some((s) => s.id === id)))
+      const markets = inCatalog ? catalog : await this.getMarkets(eventId, { includeAlternates: true })
       for (const market of markets)
         for (const selection of market.selections) if (ids.includes(selection.id)) out.set(selection.id, { selection, market, event })
     }
@@ -268,7 +273,8 @@ export class DevFeedOdds implements OddsProvider {
     if (q.eventId) games = games.filter((g) => g.id === q.eventId)
     if (q.team) games = games.filter((g) => teamMatches(q.team!, g.event.home.name) || teamMatches(q.team!, g.event.away.name))
     games = games.slice(0, 40)
-    const extras = await Promise.all(games.map((g) => this.get<FeedExtras>(`/api/direct/extras?id=${encodeURIComponent(g.id)}`).catch(() => null)))
+    // Every player's markets are in the extras: one that fails makes the search fail, not miss them.
+    const extras = await Promise.all(games.map((g) => this.get<FeedExtras>(`/api/direct/extras?id=${encodeURIComponent(g.id)}`)))
     const pool = new Map<string, PlayerPropsMatch>()
     games.forEach((g, i) => {
       for (const m of buildMarkets(g, extras[i]).filter((m) => m.type === 'player_prop' && m.player)) {
