@@ -16,5 +16,10 @@ export async function oddsFormatOf(caller: Pick<Caller, 'userId'> | null | undef
   }
 }
 
-/** The `_meta` key that tells a card which format to draw prices in. Vendor-prefixed, as MCP asks. */
+/**
+ * Reverse-DNS vendor `_meta` key (https://modelcontextprotocol.io/specification/2026-07-28/basic#_meta)
+ * attached to widget tool results by `src/server.ts` so cards format prices in the customer's
+ * setting. Stays outside `outputSchema`, and is hidden from the model in ChatGPT
+ * (https://developers.openai.com/plugins/reference).
+ */
 export const ODDS_FORMAT_META_KEY = 'com.bet365/oddsFormat'

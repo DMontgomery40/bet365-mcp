@@ -8,7 +8,7 @@
 //   MCP_ALLOWED_ORIGINS       hostnames of browser-based MCP clients allowed to call /mcp (see src/http/mcp.ts)
 //   AUTH_ISSUER               OAuth authorization server. Unset: the built-in development sign-in.
 //   AUTH_SIGNING_SECRET       HMAC secret for development tokens, quote links and request state
-//   CONFIRMATION_MODE         url | form | app            how customers confirm bets (see src/tools/confirm.ts)
+//   CONFIRMATION_MODE         url | form | app            unused; URL elicitation vs link follows client capabilities (see src/betting/confirm.ts)
 //   ASSISTANT_MAX_STAKE       per-bet stake cap through assistants, major units (default 1000)
 //   ASSISTANT_DAILY_STAKE     daily total cap through assistants, major units (default 2500)
 //   ASSISTANT_SUGGESTIONS     on | off | a list of kinds (betting_review,team_news): the occasional offers (see src/suggestions.ts)

@@ -1,5 +1,11 @@
-// Builds the MCP server for one platform profile. Stateless (MCP 2026-07-28): a fresh server per
-// request, with the caller taken from the verified access token.
+// Constructs the MCP server (`McpServer` from `@modelcontextprotocol/server` v2) for one host
+// profile. MCP 2026-07-28 is stateless -- no `initialize` handshake and no session ID -- so
+// `src/http/mcp.ts` runs `buildServer` once per HTTP request, with the caller coming from that
+// request's verified bearer token. Registers tools (`tools/list`, `tools/call`), MCP Apps UI
+// resources (`ui://`), server `instructions`, and result post-processing.
+// - Statelessness: https://modelcontextprotocol.io/specification/2026-07-28/basic#statelessness
+// - Tool registration (SDK v2): https://ts.sdk.modelcontextprotocol.io/v2/servers/tools#add-a-tool
+// - MCP Apps overview: https://modelcontextprotocol.io/extensions/apps/overview
 import { CLIENT_CAPABILITIES_META_KEY, McpServer, inputRequired, type AuthInfo } from '@modelcontextprotocol/server'
 import { config, getProviders } from './config'
 import { TOOLS } from './tools'
@@ -9,9 +15,17 @@ import type { PlatformProfile } from './platforms/types'
 import { WIDGETS, widgetUri } from './widgets'
 import pkg from '../package.json'
 
-// Hosts differ in how much of this they use. ChatGPT's guidance is to keep the most important
-// details in the first 512 characters, so the rules that protect the customer come first and the
-// description of what the tools cover comes last (test/protocol.test.ts holds that order).
+// Server `instructions` travel in `server/discover` on 2026-07-28 (and `initialize` for 2025-era
+// clients); hosts may inject them into the model's prompt or ignore them. OpenAI's guidance (as of
+// November 2026) is to keep the most important rules in the first 512 characters, so safety and
+// approval rules lead and the tool summary comes last (test/protocol.test.ts enforces that order).
+// Longer workflow skills ship in per-host plugin packages rather than over MCP: the SDK implements
+// the Beta Skills extension (`io.modelcontextprotocol/skills`, SEP-2640), but none of Claude,
+// ChatGPT, or Grok loads skills from a remote connector as of November 2026 (docs/research/mcp-protocol.md, H6-H7).
+// - Discover `instructions`: https://modelcontextprotocol.io/specification/2026-07-28/server/discover#discoverresult
+// - OpenAI guidance: https://developers.openai.com/plugins/build/mcp-server#create-the-server
+// - Skills extension: https://modelcontextprotocol.io/extensions/skills/overview
+// - SDK skills support: https://ts.sdk.modelcontextprotocol.io/v2/servers/skills
 export const SERVER_INSTRUCTIONS = `Internal bet365 MCP prototype with synthetic accounts; customer services are not connected.
 Answer what the customer asks; never push betting or promotions. Quote prices exactly as returned.
 If the customer says gambling is harming them, use gambling_harm_support.
@@ -28,6 +42,14 @@ function truncate(r: ToolResult, max: number): ToolResult {
 
 const isInputRequired = (r: unknown): r is InputRequired => !!r && typeof r === 'object' && 'inputRequired' in r
 
+// Translates a tool's internal `InputRequired` into the SDK's `InputRequiredResult`
+// (`resultType: "input_required"`, MCP 2026-07-28 Multi Round-Trip Requests / MRTR). Because
+// stateless servers cannot push requests to the client, a tool returns `inputRequired(...)` and
+// the client retries the same `tools/call` as a new request carrying `inputResponses` and the
+// echoed `requestState`. The SDK rejects any embedded request whose capability the client did not
+// declare (-32021) before anything reaches the wire.
+// - MRTR workflow: https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr#server-requirements-basic-workflow
+// - SDK `inputRequired`: https://ts.sdk.modelcontextprotocol.io/v2/servers/input-required#return-input-required-instead-of-pushing-a-request
 function toSdkInputRequired(r: InputRequired) {
   const inputRequests: Record<string, unknown> = {}
   for (const [key, req] of Object.entries(r.inputRequired.inputRequests)) {
@@ -38,6 +60,9 @@ function toSdkInputRequired(r: InputRequired) {
 }
 
 export function buildServer(platform: PlatformProfile, auth?: AuthInfo): McpServer {
+  // Declares `tools` and `resources` capabilities for `server/discover` (and legacy `initialize`).
+  // No `cacheHints` are configured, so the SDK emits `ttlMs: 0` on cacheable list/read results
+  // (https://ts.sdk.modelcontextprotocol.io/v2/clients/caching).
   const server = new McpServer(
     { name: 'bet365-mcp-dev', title: 'bet365 MCP prototype', version: pkg.version, websiteUrl: config.baseUrl },
     { capabilities: { tools: {}, resources: {} }, instructions: SERVER_INSTRUCTIONS },
@@ -46,6 +71,16 @@ export function buildServer(platform: PlatformProfile, auth?: AuthInfo): McpServ
   const caller = auth && typeof sub === 'string' && sub ? { userId: sub, scopes: auth.scopes, clientId: auth.clientId, host: platform.id } : null
   const widgets = platform.widgets === 'mcp-apps'
 
+  // Registers tools in `TOOLS`'s fixed order (`tools/list` SHOULD be deterministic:
+  // https://modelcontextprotocol.io/specification/2026-07-28/server/tools#capabilities).
+  // MCP Apps metadata (`_meta.ui.resourceUri`, optional `visibility: ["app"]`) is attached whenever
+  // the platform profile enables widgets, without first checking client capabilities (the MCP Apps
+  // spec says servers SHOULD check `io.modelcontextprotocol/ui`,
+  // https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L1529-L1559);
+  // hosts that do not render apps ignore unknown `_meta` keys and every tool still returns text.
+  // The flat `_meta["ui/resourceUri"]` key is deprecated in MCP Apps 2026-01-26 and is still sent
+  // next to `_meta.ui.resourceUri` as an alias for older hosts
+  // (https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L319-L347).
   for (const def of TOOLS) {
     if (!platform.tools.includes(def.name) || (def.textHostsOnly && widgets)) continue
     const uri = widgets && def.widget ? widgetUri(def.widget) : undefined
@@ -68,25 +103,40 @@ export function buildServer(platform: PlatformProfile, auth?: AuthInfo): McpServ
           caller,
           platform,
           providers: getProviders(),
+          // MCP 2026-07-28 sends client capabilities per request in `_meta["io.modelcontextprotocol/clientCapabilities"]`,
+          // exposed by the SDK on `mcpReq.envelope` (https://modelcontextprotocol.io/specification/2026-07-28/basic#_meta).
           clientCapabilities: sdkCtx?.mcpReq?.envelope?.[CLIENT_CAPABILITIES_META_KEY] as ToolContext['clientCapabilities'],
           inputResponses: sdkCtx?.mcpReq?.inputResponses,
-          // The SDK exposes the echoed state as a function (or a plain string on older paths).
+          // Echoed state from an earlier `input_required` result (untrusted; each tool verifies its signature).
+          // The SDK exposes it as a function (or a plain string on older paths).
           requestState: typeof sdkCtx?.mcpReq?.requestState === 'function' ? sdkCtx.mcpReq.requestState() : sdkCtx?.mcpReq?.requestState,
         }
         try {
           const r = await def.run(args as never, ctx)
           if (isInputRequired(r)) return toSdkInputRequired(r)
           const result = truncate(r as ToolResult, platform.limits.maxResultChars)
-          // A card draws prices from the structured result, which carries all three formats: tell it
-          // which one this customer reads. `_meta` goes to the card and is not part of the output schema.
+          // A card reads prices from `structuredContent`, which holds all three formats; tell it
+          // which format this customer uses via vendor-prefixed `_meta` (outside `outputSchema`,
+          // and hidden from the model in ChatGPT: https://developers.openai.com/plugins/reference).
           return uri ? { ...result, _meta: { ...result._meta, [ODDS_FORMAT_META_KEY]: await oddsFormatFor(ctx) } } : result
         } catch (e) {
+          // A tool handler can only produce HTTP 200 results; thrown exceptions become `isError: true`
+          // tool results (https://ts.sdk.modelcontextprotocol.io/v2/servers/errors#choose-between-tool-error-and-protocol-error).
+          // HTTP 401/403 OAuth challenges therefore run in `src/http/mcp.ts` before the SDK.
           return fail(e, platform)
         }
       }) as never,
     )
   }
 
+  // MCP Apps UI resources (`ui://` scheme, `mimeType: "text/html;profile=mcp-app"`, valid HTML5):
+  // https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L265-L270
+  // `mimeType` is set on both the registration metadata (`resources/list`) and the read item
+  // (`resources/read`) per SDK v2 (https://ts.sdk.modelcontextprotocol.io/v2/servers/resources#return-the-contents-from-the-read-callback).
+  // Empty `csp` arrays block all external fetches and asset loads in the host's sandboxed iframe
+  // (https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L272-L287).
+  // For ChatGPT, `openai/widgetCSP.redirect_domains` is still needed for trusted external link
+  // targets because `_meta.ui.csp` has no redirect allowlist (as of November 2026).
   if (widgets)
     for (const w of WIDGETS) {
       const uri = widgetUri(w.name)

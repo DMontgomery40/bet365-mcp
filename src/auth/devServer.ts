@@ -1,8 +1,16 @@
-// The development authorization server: standard OAuth 2.1 (authorization code + PKCE S256,
-// dynamic client registration, client ID metadata documents, RFC 9207 `iss`, RFC 8707 resource
-// indicators). It exists so AI platforms can connect end to end before bet365's own login is
-// wired. It never asks for a password: it creates a development account, and says so.
-// With AUTH_ISSUER set (bet365's authorization server) every route here answers 404.
+// Development-only OAuth 2.1 authorization server, plus the RFC 9728 Protected Resource Metadata
+// builder shared with production. Implements MCP authorization end to end (PKCE `S256`, RFC 8414
+// metadata, Client ID Metadata Documents, deprecated RFC 7591 Dynamic Client Registration for
+// backwards compatibility, RFC 8707 resource indicators, RFC 9207 `iss`, and rotating refresh
+// tokens) so AI hosts can connect before bet365's own login is wired. Creates synthetic accounts
+// and never asks for a password. With `AUTH_ISSUER` set, every authorization-server route returns
+// 404 (only `protectedResourceMetadata` stays active, pointing at `AUTH_ISSUER`).
+// - MCP authorization (OAuth 2.1 + PKCE): https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#overview
+// - AS metadata (RFC 8414):
+//   https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/authorization-server-discovery#authorization-server-metadata-discovery
+// - Client ID Metadata Documents (CIMD):
+//   https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration#client-id-metadata-documents
+// - Issuer parameter (RFC 9207): https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#authorization-response-validation
 import { config } from '../config'
 import { JURISDICTIONS } from '../jurisdiction'
 import { PLATFORMS } from '../platforms'
@@ -23,9 +31,10 @@ const resources = () => MCP_PATHS.map((p) => config.baseUrl + p)
 const platformForResource = (resource: string) => Object.values(PLATFORMS).find((pf) => resource === (pf.id === 'generic' ? config.mcpUrl : `${config.mcpUrl}/${pf.id}`))
 
 /**
- * The endpoint a token is for when the client sent no resource indicator. Tokens stay bound to
- * exactly one endpoint, so the choice has to match the endpoint the client is using: a platform's
- * own redirect URI names that platform's endpoint, and anything else gets the generic one.
+ * Stopgap endpoint selection when a client omits the RFC 8707 `resource` parameter
+ * (https://www.rfc-editor.org/rfc/rfc8707.html; MCP clients MUST send `resource=`, see
+ * docs/research/mcp-protocol.md, B4). Tokens stay bound to one endpoint, so a platform's own
+ * redirect origin selects that platform's endpoint and anything else gets `/mcp`.
  */
 export function defaultResourceFor(redirectUri: string): string {
   const origin = (u: string) => {
@@ -39,6 +48,19 @@ export function defaultResourceFor(redirectUri: string): string {
   return platform ? `${config.mcpUrl}/${platform.id}` : config.mcpUrl
 }
 
+/**
+ * RFC 8414 Authorization Server Metadata (`/.well-known/oauth-authorization-server`).
+ * Fields MCP clients depend on:
+ * - `code_challenge_methods_supported: ['S256']`: MCP clients MUST refuse to proceed if absent
+ *   (https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations#authorization-code-protection).
+ * - `client_id_metadata_document_supported: true` + `token_endpoint_auth_methods_supported: ['none']`:
+ *   Claude normally selects CIMD only when both are advertised, otherwise falling back to DCR
+ *   (https://claude.com/docs/connectors/building/authentication#dcr-and-cimd-details).
+ * - `registration_endpoint`: RFC 7591 DCR is deprecated in MCP 2026-07-28, kept for backwards compatibility
+ *   (https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration#dynamic-client-registration).
+ * - `authorization_response_iss_parameter_supported: true`: MUST be advertised when returning `iss`
+ *   (RFC 9207 Section 2.3), and causes ChatGPT to use its static redirect URI (docs/research/mcp-protocol.md, B9, F-O3).
+ */
 export function authorizationServerMetadata() {
   if (!config.usingDevAuth) return notFound()
   const b = config.baseUrl
@@ -58,6 +80,12 @@ export function authorizationServerMetadata() {
   })
 }
 
+/**
+ * RFC 9728 Protected Resource Metadata (`/.well-known/oauth-protected-resource/<mcp-path>`),
+ * pointed to by `WWW-Authenticate: Bearer resource_metadata="..."`
+ * (https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/authorization-server-discovery#authorization-server-location).
+ * `authorization_servers` has one entry (Claude uses only the first). Stays active when `AUTH_ISSUER` is set.
+ */
 export function protectedResourceMetadata(path: string) {
   const resource = config.baseUrl + (path.startsWith('/') ? path : `/${path}`)
   if (!resources().includes(resource)) return notFound()
@@ -65,7 +93,7 @@ export function protectedResourceMetadata(path: string) {
     resource,
     authorization_servers: [config.issuer],
     // Hosts ask for everything listed here when a challenge names no scopes, so under step-up
-    // consent this is the first-consent set and the write scopes are asked for when first needed.
+    // consent this is the minimal first-consent set and write scopes are asked for when first needed.
     scopes_supported: platformForResource(resource)?.consent === 'step-up' ? FIRST_CONSENT_SCOPES : ALL_SCOPES,
     bearer_methods_supported: ['header'],
     resource_name: 'bet365',
@@ -81,6 +109,8 @@ interface ClientInfo {
   redirectUris: string[]
 }
 
+// MCP requires all redirect URIs to be `localhost` or HTTPS
+// (https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations#communication-security).
 const okRedirect = (u: string) => {
   try {
     const url = new URL(u)
@@ -106,11 +136,22 @@ export async function register(request: Request) {
 
 const cimdCache = new Map<string, { at: number; info: ClientInfo }>()
 
-/** Client metadata documents are fetched from the open internet only, never internal addresses. */
+/**
+ * SSRF guard for Client ID Metadata Document fetches: blocks loopback, link-local, RFC 1918, and
+ * internal hostnames (coupled with `redirect: 'error'` below;
+ * https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations#client-id-metadata-document-security).
+ */
 const publicHost = (h: string) =>
   !/^(localhost|.*\.local|.*\.internal)$/i.test(h) &&
   !/^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[?::1\]?$|\[?f[cd][0-9a-f]{2}:)/i.test(h)
 
+/**
+ * Resolves either a Client ID Metadata Document (`client_id` is an HTTPS URL; IETF draft
+ * https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-00) or a
+ * stateless signed DCR `client_id`. Per MCP CIMD requirements, the fetched document's `client_id`
+ * MUST match the URL exactly:
+ * https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration#implementation-requirements
+ */
 async function resolveClient(clientId: string): Promise<ClientInfo | null> {
   if (/^https:\/\//.test(clientId)) {
     if (!publicHost(new URL(clientId).hostname)) return null
@@ -149,8 +190,11 @@ async function readAuthzParams(p: URLSearchParams): Promise<{ params?: AuthzPara
   const client = await resolveClient(clientId)
   if (!client) return { error: 'Unknown client. Register it first.' }
   const redirectUri = p.get('redirect_uri') ?? client.redirectUris[0]
+  // Exact redirect URI match is required against open redirection
+  // (https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations#open-redirection).
   if (!client.redirectUris.includes(redirectUri)) return { error: 'redirect_uri is not registered for this client.' }
   if (p.get('response_type') !== 'code') return { error: 'response_type must be code', redirectable: true }
+  // OAuth 2.1 requires PKCE `S256` (https://www.rfc-editor.org/rfc/rfc7636.html#section-4.2).
   if (p.get('code_challenge_method') !== 'S256' || !p.get('code_challenge')) return { error: 'PKCE with S256 is required', redirectable: true }
   const requested = (p.get('scope') ?? '').split(/\s+/).filter(Boolean)
   const scope = requested.filter((s): s is Scope => (ALL_SCOPES as string[]).includes(s))
@@ -221,6 +265,7 @@ export async function authorizeDecision(request: Request) {
   const r = await readAuthzParams(new URLSearchParams(consent.p))
   if (!r.params) return html(`<h1>Can't connect</h1><p>${esc(r.error ?? '')}</p>`, 400)
   const back = new URL(r.params.redirectUri)
+  // RFC 9207 `iss` parameter on both success and error redirects (https://www.rfc-editor.org/rfc/rfc9207.html).
   back.searchParams.set('iss', config.issuer)
   if (r.params.state) back.searchParams.set('state', r.params.state)
   if (form.get('decision') !== 'allow') {
@@ -285,7 +330,9 @@ export async function token(request: Request) {
     const rt = verify<{ typ: string; jti: string; sub: string; c: string; s: string; aud: string; g: number }>(form.get('refresh_token') ?? '')
     if (rt?.typ !== 'refresh') return oauthError('invalid_grant', 'Invalid or expired refresh token')
     if (form.get('client_id') !== rt.c) return oauthError('invalid_grant', 'client_id is required and must match the token')
-    // Refresh tokens rotate: each works once.
+    // OAuth 2.1 requires rotating refresh tokens for public clients (DCR and CIMD are public):
+    // each `jti` works once and a fresh refresh token is issued below
+    // (https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations#token-theft).
     if (!(await getStore().setIfAbsent(`refresh-used:${rt.jti}`, 1, 31 * 86400))) return oauthError('invalid_grant', 'Refresh token already used')
     // Narrowing on refresh is allowed; widening is not. Write scopes lapse 12 hours after the grant.
     const asked = form.get('scope')?.split(/\s+/).filter(Boolean)

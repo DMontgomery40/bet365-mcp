@@ -2,9 +2,10 @@
 // of the latest team news for a game they are looking at.
 //
 // The server decides when one appears, never the model: left to itself a model offers every time
-// or never. Hosts that show cards get a quiet button instead (widgets/main.ts), which the customer
-// presses if they want it and which needs no limit. This is for hosts that show text only, and it
-// is deliberately rare:
+// or never. On MCP Apps hosts (`widgets: 'mcp-apps'`), cards show a quiet button (`ui/message` in
+// `widgets/main.ts`) instead and this module returns `undefined`. On text-only hosts
+// (`widgets: 'none'`), the offer rides on `structuredContent.suggestion` and appended text in
+// `content` (`suggestionLine`), and is deliberately rare:
 //
 //   - only on a result it relates to: their bets or activity (the review), or a game that starts
 //     within two days that they have just looked up (team news). Never on a bet slip.

@@ -25,11 +25,11 @@ export class InternalOdds implements OddsProvider {
   readonly priceRegion = 'not connected'
   // No capability is advertised until a service contract and implementation are verified.
   readonly capabilities = { sports: [], inPlayPrices: false, playerProps: false, alternateLines: false, sameGameParlayPricing: false, teaserPricing: false, futures: false, priceHistory: false, racing: false }
-  // bet365: event search over the sports tree / coupon service. Map with EVENT_MAPPING.
+  // bet365: event search over the sports tree / coupon service.
   async searchEvents(_q: EventQuery): Promise<Event[]> { return notWired('Event search') }
-  // bet365: fixture lookup by fixture id (FI). Map with EVENT_MAPPING.
+  // bet365: fixture lookup by fixture id (FI).
   async getEvent(_id: string): Promise<Event | null> { return notWired('Event lookup') }
-  // bet365: market groups for a fixture, pre-match or in-play. Map with MARKET_MAPPING and SELECTION_MAPPING.
+  // bet365: market groups for a fixture, pre-match or in-play.
   async getMarkets(_id: string): Promise<Market[]> { return notWired('Markets') }
   // bet365: current price and status for participant ids, as the bet slip refresh does.
   async resolveSelections(_ids: string[]): Promise<Map<string, ResolvedSelection>> { return notWired('Selection prices') }
@@ -39,9 +39,9 @@ export class InternalOdds implements OddsProvider {
   async getFutures(): Promise<Market[]> { return notWired('Futures') }
   // bet365: price history for a participant (the odds history the feed keeps).
   async getPriceHistory(_id: string): Promise<PricePoint[]> { return notWired('Price history') }
-  // bet365: racing meetings (horses, greyhounds) for a day. Map with MEETING_MAPPING.
+  // bet365: racing meetings (horses, greyhounds) for a day.
   async listMeetings(): Promise<Meeting[]> { return notWired('Racing meetings') }
-  // bet365: a racecard with runners, form, fixed odds and each-way terms. Map with RACE_MAPPING.
+  // bet365: a racecard with runners, form, fixed odds and each-way terms.
   async getRace(_id: string): Promise<Race | null> { return notWired('Racecards') }
   // bet365: Bet Builder / Same Game Parlay pricer.
   async priceSameGameParlay(): Promise<never> { return notWired('Same game parlay pricing') }
@@ -50,7 +50,7 @@ export class InternalOdds implements OddsProvider {
 }
 
 export class InternalAccounts implements AccountProvider {
-  // bet365: customer profile for the token's subject. Map with ACCOUNT_MAPPING.
+  // bet365: customer profile for the token's subject.
   async getAccount(_c: Caller): Promise<Account> { return notWired('Account') }
   // Candidate total/withdrawable balance fields are sourced; bonus bets need another owner.
   async getBalance(_c: Caller): Promise<Balance> { return notWired('Balance') }
@@ -58,7 +58,7 @@ export class InternalAccounts implements AccountProvider {
   async getAssistantAllowance(_c: Caller): Promise<AssistantAllowance> { return notWired('Assistant allowance') }
   // bet365: display preference.
   async setOddsFormat(_c: Caller, _f: OddsFormat): Promise<Account> { return notWired('Preferences') }
-  // bet365: account statement / transaction history. Map with TRANSACTION_MAPPING.
+  // bet365: account statement / transaction history.
   async getTransactions(_c: Caller, _q: { limit: number }): Promise<Transaction[]> { return notWired('Transactions') }
   // bet365: activity statement (staked, returned, deposits, withdrawals over a period).
   async getActivitySummary(_c: Caller, _p: ActivitySummary['period']): Promise<ActivitySummary> { return notWired('Activity statement') }
@@ -77,15 +77,15 @@ export class InternalBetting implements BettingProvider {
   async priceSlip(): Promise<never> { return notWired('Bet slip pricing') }
   // Proposed in-app approval; no approved bet365 contract is verified.
   async requestApproval(): Promise<never> { return notWired('In-app approval') }
-  // bet365: place bet. Send the idempotency key as your request id; place only at the given prices. Map with BET_MAPPING.
+  // bet365: place bet. Send the idempotency key as your request id; place only at the given prices.
   async placeBet(_c: Caller, _i: PlaceBetInput): Promise<Bet> { return notWired('Bet placement') }
   // bet365: bet lookup by client request id, for recovering from timeouts.
   async findByIdempotencyKey(_c: Caller, _k: string): Promise<Bet | null> { return notWired('Bet lookup') }
   // bet365: single bet from My Bets.
   async getBet(_c: Caller, _id: string): Promise<Bet | null> { return notWired('Bet lookup') }
-  // bet365: My Bets (open / settled). Map with BET_MAPPING.
+  // bet365: My Bets (open / settled).
   async listBets(_c: Caller, _q: BetHistoryQuery): Promise<Bet[]> { return notWired('My Bets') }
-  // bet365: cash out value for a bet. Map with CASHOUT_MAPPING.
+  // bet365: cash out value for a bet.
   async getCashOutOffer(_c: Caller, _id: string): Promise<CashOutOffer> { return notWired('Cash out') }
   // bet365: Auto Cash Out rule on a bet.
   async setAutoCashOut(): Promise<Bet> { return notWired('Auto Cash Out') }
@@ -96,9 +96,9 @@ export class InternalBetting implements BettingProvider {
 }
 
 export class InternalPromotions implements PromotionsProvider {
-  // bet365: offers the customer (or a logged-out visitor in this jurisdiction) may see. Map with PROMOTION_MAPPING.
+  // bet365: offers the customer (or a logged-out visitor in this jurisdiction) may see.
   async listPromotions(_c: Caller | null): Promise<Promotion[]> { return notWired('Promotions') }
-  // bet365: bonus bets / bet credits wallet. Map with BONUS_BET_MAPPING.
+  // bet365: bonus bets / bet credits wallet.
   async listBonusBets(_c: Caller): Promise<BonusBet[]> { return notWired('Bonus bets') }
   // bet365: Bet Boosts (boosted prices on selections).
   async listBoosts(): Promise<Boost[]> { return notWired('Bet Boosts') }
@@ -107,7 +107,7 @@ export class InternalPromotions implements PromotionsProvider {
 }
 
 export class InternalSaferGambling implements SaferGamblingProvider {
-  // bet365: responsible gambling settings (limits, time-out, self-exclusion, reality check). Map with SAFER_MAPPING.
+  // bet365: responsible gambling settings (limits, time-out, self-exclusion, reality check).
   async getStatus(_c: Caller): Promise<SaferGambling> { return notWired('Safer gambling status') }
   // bet365: pre-bet checks the betting platform already performs (self-exclusion registers, limits).
   async assertCanBet(_c: Caller, _s: Money): Promise<void> { return notWired('Pre-bet checks') }

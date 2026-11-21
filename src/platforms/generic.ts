@@ -1,4 +1,10 @@
-// /mcp: any MCP host that follows the standard (2026-07-28, MCP Apps). The reference profile.
+// `/mcp`: the reference profile for any standards-compliant MCP 2026-07-28 host (including MCP
+// Inspector: `npx @modelcontextprotocol/inspector`). Uses standard pre-SDK HTTP 401 discovery
+// (RFC 9728) per protected tool, standard MCP Apps `ui://` resources with no vendor-specific
+// `_meta`, and no pre-allowlisted redirect URIs (clients register via CIMD or DCR).
+// - MCP specification (2026-07-28): https://modelcontextprotocol.io/specification/2026-07-28
+// - MCP Apps overview: https://modelcontextprotocol.io/extensions/apps/overview
+// - MCP Inspector: https://modelcontextprotocol.io/docs/2026-07-28/tools/inspector
 import type { PlatformProfile } from './types'
 import { ALL_TOOLS } from './tools'
 

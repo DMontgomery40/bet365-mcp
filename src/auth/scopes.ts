@@ -1,6 +1,12 @@
-// OAuth scopes. Read and write are separate so a customer can connect an assistant that only
-// looks. Deliberately absent: deposits, withdrawals, raising limits and changing personal details.
-// Those stay in bet365's own app.
+// OAuth scopes advertised in RFC 9728 Protected Resource Metadata (`scopes_supported`) and checked
+// per tool (`src/http/mcp.ts` before the SDK runs; `requireCaller` inside tool handlers). Read and
+// write scopes are separate so a customer can connect an assistant that only looks, and so step-up
+// authorization (`PlatformProfile.consent === 'step-up'`, off by default) can request read scopes
+// first and write scopes only on first use. Deliberately absent: deposits, withdrawals, raising
+// limits, and changing personal details -- those stay in bet365's own app.
+// - Scope selection & minimization: https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#scope-selection-strategy
+// - Runtime `insufficient_scope` (HTTP 403):
+//   https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#runtime-insufficient-scope-errors
 export const SCOPES = {
   'account:read': 'See your account, balance, statement and activity',
   'account:preferences': 'Change display preferences, like how odds are shown, and set alerts you ask for',
@@ -25,12 +31,17 @@ export const ALL_SCOPES = Object.keys(SCOPES) as Scope[]
 export const FIRST_CONSENT_SCOPES: Scope[] = [...READ_SCOPES, ...PREFERENCE_SCOPES]
 
 /**
- * The scopes to name in a sign-in or step-up challenge (PlatformProfile.consent 'step-up'): the
- * first-consent set, whatever the customer has already granted, and what this call needs. A host
- * may ask for exactly this list, so it must never be narrower than the token it replaces.
+ * The scopes to name in a sign-in or step-up challenge (`PlatformProfile.consent === 'step-up'`):
+ * the first-consent set, whatever the customer has already granted, and what this call needs. MCP
+ * says servers SHOULD include all scopes required in one challenge, and a host may replace the
+ * token with exactly this list, so it must never be narrower than what the token already holds.
  */
 export const scopesToAskFor = (needed: readonly string[], held: readonly string[] = []): string[] =>
   ALL_SCOPES.filter((s) => FIRST_CONSENT_SCOPES.includes(s) || held.includes(s) || needed.includes(s))
 
-/** Write scopes get short-lived access tokens, and lapse from refreshes 12 hours after the grant (src/auth/devServer.ts). */
+/**
+ * Short-lived access tokens limit leaked-token exposure (MCP SHOULD:
+ * https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations#token-theft).
+ * Write scopes expire after 15 minutes and lapse from refreshes 12 hours after grant (`src/auth/devServer.ts`).
+ */
 export const ACCESS_TOKEN_TTL = { read: 3600, write: 900 }

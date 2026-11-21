@@ -1,9 +1,16 @@
-// Alerts the customer asks for: "tell me when this bet settles", "when the cash out reaches £20".
+// Alerts the customer asks for ("tell me when this bet settles", "when cash out reaches £20").
 //
-// The assistant sets, lists and removes them. bet365 does the watching and the telling, through
-// its own app (AlertsProvider in src/providers/types.ts). Nothing here can make an assistant speak
-// first: an MCP server only ever answers a request, so a host learns that an alert has triggered by
-// calling list_alerts, for instance from a scheduled task the customer set up in that host.
+// Exposed as ordinary `tools/call` tools while bet365's own app watches and sends the push
+// (`AlertsProvider` in `src/providers/types.ts`). An MCP server cannot start a conversation on any
+// host -- it only answers requests -- so an assistant learns what triggered by calling `list_alerts`
+// (e.g. from a user-created scheduled task in the host). MCP's Events extension
+// (`io.modelcontextprotocol/events`, SEP-3415 Final, extension Beta as of November 2026) adds
+// `events/list`, `events/poll`, `events/stream`, `events/subscribe`, and `events/unsubscribe`, but
+// `@modelcontextprotocol/server` 2.4 does not implement it and among Claude, ChatGPT, and Grok
+// only ChatGPT documents support (webhook delivery only, tracking the draft spec).
+// - Events extension overview: https://modelcontextprotocol.io/extensions/events/overview
+// - Client support matrix: https://modelcontextprotocol.io/extensions/client-matrix
+// - ChatGPT MCP Events (webhook only): https://developers.openai.com/plugins/build/mcp-events#before-you-start
 //
 // The server, not the model, decides what may be set: only kinds bet365 allows this customer, only
 // on an account that can bet, only conditions that can still happen, and never more than the cap.

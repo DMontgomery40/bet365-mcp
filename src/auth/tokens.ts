@@ -1,6 +1,11 @@
-// Signed tokens for the development authorization server, confirmation links and request state.
-// HS256 JWTs with node:crypto. In production bet365's authorization server issues the access
-// tokens and ./verify.ts checks them against it instead (JWKS or introspection).
+// HS256 JWT signing/verification and PKCE `S256` verification (`node:crypto`). Used for three
+// artifacts: (1) development OAuth codes and tokens (`./devServer.ts`; replaced by bet365's issuer
+// in production, verified in `./verify.ts`), (2) development confirmation page links
+// (`src/betting/confirm.ts`), and (3) signed MCP `requestState` payloads that round-trip through
+// untrusted clients during `input_required` elicitation (`src/tools/betting.ts`, `src/tools/account.ts`).
+// - MRTR `requestState` (treat as untrusted):
+//   https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr#server-requirements-basic-workflow
+// - PKCE `S256` (RFC 7636): https://www.rfc-editor.org/rfc/rfc7636.html#section-4.2
 import { createHmac, timingSafeEqual, createHash, randomBytes } from 'node:crypto'
 import { config } from '../config'
 

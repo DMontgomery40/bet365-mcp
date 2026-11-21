@@ -1,5 +1,11 @@
-// One renderer for every bet365 card (MCP Apps). The host gives us the tool result; we draw it.
-// Cards display and link out. They never place bets or move money: that happens on bet365.
+// Single MCP Apps view renderer bundled into every `ui://bet365/*.html` card (`data-widget` picks
+// the view). Receives each tool's `CallToolResult` (`structuredContent`, `isError`, `_meta`) from
+// the host via `ui/notifications/tool-result` and talks back through `./bridge.ts` (`tools/call`,
+// `ui/open-link`, `ui/message`). Cards display data and link out; they never place bets or take
+// payment (Claude also disallows purchases in interactive views as of November 2026).
+// - `ui/notifications/tool-result`:
+//   https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L1145-L1155
+// - Claude interactive connectors FAQ: https://support.claude.com/en/articles/13454812-use-interactive-connectors-in-claude
 import { callTool, connect, on, openLink, sendMessage } from './bridge'
 
 type Any = Record<string, any>
@@ -12,8 +18,10 @@ const when = (e: Any) =>
     ? `<span class="live">LIVE${e.inPlay?.score ? ` ${e.inPlay.score.away}-${e.inPlay.score.home}` : ''}</span>`
     : esc(e.kickoff ?? new Date(e.startsAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))
 
-// Prices arrive in all three formats; the server says which one this customer reads (the tool
-// result's `_meta`, see src/oddsFormat.ts). Decimal until told: it reads the same everywhere.
+// Prices arrive in `structuredContent` in all three formats; `src/server.ts` tells the card which
+// one this customer reads via `_meta["com.bet365/oddsFormat"]` (outside `outputSchema`, and hidden
+// from the model in ChatGPT). Error details arrive in `_meta["com.bet365/error"]` because error
+// results carry no `structuredContent`. Decimal until told: it reads the same everywhere.
 let oddsFormat = 'decimal'
 const FORMAT_KEY = 'com.bet365/oddsFormat'
 const ERROR_KEY = 'com.bet365/error'
@@ -164,8 +172,10 @@ function render(data: Any | undefined, isError?: boolean, meta?: Any, result?: A
   if (kind === 'receipt' && data?.status === 'pending_approval' && data.quote?.quoteId && !data.demo) watchApproval(data.quote.quoteId)
 }
 
-// A bet waiting for approval is approved somewhere else (the bet365 app or page). The card checks
-// now and then and turns into the receipt, or the reason it wasn't placed, without being asked.
+// A bet waiting for approval is approved out-of-band (on bet365). The card polls `get_bet_status`
+// via bridge `tools/call` (forwarded by the host with the user's token; requires
+// `openai/widgetAccessible: true` in `src/platforms/chatgpt.ts` for legacy ChatGPT compatibility)
+// and updates to the receipt or failure reason automatically.
 let approvalTimer: ReturnType<typeof setInterval> | undefined
 function watchApproval(quoteId: string) {
   if (window.parent === window) return
@@ -213,6 +223,8 @@ root.addEventListener('click', (e) => {
     })
 })
 
+// Register `tool-result` before calling `connect()` so the host's first notification (sent once
+// `ui/notifications/initialized` arrives) is never missed.
 on('ui/notifications/tool-result', (r: Any) => render(r?.structuredContent, r?.isError, r?._meta, r))
 root.innerHTML = header('bet365', 'Loading…')
 if (window.parent !== window) void connect({ name: 'bet365', version: '0.1.0' }).catch(() => {})

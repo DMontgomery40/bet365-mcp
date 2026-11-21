@@ -1,4 +1,7 @@
-// /mcp/claude, /mcp/chatgpt, /mcp/grok: the same server shaped to each platform's rules.
+// `/mcp/claude`, `/mcp/chatgpt`, `/mcp/grok`: one Streamable HTTP endpoint per host profile so a
+// single deployment can apply host-specific auth challenges, `_meta` keys, and widget settings
+// while RFC 8707 audience binding pins each access token to one endpoint URL
+// (https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#token-handling).
 import { handleMcp } from '@/src/http/mcp'
 import { platformFor } from '@/src/platforms'
 

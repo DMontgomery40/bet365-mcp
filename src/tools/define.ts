@@ -1,5 +1,12 @@
-// The shape every tool shares, and the helpers that keep results honest: structured content
-// for widgets and models, a short text summary, and errors that can't be mistaken for success.
+// Shared MCP tool contract and result helpers (`ok`, `fail`, `requireCaller`). Defines each tool's
+// Zod input/output schemas, `ToolAnnotations` hints, OAuth scope, optional MCP Apps card binding,
+// dual `content` / `structuredContent` results, `isError` tool errors, and 2026-07-28 MRTR
+// (`input_required`) round-trip types.
+// - Structured content & outputSchema: https://modelcontextprotocol.io/specification/2026-07-28/server/tools#structured-content
+// - Tool errors (`isError`): https://modelcontextprotocol.io/specification/2026-07-28/server/tools#error-handling
+// - Tool annotations: https://modelcontextprotocol.io/specification/2026-07-28/schema#toolannotations
+// - Input-required round trips (MRTR):
+//   https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr#server-requirements-basic-workflow
 import type * as z from 'zod'
 import { Bet365Error, ERROR_CODES, isBet365Error, type ErrorCode } from '../canonical/errors'
 import type { Availability, OddsFormat } from '../canonical/schemas'
@@ -14,15 +21,21 @@ export interface ToolContext {
   caller: Caller | null
   platform: PlatformProfile
   providers: Providers
-  /** Client capabilities from the request envelope (2026-07-28), when the client sent them. */
+  /** Per-request client capabilities from `_meta["io.modelcontextprotocol/clientCapabilities"]` (2026-07-28). */
   clientCapabilities?: { elicitation?: { form?: object; url?: object } } & Record<string, unknown>
-  /** Answers to an earlier input-required round, and the state the server attached to it. */
+  /** Untrusted client answers from an earlier `input_required` round trip, plus the echoed `requestState`. */
   inputResponses?: Record<string, unknown>
   requestState?: string
   /** Filled by oddsFormatFor the first time a tool asks. */
   oddsFormat?: OddsFormat
 }
 
+/**
+ * MCP `CallToolResult`. `content` is prose for the model and text-only hosts; `structuredContent`
+ * is typed JSON matching the tool's `outputSchema` (validated by the SDK before sending, and used
+ * by MCP Apps cards); `isError: true` reports a tool failure to the model; `_meta` carries
+ * vendor-prefixed metadata outside `outputSchema` (https://modelcontextprotocol.io/specification/2026-07-28/basic#_meta).
+ */
 export interface ToolResult {
   [key: string]: unknown
   content: { type: 'text'; text: string }[]
@@ -31,11 +44,22 @@ export interface ToolResult {
   _meta?: Record<string, unknown>
 }
 
-/** An input-required round trip (MCP 2026-07-28): the client asks the user and calls again. */
+/**
+ * Internal shape converted by `src/server.ts` into the SDK's `InputRequiredResult`
+ * (`resultType: "input_required"`): the host gathers input and retries `tools/call` with
+ * `inputResponses` and the echoed `requestState`.
+ */
 export interface InputRequired {
   inputRequired: { inputRequests: Record<string, unknown>; requestState?: string }
 }
 
+/**
+ * MCP `ToolAnnotations`: untrusted hints that describe behavior and enforce nothing on the server.
+ * Hosts use them for user confirmation prompts (e.g. Claude auto-allows read-only tools and
+ * prompts on destructive ones by default; ChatGPT requires explicit booleans; Claude Code may
+ * repeat `idempotentHint` or `readOnlyHint` calls after a dropped connection; see
+ * docs/research/mcp-protocol.md, A11, F-A7, F-A8, F-O5).
+ */
 export type Annotations = {
   title: string
   readOnlyHint: boolean
@@ -51,12 +75,16 @@ export interface ToolDef<I extends z.ZodObject = z.ZodObject> {
   input: I
   output: z.ZodObject
   annotations: Omit<Annotations, 'title'>
-  /** null: works logged out. Otherwise the OAuth scope the caller must hold. */
+  /** null: works logged out. Otherwise the OAuth scope checked at HTTP 401/403 and in `requireCaller`. */
   scope: Scope | null
-  /** Optional scope that unlocks more (e.g. personal promotions when signed in). */
+  /** Optional scope that unlocks more (e.g. personal promotions when signed in; ChatGPT `noauth` + `oauth2`). */
   optionalAuth?: boolean
   widget?: string
-  /** Only the widget can call it, never the model (MCP Apps `visibility: ["app"]`). */
+  /**
+   * Only the MCP Apps card can call it, never the model (`_meta.ui.visibility: ["app"]`;
+   * https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L395-L402).
+   * Enforced by the host; the server still verifies caller tokens and scopes itself.
+   */
   appOnly?: boolean
   /** Only listed on hosts that show no cards (`widgets: 'none'`), where its feature exists. */
   textHostsOnly?: boolean
@@ -65,19 +93,34 @@ export interface ToolDef<I extends z.ZodObject = z.ZodObject> {
 
 export const defineTool = <I extends z.ZodObject>(def: ToolDef<I>) => def
 
+/**
+ * Builds a successful `CallToolResult`. `content` is a concise prose summary with IDs in
+ * `[brackets]` for the model and text-only hosts; `structuredContent` holds the data matching
+ * `outputSchema` for cards and typed consumers. This deliberately diverges from MCP's
+ * backwards-compatibility SHOULD of echoing serialized JSON in `content` (docs/research/mcp-protocol.md, A9).
+ */
 export function ok(structured: Record<string, unknown>, text: string): ToolResult {
   return { content: [{ type: 'text', text }], structuredContent: structured }
 }
 
-/** Where an error's code, message and details travel for a card: in the result's `_meta`, vendor-prefixed. */
+/**
+ * Reverse-DNS vendor `_meta` key for structured error details read by MCP Apps cards. Uses
+ * `com.bet365/` per MCP `_meta` rules; nothing is invented under MCP's reserved prefixes.
+ */
 export const ERROR_META_KEY = 'com.bet365/error'
 
+/**
+ * Turns a business error into an HTTP 200 `CallToolResult` with `isError: true` so the model can
+ * read the reason and recover (https://modelcontextprotocol.io/specification/2026-07-28/schema#calltoolresult-iserror);
+ * JSON-RPC protocol errors are reserved for malformed requests.
+ */
 export function fail(e: unknown, platform?: PlatformProfile): ToolResult {
   if (!isBet365Error(e)) console.error('[bet365-mcp] tool error', e)
   const err = isBet365Error(e) ? e : new Bet365Error('UPSTREAM_UNAVAILABLE', 'Something went wrong on our side. Nothing was changed. Try again shortly.')
-  // An error carries no structuredContent: a tool that declares an output schema must only ever
-  // return structured content that matches it, and a client that checks would otherwise throw the
-  // whole result away, error message included. The model reads the text; a card reads `_meta`.
+  // An `isError` result carries no `structuredContent`: declared `outputSchema` requires any
+  // `structuredContent` to conform to the schema, and a validating client could reject the whole
+  // result, hiding the error. The SDK skips `outputSchema` checks on `isError: true`; the model
+  // reads `content`, and MCP Apps cards read `_meta["com.bet365/error"]`.
   const link = typeof err.details?.appLink === 'string' && !err.message.includes(err.details.appLink) ? ` In bet365: ${err.details.appLink}` : ''
   const ids = Array.isArray(err.details?.selectionIds) && err.details.selectionIds.length ? ` Not found: ${err.details.selectionIds.join(', ')}.` : ''
   const result: ToolResult = {
@@ -85,7 +128,8 @@ export function fail(e: unknown, platform?: PlatformProfile): ToolResult {
     content: [{ type: 'text', text: `${err.code}: ${err.message}${ids}${link}` }],
     _meta: { [ERROR_META_KEY]: { code: err.code, message: err.message, ...(err.details ?? {}) } },
   }
-  // Some hosts start sign-in from a tool result rather than an HTTP 401 (see src/platforms).
+  // `result-challenge` hosts (ChatGPT) start sign-in from `_meta["mcp/www_authenticate"]` on an
+  // `isError: true` tool result rather than an HTTP 401 (see `src/platforms/chatgpt.ts`).
   if ((err.code === 'NOT_SIGNED_IN' || err.code === 'INSUFFICIENT_SCOPE') && platform?.authChallengeInResult) {
     result._meta = { ...result._meta, ...platform.authChallengeInResult(err.code === 'INSUFFICIENT_SCOPE' ? 'insufficient_scope' : 'invalid_token') }
   }

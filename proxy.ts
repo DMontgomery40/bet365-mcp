@@ -1,3 +1,6 @@
+// Next.js request gate: enforces `CORPORATE_DEV_HOSTS` in production, lets MCP, OAuth, discovery
+// (`/.well-known/*`), confirmation, and health paths (`isOpenPath` in `src/http/invites.ts`) bypass
+// the invite cookie so AI hosts can reach them, and requires an invite cookie for the reference site.
 import { NextResponse, type NextRequest } from 'next/server'
 import { COOKIE, inviteName, isOpenPath } from './src/http/invites'
 import { allowedDeploymentHost, requestHost } from './src/http/siteAccess'

@@ -10,7 +10,7 @@
 //
 // Limits of this feed (so the capabilities say false): no in-play prices, no same game parlay
 // or teaser pricing, and only the player props it carries. bet365's internal odds service
-// replaces all of this: see ../internal/odds.ts.
+// replaces all of this: see ../internal/index.ts (`InternalOdds`).
 import { price as mkPrice, decimalFromFractional } from '../../canonical/price'
 import type { Event, EventStatus, Market, Price, PricePoint, Selection, Sport } from '../../canonical/schemas'
 import { Bet365Error } from '../../canonical/errors'

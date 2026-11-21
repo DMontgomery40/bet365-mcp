@@ -1,4 +1,9 @@
-// Account, balance, promotions and safer gambling.
+// Account, balance, promotions, and safer gambling tools. `opt_in_promotion` uses MCP form-mode
+// elicitation (`elicitation/create`, `mode: "form"`) over a 2026-07-28 `input_required` round trip
+// with a signed `requestState` when the client supports form elicitation, and links to bet365 when
+// it does not.
+// - Elicitation capabilities & modes: https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation#capabilities
+// - MRTR `requestState`: https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr#server-requirements-basic-workflow
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
 import { moneyFromMajor, showPrice } from '../canonical/price'
@@ -86,9 +91,12 @@ export const optInPromotion = defineTool({
     if (!availability.can.promotions) throw new Bet365Error('JURISDICTION_BLOCKED', availability.reasons.join(' '))
     const promo = (await ctx.providers.promotions.listPromotions(caller, {})).find((p) => p.id === args.promotionId)
     if (!promo) throw new Bet365Error('NOT_FOUND', 'No promotion with that id is available to this account.')
-    // Promotions carry terms, so the customer agrees to them, not the model: an in-chat form the
-    // host shows them (bound to this exact request by a signed requestState), or bet365 itself.
-    // A client that declares `elicitation: {}` with no modes supports forms (the older way of saying it).
+    // Promotions carry terms, so the customer agrees directly rather than the model: either via an
+    // MCP form-mode elicitation (`input_required` round trip bound by a signed `requestState`) or
+    // on bet365. Form mode is allowed here only because no credentials or payment data are
+    // collected (https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation#user-interaction-model).
+    // Per the elicitation spec, an empty `elicitation: {}` object declares `form` support for
+    // backwards compatibility; if unsupported, the server MUST NOT emit an elicitation request.
     const elicitation = ctx.clientCapabilities?.elicitation as Record<string, unknown> | undefined
     const form = !!elicitation && (!!elicitation.form || Object.keys(elicitation).length === 0)
     if (!form) {
@@ -96,6 +104,8 @@ export const optInPromotion = defineTool({
       const message = `Opt in to ${promo.title} on bet365: ${promo.terms.url ?? url} . Key terms: ${promo.terms.summary}`
       return ok({ status: 'confirmation_required', promotion: promo, message }, message)
     }
+    // Both `requestState` and `inputResponses` arrive via the client on retry and are untrusted:
+    // verify the HMAC signature, expiry, promotion ID, and `caller.userId` before accepting.
     const state = ctx.requestState ? verify<{ typ: string; p: string; u: string }>(ctx.requestState) : null
     const answer = ctx.inputResponses?.confirm as { action?: string; content?: { confirm?: boolean } } | undefined
     if (!answer || !state || state.typ !== 'optin' || state.p !== promo.id || state.u !== caller.userId)

@@ -1,5 +1,15 @@
-// Bet slips, placement, approvals and cash out. The assistant can quote, request and cancel; only
-// the customer approves, on bet365 (see src/betting/confirm.ts).
+// Bet slips, placement, approvals, cash out, and Edit Bet. The assistant can quote, request, and
+// cancel; money never moves on the model's say-so, and only the customer approves on bet365 (see
+// `src/betting/confirm.ts`). Two MCP 2026-07-28 patterns shape these tools:
+// 1. URL-mode elicitation (`elicitation/create`, `mode: "url"`) via `input_required` (MRTR) with a
+//    signed `requestState`, so approval happens out-of-band on a bet365 page.
+// 2. Idempotency of repeated `tools/call` requests: stateless MCP has no resumable SSE streams, so
+//    a dropped stream is re-sent as a new call, and MRTR repeats `tools/call` by design. Every
+//    money action is therefore keyed on a server-chosen ID (`quoteId`, cash-out request, edit ID).
+// - URL-mode elicitation: https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation#url-mode-elicitation-requests
+// - MRTR & `requestState`: https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr#server-requirements-basic-workflow
+// - Dropped streams & retries: https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#receiving-messages
+// - Explicit state IDs: https://modelcontextprotocol.io/specification/2026-07-28/server/tools#stateful-tools
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
 import { money, moneyFromMajor, parlayReturn, returnFor, showPrice } from '../canonical/price'
@@ -42,13 +52,22 @@ export async function findBet(ctx: ToolContext, caller: Caller, idOrReference: s
 }
 const BetRef = z.string().min(1).max(100).describe('The bet id, or the bet reference from the receipt')
 
-/** Did this request's client declare URL elicitation (MCP 2026-07-28 envelope)? */
+/**
+ * Checks whether this request's client declared URL-mode elicitation in
+ * `_meta["io.modelcontextprotocol/clientCapabilities"]`. Servers MUST NOT send an elicitation mode
+ * the client did not declare (https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation#capabilities).
+ * As of November 2026, hosted Claude apps and Grok do not document elicitation (docs/research/mcp-protocol.md, Not verified #3, #6).
+ */
 const canOpenUrl = (ctx: ToolContext) => !!(ctx.clientCapabilities?.elicitation as Record<string, unknown> | undefined)?.url
 
 /**
- * Send the customer to approve on bet365: inside the tool call where the host can, else as a link.
- * The step carries the id of the approval request, signed, so the call that comes back after the
- * customer has answered picks up that same request instead of starting another one.
+ * Hands the customer off to approve on bet365 via MCP URL-mode elicitation (`input_required` MRTR)
+ * when the client supports it; returns `null` otherwise so the tool falls back to a link in its
+ * result. `url` is never pre-authenticated (the confirmation page verifies the browser's own
+ * sign-in because the model has seen the link:
+ * https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation#safe-url-handling).
+ * `requestState` is signed (user, tool, request ID, 900s expiry) because it is the only memory
+ * across the stateless round trip and comes back through the client as untrusted input.
  */
 function approvalStep(ctx: ToolContext, caller: Caller, tool: string, id: string, url: string, message: string): InputRequired | null {
   if (canOpenUrl(ctx) && !ctx.inputResponses?.approve)
@@ -57,9 +76,12 @@ function approvalStep(ctx: ToolContext, caller: Caller, tool: string, id: string
 }
 
 /**
- * The approval request this call is returning to, when the host has just brought the customer
- * back. The state only counts for the customer and the tool it was issued to; each tool then
- * checks that the request is for the bet it was asked about.
+ * Recovers the server-side approval request ID when the client retries `tools/call` after URL-mode
+ * elicitation. Treats `requestState` as attacker-controlled input (MRTR requirement): verifies
+ * HMAC signature, expiry, type, `caller.userId`, and `tool`, and each caller then checks the ID
+ * matches the bet requested. `inputResponses.approve` (`action: "accept"`) only means the user
+ * agreed to open the URL, never that approval finished, so every tool reads the real outcome from
+ * the server store.
  */
 function resumedRequest(ctx: ToolContext, caller: Caller, tool: string): string | null {
   if (!ctx.inputResponses?.approve || !ctx.requestState) return null
@@ -76,6 +98,10 @@ export const quoteBetSlip = defineTool({
     'Price a bet slip without placing it: singles, parlays, same game parlays, round robins, teasers or system bets. Use selection ids exactly as get_event_markets or get_player_props returned them. Returns a quoteId and what it would return. Read the slip back to the customer; nothing is placed unless they ask to place it and then approve it on bet365.',
   input: QuoteRequest,
   output: z.object({ quote: Quote, readBack: z.string(), availability: Availability }),
+  // Marked `readOnlyHint: true` although `buildQuote` stores a short-lived quote record on this
+  // server: nothing on the customer's bet365 account changes (MCP's schema defines `readOnlyHint`
+  // as not modifying its environment, and OpenAI's guidelines advise `false` when persisting
+  // artifacts; see docs/research/mcp-protocol.md, A11, F-O5).
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   scope: null,
   optionalAuth: true,
@@ -139,6 +165,9 @@ export const placeBet = defineTool({
       throw new Bet365Error('ASSISTANT_STAKE_CAP', `Betting through assistants is ${allowance.paused ? 'paused' : 'off'} for this account. The customer can change that in bet365${allowance.manageUrl ? `: ${allowance.manageUrl}` : ''}.`)
 
     const readBack = describeQuote(rec.quote, await oddsFormatFor(ctx))
+    // Idempotent on `quote:<quoteId>`: a repeated `tools/call` (dropped stream or `input_required`
+    // retry) reuses this pending record rather than opening a second placement. Unlike `cash_out`,
+    // `place_bet` does not need `resumedRequest` because `args.quoteId` already identifies the record.
     if (!rec.pending) {
       rec.pending = { idempotencyKey: `quote:${rec.quote.quoteId}`, priceChange: args.priceChange ?? 'reject', channel: `assistant:${ctx.platform.id}`, requestedAt: new Date().toISOString() }
       rec.quote = { ...rec.quote, status: 'pending_approval' }

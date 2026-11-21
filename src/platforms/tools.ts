@@ -1,4 +1,6 @@
-// Tool sets the platform profiles choose from.
+// Tool subsets selected by `PlatformProfile.tools`. Under MCP, `tools/list` may vary per endpoint
+// or caller as long as ordering stays deterministic
+// (https://modelcontextprotocol.io/specification/2026-07-28/server/tools#capabilities).
 export const ODDS_TOOLS = [
   'list_sports', 'search_events', 'get_live_scores', 'get_event_markets', 'get_alternate_lines', 'get_player_props', 'search_markets', 'get_futures',
   'get_price_history', 'list_race_meetings', 'get_racecard', 'convert_odds', 'calculate_returns',

@@ -1,4 +1,10 @@
-// /mcp/chatgpt: ChatGPT (and Codex) plugins. Source: docs/research/openai.md (checked 2026-11-20).
+// `/mcp/chatgpt` profile for ChatGPT and Codex plugins (Streamable HTTP, MCP Apps UI, and mixed
+// OAuth triggered from tool metadata and tool-result `_meta` rather than HTTP 401). Prototype only;
+// see docs/research/mcp-protocol.md (F-O1 to F-O7) and docs/research/openai.md.
+// - Auth & `mcp/www_authenticate`: https://developers.openai.com/plugins/build/auth#triggering-authentication-ui
+// - Tool `_meta` fields: https://developers.openai.com/plugins/reference#_meta-fields-on-tool-descriptor
+// - MCP Apps UI in ChatGPT: https://developers.openai.com/plugins/build/chatgpt-ui#start-with-mcp-apps
+// - Plugin guidelines & annotations: https://developers.openai.com/plugins/plugin-guidelines#correct-annotation
 import type { PlatformProfile } from './types'
 // All sets are imported so any commented-out choice works when uncommented.
 import { ALL_TOOLS, NO_BETTING_TOOLS, ODDS_TOOLS } from './tools'
@@ -7,23 +13,35 @@ export const chatgpt: PlatformProfile = {
   id: 'chatgpt',
   name: 'ChatGPT',
 
-  // All tools are available for synthetic development accounts. This does not establish that a
-  // real-money gambling connector is permitted on ChatGPT; see docs/research/openai.md.
+  // All tools are available for synthetic development accounts. As of November 2026, OpenAI Plugin
+  // Guidelines Section 5.2 prohibit "Real-money gambling services, casino credits, sportsbook wagers"
+  // (https://developers.openai.com/plugins/plugin-guidelines); this does not establish that a
+  // real-money gambling connector is permitted on ChatGPT (see docs/research/openai.md).
   tools: ALL_TOOLS,
   // tools: NO_BETTING_TOOLS,       // odds and the account only, if OpenAI's review asks for that
   // tools: ODDS_TOOLS,             // odds only
 
-  // Mixed auth: public tools declare `noauth`, account tools `oauth2` with scopes; a protected
-  // tool called logged out returns `_meta["mcp/www_authenticate"]` to show the link UI.
+  // ChatGPT's mixed-auth flow is the opposite of Claude's: public tools declare `noauth`, account
+  // tools declare `oauth2` with scopes (and optional-auth tools declare both), and an
+  // unauthenticated call returns an `isError: true` tool result with `_meta["mcp/www_authenticate"]`
+  // (containing `error` and `error_description`) so ChatGPT opens the account-linking UI.
   auth: 'result-challenge',
   // auth: 'required',
 
   // ChatGPT reads each tool's scopes from `securitySchemes` and asks for them when the tool is
-  // first used, so the HTTP step-up challenge does not apply here.
+  // first used, so the pre-SDK HTTP 403 step-up challenge in `src/http/mcp.ts` does not apply here.
   consent: 'all-at-sign-in',
 
+  // ChatGPT renders standard MCP Apps `ui://` cards over the same `ui/*` bridge as Claude.
   widgets: 'mcp-apps',
 
+  // OpenAI vendor `_meta` keys on `tools/list` descriptors (as of November 2026):
+  // - `securitySchemes`: placed under `_meta` here (OpenAI's back-compat mirror of the top-level
+  //   tool descriptor field).
+  // - `openai/toolInvocation/invoking` and `.../invoked`: short status labels (<= 64 chars).
+  // - `openai/outputTemplate`: OpenAI compatibility alias for standard `_meta.ui.resourceUri`.
+  // - `openai/widgetAccessible`: legacy OpenAI compatibility flag (default false) allowing cards to
+  //   invoke `get_event_markets` and `get_bet_status` via `tools/call`; standard MCP Apps uses `_meta.ui.visibility`.
   toolMeta: (t) => {
     const schemes = t.scope ? [{ type: 'oauth2', scopes: [t.scope] }] : t.optionalAuth ? [{ type: 'noauth' }, { type: 'oauth2', scopes: [] }] : [{ type: 'noauth' }]
     return {
@@ -39,7 +57,13 @@ export const chatgpt: PlatformProfile = {
   authChallengeInResult: (error) => ({
     'mcp/www_authenticate': [`Bearer error="${error}", error_description="Sign in to bet365"`],
   }),
+  // OpenAI publishes no tool-name-length or tool-result-size limit as of November 2026 (only 64
+  // chars for invocation status strings and plugin names); these values are this server's own caps
+  // (docs/research/mcp-protocol.md, Not verified #5).
   limits: { maxToolNameLength: 64, maxResultChars: 100_000 },
+  // ChatGPT uses this static callback when the authorization server supports RFC 9207 `iss`
+  // (`authorization_response_iss_parameter_supported: true`); otherwise it uses a per-connector
+  // `/connector/oauth/{callback_id}` URI (docs/research/mcp-protocol.md, B9, F-O3).
   oauthRedirectUris: ['https://chatgpt.com/connector_platform_oauth_redirect'],
   listing: {
     directory: 'ChatGPT Plugin Directory (replaced the App Directory 2026-07-09)',

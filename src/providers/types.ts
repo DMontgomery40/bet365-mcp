@@ -254,8 +254,19 @@ export interface NewAlert {
 /**
  * Alerts the customer asks for ("tell me when this bet settles"). bet365's own service watches for
  * the condition and tells the customer through bet365's own channel, normally a notification from
- * the bet365 app. This server only sets, lists and removes them: it has no way to speak first in a
- * conversation, on any host. An assistant finds out what has triggered by asking (getAlertLog).
+ * the bet365 app. This server only sets, lists, and removes them: an MCP server cannot initiate a
+ * conversation on any host, so an assistant learns what triggered by calling `list_alerts`
+ * (`getAlertLog`).
+ *
+ * The MCP Events extension (`io.modelcontextprotocol/events`, SEP-3415 Final, extension Beta as of
+ * November 2026) defines `events/list`, `events/poll`, `events/stream`, `events/subscribe`, and
+ * `events/unsubscribe` (https://modelcontextprotocol.io/extensions/events/overview,
+ * https://github.com/modelcontextprotocol/ext-events/blob/17c0c64a5edb89dc5081d00ed50c4f836bbb67ff/specification/beta/events/events.mdx#L8-L17).
+ * It is not in `@modelcontextprotocol/server` 2.4, and of Claude, ChatGPT, and Grok only ChatGPT
+ * documents support (webhook delivery only; see docs/research/mcp-protocol.md, D1-D3). If added
+ * later, each `AlertKind` maps to an event type, `events/poll` reads `getAlertLog`, and
+ * `events/subscribe` hooks bet365's notifications service to the host's webhook while keeping the
+ * bet365 app push for when no assistant is open.
  *
  * What the implementation owes the customer:
  *  - An alert triggers once, and what is sent states what happened: no link to a bet slip, no

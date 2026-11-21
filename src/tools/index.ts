@@ -12,7 +12,10 @@ import {
 import { gamblingHarmSupport } from './support'
 import type { ToolDef } from './define'
 
-/** Every tool, in a fixed order (MCP 2026-07-28: list results SHOULD be deterministic). */
+/**
+ * Every tool, in a fixed order: `tools/list` SHOULD return tools in a deterministic order across
+ * requests so hosts can cache the list (https://modelcontextprotocol.io/specification/2026-07-28/server/tools#capabilities).
+ */
 export const TOOLS: ToolDef[] = [
   // Sports and odds
   listSports,

@@ -1,6 +1,14 @@
-// MCP Apps widgets (ui:// resources). One small bundle renders every card; each resource is that
-// bundle with a different `data-widget`. Source: widgets/main.ts, built by scripts/build-widgets.mjs.
-// Widgets only display and link out. The current confirmation flow is synthetic development only.
+// MCP Apps (`io.modelcontextprotocol/ui`, spec 2026-01-26) card registry. Each card is served as a
+// `ui://` resource with MIME type `text/html;profile=mcp-app` (`src/server.ts`) and rendered by
+// the host in a sandboxed iframe with an empty CSP allowlist, so it cannot fetch external scripts,
+// styles, or images. `scripts/build-widgets.mjs` bundles `widgets/main.ts`, CSS, and an embedded
+// logo into `src/widgets/generated.ts`; each card is that single HTML5 document with a different
+// `data-widget`. Cards only display and link out; confirmation is synthetic development only.
+// - How MCP Apps work: https://modelcontextprotocol.io/extensions/apps/overview#how-mcp-apps-work
+// - `ui://` resources & MIME type:
+//   https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L265-L270
+// - Sandbox CSP rules:
+//   https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L272-L287
 import { config, bet365Links } from '../config'
 import { WIDGET_CSS, WIDGET_JS } from './generated'
 
@@ -9,6 +17,7 @@ export interface Widget {
   title: string
   description: string
   html: () => string
+  /** Origins allowed for ChatGPT's `_meta["openai/widgetCSP"].redirect_domains` (`_meta.ui.csp` has no redirect allowlist). */
   redirectDomains: () => string[]
 }
 
@@ -42,4 +51,6 @@ export const WIDGETS: Widget[] = [
   def('promos', 'bet365 promotions', 'Promotions and bonus bets with key terms.'),
 ]
 
+// MCP Apps requires the `ui://` scheme. Hosts such as ChatGPT may cache widget HTML for up to one
+// hour (https://developers.openai.com/plugins/deploy/app-review), so bump the URI on breaking card changes.
 export const widgetUri = (name: string) => `ui://bet365/${name}.html`
