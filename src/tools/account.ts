@@ -55,7 +55,7 @@ export const getAccount = defineTool({
     const { account: accounts, promotions } = ctx.providers
     const [account, balance, assistantAllowance, availability] = await Promise.all([accounts.getAccount(caller), accounts.getBalance(caller), accounts.getAssistantAllowance(caller), availabilityFor(caller, ctx.providers)])
     if (!availability.can.view_account) throw new Bet365Error('JURISDICTION_BLOCKED', availability.reasons.join(' '), { appLink: availability.appLink })
-    const bonusBets = caller.scopes.includes('promotions:read') ? await promotions.listBonusBets(caller) : []
+    const bonusBets = caller.scopes.includes('promotions:read') && availability.can.promotions ? await promotions.listBonusBets(caller) : []
     const al = assistantAllowance
     const allowanceText = !al.enabled ? 'Betting through assistants is off (the customer can turn it on in bet365).' : al.paused ? 'Betting through assistants is paused.' : `Assistant limits set by the customer: up to ${al.perBet.display} a slip and ${al.perDay.display} a day (${al.usedToday.display} used today)${al.inPlay ? '' : ', no in-play'}.`
     const text = `Balance ${balance.total.display} (withdrawable ${balance.withdrawable.display}), bonus bets ${balance.bonusBets.display}${balance.pendingBets?.minor ? `, ${balance.pendingBets.display} in open bets` : ''}. Account ${account.status.replace(/_/g, ' ')}, ${account.jurisdiction}. ${allowanceText}`

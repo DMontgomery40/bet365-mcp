@@ -49,6 +49,9 @@ test('every promotion read answers where promotions are "unclear", and every one
     assert.doesNotMatch(open.content[0].text, /^JURISDICTION_BLOCKED/, `${tool} in AT: ${open.content[0].text}`)
     assert.match((await call(tx, tool, args)).content[0].text, /^JURISDICTION_BLOCKED/, `${tool} in US-TX`)
   }
+  // get_account carries the bonus bets only where promotions may be shown.
+  assert.ok(((await call(at, 'get_account', {})).structuredContent!.bonusBets as unknown[]).length > 0)
+  assert.deepEqual((await call(tx, 'get_account', {})).structuredContent!.bonusBets, [])
   const list = await call(tx, 'list_promotions', {})
   assert.deepEqual(list.structuredContent!.promotions, [])
   // The reason travels in the result, where the promotions card reads it, not only in the text.
