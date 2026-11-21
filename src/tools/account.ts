@@ -7,17 +7,28 @@
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
 import { moneyFromMajor, showPrice } from '../canonical/price'
-import { Account, ActivitySummary, AssistantAllowance, Availability, Balance, BonusBet, Helpline, OddsFormat, Promotion, SaferGambling, Transaction, TransactionType } from '../canonical/schemas'
+import { Account, ActivitySummary, AssistantAllowance, Availability, Balance, BonusBet, type Capability, Helpline, OddsFormat, Promotion, SaferGambling, Transaction, TransactionType } from '../canonical/schemas'
 import { sportFromText } from '../canonical/sports'
 import { helplineFor, rule, timeZoneFor } from '../jurisdiction'
 import { audit } from '../betting/quote'
 import { choiceNotSaved, realAccountsWithoutSharedStore } from '../config'
-import { availabilityFor, defineTool, oddsFormatFor, ok, requireCaller } from './define'
+import { availabilityFor, defineTool, oddsFormatFor, ok, requireCaller, type ToolContext } from './define'
+import type { Caller } from '../providers/types'
 import { sign, verify } from '../auth/tokens'
 import { Suggestion, bettingReviewSuggestion, quietSuggestions, stopSuggestions as stopOffers, suggestionLine } from '../suggestions'
 
 /** After any safer-gambling tool is used, no offers of extras for this long. */
 const QUIET_DAYS = 30
+
+/**
+ * Refuses with JURISDICTION_BLOCKED where `capability` is off through an assistant for this
+ * customer (src/jurisdiction: for the account and promotions, only where the matrix grades it "no").
+ */
+export async function requireCapability(caller: Caller, capability: Capability, ctx: Pick<ToolContext, 'providers'>): Promise<Availability> {
+  const availability = await availabilityFor(caller, ctx.providers)
+  if (!availability.can[capability]) throw new Bet365Error('JURISDICTION_BLOCKED', availability.reasons.join(' '), { appLink: availability.appLink })
+  return availability
+}
 
 const PERIODLY = { day: 'daily', week: 'weekly', month: 'monthly' } as const
 const titleCase = (s: string) => s[0].toUpperCase() + s.slice(1)
@@ -109,8 +120,7 @@ export const optInPromotion = defineTool({
   widget: 'promos',
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'promotions:optin')
-    const availability = await availabilityFor(caller, ctx.providers)
-    if (!availability.can.promotions) throw new Bet365Error('JURISDICTION_BLOCKED', availability.reasons.join(' '))
+    await requireCapability(caller, 'promotions', ctx)
     const promo = (await ctx.providers.promotions.listPromotions(caller, {})).find((p) => p.id === args.promotionId)
     if (!promo) throw new Bet365Error('NOT_FOUND', 'No promotion with that id is available to this account.')
     // Promotions carry terms, so the customer agrees directly rather than the model: either via an
@@ -237,6 +247,7 @@ export const getAccountProfile = defineTool({
   scope: 'account:read',
   async run(_args, ctx) {
     const caller = requireCaller(ctx, 'account:read')
+    await requireCapability(caller, 'view_account', ctx)
     const account = await ctx.providers.account.getAccount(caller)
     const r = rule(account.jurisdiction)
     return ok({ account, timeZone: timeZoneFor(account.jurisdiction), regulator: r?.regulator, minAge: r?.minAge }, `${account.displayName ?? 'Account'}: ${account.status.replace(/_/g, ' ')}, ${account.verified ? 'verified' : 'not verified'}, ${r?.name ?? account.jurisdiction}, ${account.currency}, ${account.oddsFormat} odds.`)
@@ -260,6 +271,7 @@ export const getAssistantAllowance = defineTool({
   widget: 'balance',
   async run(_args, ctx) {
     const caller = requireCaller(ctx, 'account:read')
+    await requireCapability(caller, 'view_account', ctx)
     const a = await ctx.providers.account.getAssistantAllowance(caller)
     const text = !a.enabled ? 'Betting through assistants is off; the customer can turn it on in bet365.' : a.paused ? 'Betting through assistants is paused.' : `Up to ${a.perBet.display} a slip and ${a.perDay.display} a day (${a.usedToday.display} used today)${a.inPlay ? '' : ', no in-play'}. Every bet is approved by the customer on bet365.`
     return ok({ allowance: a }, text)
@@ -284,6 +296,7 @@ export const getTransactions = defineTool({
   scope: 'account:read',
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'account:read')
+    await requireCapability(caller, 'view_account', ctx)
     const transactions = await ctx.providers.account.getTransactions(caller, { limit: args.limit ?? 25, type: args.type })
     return ok({ transactions }, transactions.length ? transactions.map((t) => `${t.at.slice(0, 10)} ${t.type.replace('_', ' ')} ${t.amount.display}: ${t.description}`).join('\n') : 'No transactions.')
   },
@@ -305,6 +318,7 @@ export const getActivitySummary = defineTool({
   scope: 'account:read',
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'account:read')
+    await requireCapability(caller, 'view_account', ctx)
     const summary = await ctx.providers.account.getActivitySummary(caller, args.period ?? 'month')
     const suggestion = await bettingReviewSuggestion(ctx)
     return ok({ summary, suggestion }, `Last ${summary.period}: staked ${summary.staked.display} on ${summary.betCount} bets, returned ${summary.returned.display} (net ${summary.net.display}); deposited ${summary.deposits.display}, withdrew ${summary.withdrawals.display}.` + suggestionLine(suggestion))
@@ -372,6 +386,7 @@ export const getPromotionTerms = defineTool({
   widget: 'promos',
   async run(args, ctx) {
     const caller = ctx.caller?.scopes.includes('promotions:read') ? ctx.caller : null
+    if (caller) await requireCapability(caller, 'promotions', ctx)
     const promo = (await ctx.providers.promotions.listPromotions(caller, {})).find((p) => p.id === args.promotionId)
     if (!promo) throw new Bet365Error('NOT_FOUND', 'No promotion with that id.')
     const t = promo.terms
@@ -397,6 +412,7 @@ export const listBonusBets = defineTool({
   widget: 'promos',
   async run(_args, ctx) {
     const caller = requireCaller(ctx, 'promotions:read')
+    await requireCapability(caller, 'promotions', ctx)
     const bonusBets = await ctx.providers.promotions.listBonusBets(caller)
     const format = await oddsFormatFor(ctx)
     return ok({ bonusBets }, bonusBets.length ? bonusBets.map((b) => `${b.amount.display}${b.expiresAt ? `, expires ${b.expiresAt.slice(0, 10)}` : ''}${b.minOdds ? `, min odds ${showPrice(b.minOdds, format)}` : ''} (stake not returned) [${b.id}]`).join('\n') : 'No bonus bets.')

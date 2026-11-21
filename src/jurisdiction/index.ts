@@ -3,16 +3,16 @@
 //
 // The matrix (./data.ts) comes from the legal research in docs/research/legal.md. It is a starting
 // point for bet365's legal and compliance teams, not legal advice. The development sandbox uses
-// research grades; internal wagering, cash out and promotions require explicit reviewed "yes"
-// overrides. JURISDICTION_OVERRIDES can tighten or record reviewed decisions; a value that doesn't
-// read as overrides turns off everything but odds (see readOverrides) and fails the health check.
+// research grades; internal wagering and cash out require explicit reviewed "yes" overrides.
+// JURISDICTION_OVERRIDES can tighten or record reviewed decisions; a value that doesn't read as
+// overrides turns off betting and cash out (see readOverrides) and fails the health check.
 //
-// Viewing odds has a rule of its own (`oddsMayBeShown` in ./approvalGate.ts): a line on a game is
-// public information, so it is off only where the effective grade is "no". Every other capability
-// needs "yes" or "likely". Which tools read `can.view_odds`, and how: src/prices.ts.
+// What is only seen (odds, the customer's own account, promotions) is off only where the effective
+// grade is "no" (`READ_ONLY_CAPABILITIES` and `oddsMayBeShown` in ./approvalGate.ts). Betting and
+// cash out need "yes" or "likely". Which tools read `can.view_odds`, and how: src/prices.ts.
 import type { Availability, Capability, Helpline } from '../canonical/schemas'
 import { JURISDICTIONS, type Grade, type JurisdictionRule } from './data'
-import { isCapabilityEnabled } from './approvalGate'
+import { READ_ONLY_CAPABILITIES, isCapabilityEnabled } from './approvalGate'
 import { accountProviderMode } from '../providers/mode'
 
 export type { JurisdictionRule, Grade }
@@ -35,7 +35,7 @@ function readOverrides(): { overrides: Overrides; problem?: string } {
   if (!raw) return { overrides: {} }
   const bad = (why: string) => ({
     overrides: {},
-    problem: `JURISDICTION_OVERRIDES must be an object of capability grades, such as {"GB":{"place_in_play":"no"}}, but ${why}. Until it is fixed, everything an override could restrict is off through assistants (betting, cash out, promotions and the account); odds can still be viewed.`,
+    problem: `JURISDICTION_OVERRIDES must be an object of capability grades, such as {"GB":{"place_in_play":"no"}}, but ${why}. Until it is fixed, betting and cash out are off through assistants; odds, the account and promotions follow the research grades.`,
   })
   let parsed: unknown
   try {
@@ -124,22 +124,22 @@ export function availability(input: {
     can.view_odds = true
     reasons.push('Not signed in to bet365: odds only. Sign in to see the account and to bet where that is allowed.')
   } else if (!r) {
-    // No row for this place: nothing is known about it, so nothing beyond what someone not signed in
-    // gets. Odds follow their own rule, which shows them unless they are known to be prohibited.
-    can.view_odds = isCapabilityEnabled('view_odds', undefined, accountProviderMode(process.env.BET365_ACCOUNT_PROVIDER))
-    reasons.push(`bet365 has no rules on record for ${input.jurisdiction}, so only odds are available through an assistant there.`)
+    // No row for this place: nothing is known about it, so no betting. What is only seen is shown
+    // unless it is known to be prohibited, and nothing is known here.
+    for (const c of READ_ONLY_CAPABILITIES) can[c] = isCapabilityEnabled(c, undefined, accountProviderMode(process.env.BET365_ACCOUNT_PROVIDER))
+    reasons.push(`bet365 has no rules on record for ${input.jurisdiction}, so betting and cash out are not available through an assistant there.`)
   } else {
     const read = readOverrides()
     const provider = accountProviderMode(process.env.BET365_ACCOUNT_PROVIDER)
     if (read.problem) {
-      // Fail closed: the overrides that can't be read may have tightened any rule here, so every
-      // capability an override could restrict stays off. Odds keep their research grade, under
-      // the same rule as always: withheld only where that grade is "no".
-      can.view_odds = isCapabilityEnabled('view_odds', r.capabilities.view_odds, provider)
+      // Fail closed: the overrides that can't be read may have tightened betting or cash out here,
+      // so both stay off. What is only seen keeps its research grade, under the same rule as
+      // always: withheld only where that grade is "no".
+      for (const c of READ_ONLY_CAPABILITIES) can[c] = isCapabilityEnabled(c, r.capabilities[c], provider)
+      const seen = [...READ_ONLY_CAPABILITIES].filter((c) => !can[c])
       reasons.push(
-        can.view_odds
-          ? `${r.name}: only odds are available through an assistant right now, because of a fault in bet365's settings for this service. Use bet365's own app for the account, betting, cash out and promotions.`
-          : `${r.name}: nothing is available through an assistant. Viewing odds is not available here${r.notes?.view_odds ? ` (${r.notes.view_odds})` : ''}, and the account, betting, cash out and promotions are off because of a fault in bet365's settings for this service.`,
+        `${r.name}: betting and cash out are off through an assistant right now, because of a fault in bet365's settings for this service. Use bet365's own app for them.` +
+          (seen.length ? ` Also not available here: ${seen.map((c) => LABEL[c] + (r.notes?.[c] ? ` (${r.notes[c]})` : '')).join(', ')}.` : ''),
       )
     } else {
       const reviewed = read.overrides[input.jurisdiction]

@@ -99,7 +99,7 @@ test('get_event_markets by team name names every other game it matched, in the t
 
 // ── 4. A jurisdiction override that does not read fails closed ──────────────────────────────
 
-test('JURISDICTION_OVERRIDES that is set and does not read is a health problem, and leaves only odds on', async () => {
+test('JURISDICTION_OVERRIDES that is set and does not read is a health problem, and leaves betting and cash out off', async () => {
   const { GET: health } = await import('../app/api/health/route')
   const was = process.env.JURISDICTION_OVERRIDES
   const set = (v: string | undefined) => (v === undefined ? delete process.env.JURISDICTION_OVERRIDES : (process.env.JURISDICTION_OVERRIDES = v))
@@ -112,13 +112,13 @@ test('JURISDICTION_OVERRIDES that is set and does not read is a health problem, 
       const res = health()
       assert.equal(res.status, 503, value)
       assert.ok((await res.json()).problems.includes(problem))
-      // Everything an override could restrict is off; odds stay on.
+      // Betting and cash out are off; what is only seen keeps its research grade.
       const gb = availability({ jurisdiction: 'GB', locationVerified: true })
-      assert.deepEqual(gb.can, { view_odds: true, view_account: false, place_pre_match: false, place_in_play: false, cash_out: false, promotions: false }, value)
-      assert.match(gb.reasons.join(' '), /only odds are available through an assistant/)
+      assert.deepEqual(gb.can, { view_odds: true, view_account: true, place_pre_match: false, place_in_play: false, cash_out: false, promotions: true }, value)
+      assert.match(gb.reasons.join(' '), /betting and cash out are off through an assistant right now/)
     }
 
-    // Through the tools: the slip can be priced, but not placed; the account can't be read; odds can.
+    // Through the tools: the slip can be priced, but not placed; the account and odds can be read.
     set('{"GB":{"place_in_play":"no"')
     await customer('g4', 'GB')
     const c = await connect({ token: tokenFor('g4', 'generic', EVERYTHING) })
@@ -126,8 +126,8 @@ test('JURISDICTION_OVERRIDES that is set and does not read is a health problem, 
     assert.equal(markets.isError, undefined, markets.content[0].text)
     const q = (await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E1|ml|away' }], stake: 10 })).structuredContent!.quote
     assert.match((await call(c, 'place_bet', { quoteId: q.quoteId })).content[0].text, /^JURISDICTION_BLOCKED/)
-    assert.match((await call(c, 'get_balance')).content[0].text, /^JURISDICTION_BLOCKED/)
-    assert.match((await call(c, 'list_alerts')).content[0].text, /^JURISDICTION_BLOCKED/)
+    assert.equal((await call(c, 'get_balance')).isError, undefined)
+    assert.equal((await call(c, 'list_alerts')).isError, undefined)
 
     // Unset, blank, or a well-formed value: no problem, and the override applies as written.
     for (const value of [undefined, '', '   ', '{}', '{"GB":{"place_in_play":"no"}}']) {

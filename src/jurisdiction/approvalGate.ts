@@ -1,7 +1,15 @@
 import type { Capability } from '../canonical/schemas'
 import type { Grade } from './data'
 
-const REVIEW_REQUIRED = new Set<Capability>(['place_pre_match', 'place_in_play', 'cash_out', 'promotions'])
+const REVIEW_REQUIRED = new Set<Capability>(['place_pre_match', 'place_in_play', 'cash_out'])
+
+/**
+ * What is only seen or read: odds, the customer's own account, and promotions. Through an
+ * assistant these are restricted only where a grade says "no" (`oddsMayBeShown`): what is held
+ * back by default is betting, and cashing out a bet. bet365's legal team tightens any of them per
+ * jurisdiction with JURISDICTION_OVERRIDES.
+ */
+export const READ_ONLY_CAPABILITIES = new Set<Capability>(['view_odds', 'view_account', 'promotions'])
 
 /**
  * Whether viewing odds through an assistant is allowed for a jurisdiction's effective grade (the
@@ -19,14 +27,13 @@ export const oddsMayBeShown = (grade: Grade | undefined) => grade !== 'no'
 /**
  * Whether a capability is on through assistants, from a jurisdiction's grades.
  *
- * Viewing odds follows `oddsMayBeShown`, on every provider. Everything else needs "yes" or
- * "likely", so "unclear" stays off; and on the internal provider betting, cash out and promotions
- * need a reviewed "yes": public legal research is not an internal approval to expose wagering or
- * offers.
+ * Viewing odds, the account and promotions follow `oddsMayBeShown`, on every provider. Betting and
+ * cash out need "yes" or "likely", so "unclear" stays off; and on the internal provider they need a
+ * reviewed "yes": public legal research is not an internal approval to expose wagering.
  */
 export function isCapabilityEnabled(capability: Capability, researchGrade: Grade | undefined, provider: 'sandbox' | 'internal', reviewedGrade?: Grade): boolean {
   const grade = reviewedGrade ?? researchGrade
-  if (capability === 'view_odds') return oddsMayBeShown(grade)
+  if (READ_ONLY_CAPABILITIES.has(capability)) return oddsMayBeShown(grade)
   if (provider === 'internal' && REVIEW_REQUIRED.has(capability)) return reviewedGrade === 'yes'
   return grade === 'yes' || grade === 'likely'
 }

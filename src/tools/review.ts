@@ -9,6 +9,7 @@ import { SPORT_CATALOG, sportFromText, sportName } from '../canonical/sports'
 import { timeZoneFor } from '../jurisdiction'
 import { recordReviewUptake } from '../suggestions'
 import { defineTool, ok, requireCaller } from './define'
+import { requireCapability } from './account'
 
 const PAGE = 100
 /** The most bets one review reads. Beyond it the review covers the most recent and says so. */
@@ -156,6 +157,7 @@ export const getBettingReview = defineTool({
   widget: 'bets',
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'bets:read')
+    await requireCapability(caller, 'view_account', ctx)
     const { account: accounts, betting } = ctx.providers
     const account = await accounts.getAccount(caller)
     const tz = timeZoneFor(account.jurisdiction)
