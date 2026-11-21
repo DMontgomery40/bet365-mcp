@@ -59,10 +59,13 @@ const k = {
 /** Every change to one customer's account, allowance, safer-gambling state or bets is made under this lock, from a fresh read. */
 const underLock = <T,>(userId: string, fn: () => Promise<T>) => withLock(`ledger:${userId}`, fn)
 
+/** The development statement keeps this many of the latest lines (bet365's keeps every one: AccountProvider.getActivitySummary). */
+const STATEMENT_LINES = 1000
+
 /** A line for the development account statement, committed with the money it records. */
 function statementLine(userId: string, type: Transaction['type'], amount: Money, description: string, reference?: string, balanceAfterMinor?: number): StoreWrite {
   const t: Transaction = { id: rid('T'), type, amount, at: new Date().toISOString(), description, reference, balanceAfter: balanceAfterMinor === undefined ? undefined : money(balanceAfterMinor, amount.currency) }
-  return { op: 'push', key: k.tx(userId), value: t, max: 1000 }
+  return { op: 'push', key: k.tx(userId), value: t, max: STATEMENT_LINES }
 }
 
 /** A bet as the ledger keeps it: `rev` goes up with every change, so a cash-out offer is tied to the state it valued. */
@@ -250,9 +253,15 @@ export class SandboxAccounts implements AccountProvider {
     await underLock(c.userId, async () => saveAccount(c, { ...(await loadAccount(c)), oddsFormat: format }))
     return this.getAccount(c)
   }
-  /** The live statement plus the lines the synthetic season implies, newest first. */
-  private async statement(c: Caller, a: SandboxAccount): Promise<Transaction[]> {
-    const live = await getStore().list<Transaction>(k.tx(c.userId), 1000)
+  /**
+   * The live statement plus the lines the synthetic season implies, newest first. Totals from
+   * `since` are refused when the live part is at its cap and its oldest line is not before `since`:
+   * lines in the period may have dropped off, and the totals would be short.
+   */
+  private async statement(c: Caller, a: SandboxAccount, since?: number): Promise<Transaction[]> {
+    const live = await getStore().list<Transaction>(k.tx(c.userId), STATEMENT_LINES)
+    if (since !== undefined && live.length >= STATEMENT_LINES && Date.parse(live.at(-1)!.at) >= since)
+      throw new Bet365Error('RESULT_TOO_LARGE', `The development account keeps its latest ${STATEMENT_LINES} statement lines, and this period goes back past them, so its totals would be short. Ask for a shorter period.`)
     return [...live, ...seededTransactions(historyOf(c.userId, a), a.currency)].sort((x, y) => Date.parse(y.at) - Date.parse(x.at))
   }
   async getTransactions(c: Caller, q: { limit: number; type?: Transaction['type'] }) {
@@ -263,7 +272,7 @@ export class SandboxAccounts implements AccountProvider {
     const a = await loadAccount(c)
     const ms = { day: 864e5, week: 7 * 864e5, month: 30 * 864e5, year: 365 * 864e5 }[period]
     const from = Date.now() - ms
-    const tx = (await this.statement(c, a)).filter((t) => Date.parse(t.at) >= from)
+    const tx = (await this.statement(c, a, from)).filter((t) => Date.parse(t.at) >= from)
     const sum = (types: Transaction['type'][]) => tx.filter((t) => types.includes(t.type)).reduce((s, t) => s + Math.abs(t.amount.minor), 0)
     const staked = sum(['bet'])
     const returned = sum(['win', 'cash_out', 'refund'])

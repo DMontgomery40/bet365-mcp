@@ -5,7 +5,7 @@ import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { money, price } from '../src/canonical/price'
 import type { Caller, PlaceBetInput } from '../src/providers/types'
-import { approveLink, call, connect, customer, install, odds, providers, quoteAndRequest, reset, sandbox, tokenFor } from './helpers'
+import { approveLink, call, connect, customer, getStore, install, odds, providers, quoteAndRequest, reset, sandbox, tokenFor } from './helpers'
 
 const realResolve = odds.resolveSelections.bind(odds)
 const events = structuredClone(odds.events)
@@ -216,4 +216,18 @@ test('Parlay Boost, for pre-match parlays, is refused on a parlay with an in-pla
   assert.equal(await quoteWith('b2', parlay), 'quoted')
   inPlay('E1')
   assert.match(await quoteWith('b2', parlay), /^PROMOTION_NOT_ELIGIBLE/)
+})
+
+// ── 8. Totals over a statement the sandbox has cut short say so ─────────────────────────────────
+
+test('an activity summary over a period reaching past the 1,000 statement lines the sandbox keeps is refused, not added up short', async () => {
+  await customer('h1')
+  const c = caller('h1')
+  const line = (n: number) => ({ id: `T${n}`, type: 'bet', amount: gbp(-100), at: new Date(Date.now() - 3_600e3 + n).toISOString(), description: 'single' })
+  for (let n = 0; n < 998; n++) await getStore().push('tx:h1', line(n), 1000)
+  // 998 bets and the opening deposit: under the cap, so everything is still there.
+  assert.equal((await providers.account.getActivitySummary(c, 'day')).deposits.minor, 50_000)
+  for (let n = 998; n < 1000; n++) await getStore().push('tx:h1', line(n), 1000)
+  // The opening deposit has dropped off the statement: the day's totals would leave it out.
+  await assert.rejects(providers.account.getActivitySummary(c, 'day'), { code: 'RESULT_TOO_LARGE' })
 })

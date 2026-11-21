@@ -103,7 +103,11 @@ export interface AccountProvider {
   setOddsFormat(c: Caller, format: OddsFormat): Promise<Account>
   /** The account statement: deposits, withdrawals, stakes, returns. Newest first. */
   getTransactions(c: Caller, q: { limit: number; type?: Transaction['type'] }): Promise<Transaction[]>
-  /** Totals over a period (activity statement). */
+  /**
+   * Totals over a period (activity statement), counting every line in it however many there are.
+   * The development sandbox keeps only its latest 1,000 statement lines and refuses
+   * (RESULT_TOO_LARGE) a period that reaches past them; bet365's statement must have no such cap.
+   */
   getActivitySummary(c: Caller, period: ActivitySummary['period']): Promise<ActivitySummary>
   /**
    * Whether bet365 allows this customer to be offered an optional extra through an assistant right
@@ -199,7 +203,9 @@ export interface BettingProvider {
   getBet(c: Caller, betId: string): Promise<Bet | null>
   /**
    * Open or settled bets, newest first. For settled bets, fill each leg's sport, league, market
-   * type and line (and closing price where kept): get_betting_review groups by them.
+   * type and line (and closing price where kept): get_betting_review groups by them. Every bet the
+   * customer has is reachable by paging, however many. (The development sandbox lists only its
+   * latest 500 bets, besides its synthetic season: a cap bet365's service must not have.)
    */
   listBets(c: Caller, q: BetHistoryQuery): Promise<Bet[]>
   /**
