@@ -69,12 +69,21 @@ export const link = (url: string) => {
 }
 export const approveLink = (url: string) => approve(link(url).id, link(url).token)
 
-/** The customer pressing Approve on the development page, in the browser they signed in with. */
+/**
+ * The customer pressing Approve on the development page, in the browser they signed in with: the
+ * page is opened first and its form's hidden fields are posted (a bet's carries the price-change
+ * policy it showed, which `approve` holds the placement to). A page with no form (a used link, say)
+ * is posted the token alone, as a page left open from before would be. `posted` is what was sent.
+ */
 export async function approveOnPage(userId: string, url: string) {
   const { id, token } = link(url)
-  const res = await confirmPost(id, new Request(`https://mcp.test/confirm/${id}`, { method: 'POST', headers: { cookie: `dev_sub=${signDevBrowserId(userId, config.signingSecret)}`, 'sec-fetch-site': 'same-origin' }, body: new URLSearchParams({ t: token, decision: 'approve' }) }))
+  const cookie = `dev_sub=${signDevBrowserId(userId, config.signingSecret)}`
+  const html = await (await confirmGet(id, token, new Request(url, { headers: { cookie } }))).text()
+  const form = /<form method="post">(.*?)<\/form>/s.exec(html)?.[1]
+  const posted: Record<string, string> = form ? Object.fromEntries([...form.matchAll(/<input type="hidden" name="(\w+)" value="([^"]*)">/g)].map((m) => [m[1], m[2]])) : { t: token }
+  const res = await confirmPost(id, new Request(`https://mcp.test/confirm/${id}`, { method: 'POST', headers: { cookie, 'sec-fetch-site': 'same-origin' }, body: new URLSearchParams({ ...posted, decision: 'approve' }) }))
   const text = (await res.text()).replace(/<style>.*<\/style>/s, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
-  return { status: res.status, text }
+  return { status: res.status, text, posted }
 }
 
 export async function quoteAndRequest(c: Client, legs: string[], stake: number, betType = legs.length > 1 ? 'parlay' : 'single') {
