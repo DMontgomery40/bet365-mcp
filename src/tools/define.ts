@@ -88,8 +88,8 @@ export type Annotations = {
  * model infers when to use a tool from its name, its input schema and what it returns, as the
  * most-used MCP servers assume (GitHub, Sentry, Supabase, Playwright: one to three sentences, rules
  * only on tools that write or move money; docs/research/popular-mcp-descriptions.md). The safety
- * class is in `annotations`. No usage examples,
- * no routing to other tools, no emphatic or comparative wording, nothing about other connectors.
+ * class is in `annotations`. No usage examples, no routing to other tools, no emphatic or
+ * comparative wording, nothing about other connectors.
  */
 export interface ToolGuide {
   /** What the tool returns or does, as one sentence. */
