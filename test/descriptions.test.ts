@@ -51,10 +51,16 @@ const guided = TOOLS.filter((t) => t.guide)
 
 // ── Descriptions: each endpoint serves its lab's form ───────────────────────────────────────────
 
+/**
+ * Tools each endpoint lists to a client that sends no capabilities: all 47, less stop_suggestions
+ * where cards are served (generic, Claude and ChatGPT by default); Grok serves no cards by default.
+ */
+const LISTED = { generic: 46, claude: 46, chatgpt: 46, grok: 47 } as const
+
 test("every endpoint serves each tool's guide in its own lab's form", async () => {
   for (const id of LABS) {
     const listed = (await (await onLab(id)).listTools()).tools
-    assert.ok(listed.length >= 44, id)
+    assert.equal(listed.length, LISTED[id], id)
     for (const t of listed) {
       const def = toolByName(t.name)!
       assert.equal(t.description, describeTool(PLATFORMS[id], def), `${id} ${t.name}`)
@@ -268,15 +274,16 @@ test('a client that sends no capabilities gets what it got before, on every endp
   for (const id of LABS) {
     const c = await onLab(id, { legacy: true })
     const seen = await cardsOn(c)
+    assert.equal(seen.names.length, LISTED[id], id)
     if (id === 'grok') {
       assert.equal(seen.ui, undefined, 'grok: text only')
       assert.ok(!seen.resources && !seen.extension)
-      assert.equal(seen.names.length, 45)
+      assert.ok(seen.names.includes('stop_suggestions'))
     } else {
       assert.equal(seen.ui.resourceUri, 'ui://bet365/event.html', id)
       assert.ok(seen.resources && seen.extension, id)
-      assert.equal(seen.names.length, 44, id)
-      assert.equal((await c.listResources()).resources.length, 8, id)
+      // One card per widget, the sports card included.
+      assert.equal((await c.listResources()).resources.length, 9, id)
     }
   }
 })
@@ -305,9 +312,23 @@ test("Grok: Grok Bot's OAuth callback is allowed and selects /mcp/grok", () => {
   assert.equal(defaultResourceFor('https://www.cursor.com/bot/mcp/oauth/callback'), 'https://mcp.test/mcp/grok')
 })
 
+test('a client that omits resource is sent to the endpoint whose profile lists its exact redirect URI, and anything else to /mcp', () => {
+  // Every listed callback selects its own lab's endpoint.
+  for (const id of ['claude', 'chatgpt', 'grok'] as const) for (const uri of PLATFORMS[id].oauthRedirectUris) assert.equal(defaultResourceFor(uri), `https://mcp.test/mcp/${id}`, uri)
+  // Cursor's other clients share Grok Bot's origin and are not Grok.
+  assert.equal(defaultResourceFor('https://www.cursor.com/agents/mcp/oauth/callback'), 'https://mcp.test/mcp')
+  assert.equal(defaultResourceFor('https://www.cursor.com/bot/mcp/oauth/callback/other'), 'https://mcp.test/mcp')
+  // Same origin, different path: no longer enough for any lab.
+  assert.equal(defaultResourceFor('https://claude.ai/some/other/callback'), 'https://mcp.test/mcp')
+  assert.equal(defaultResourceFor('https://chatgpt.com/connector/oauth/abc123'), 'https://mcp.test/mcp')
+  assert.equal(defaultResourceFor('https://grok.com/connectors-oauth-exchange-code'), 'https://mcp.test/mcp', 'without the listed trailing slash')
+  // Loopback (Claude Code), unknown hosts and junk get the generic endpoint.
+  for (const uri of ['http://127.0.0.1:53682/callback', 'https://example.com/cb', 'not a url', '']) assert.equal(defaultResourceFor(uri), 'https://mcp.test/mcp', uri)
+})
+
 test('Claude: money actions ask every time in Claude Code, and the core sports tools load up front; no other endpoint sends these keys', async () => {
   const MONEY = ['place_bet', 'cash_out', 'edit_bet', 'set_auto_cash_out']
-  const CORE = ['search_events', 'get_live_scores', 'get_event_markets', 'get_player_props']
+  const CORE = ['sports_lookup', 'search_events', 'get_live_scores', 'get_event_markets', 'get_player_props']
   for (const capabilities of [CLAUDE_CODE, undefined]) {
     const tools = (await client(PLATFORMS.claude, capabilities ? { capabilities } : { legacy: true })).listTools().then((r) => r.tools)
     for (const t of await tools) {

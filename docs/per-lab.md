@@ -1,6 +1,6 @@
 # Claude, ChatGPT and Grok: what is the same, what differs, and what this server does
 
-Checked **21 November 2026**. "Lab" means the vendor whose assistant hosts the connector: Anthropic (Claude), OpenAI (ChatGPT) and xAI (Grok). Every vendor statement below is quoted from a page opened on 21 November 2026, or from an entry in `docs/research/` with the date that note gives. Where a lab documents nothing, the cell says **not documented**. Nothing here has been tried in a signed-in Claude, ChatGPT or Grok account (see section 17).
+Checked **21 November 2026**. "Lab" means the vendor whose assistant hosts the connector: Anthropic (Claude), OpenAI (ChatGPT) and xAI (Grok). Every vendor statement below is quoted from a page opened on 21 November 2026, or from an entry in `docs/research/` with the date that note gives. Where a lab documents nothing, the cell says **not documented**. Nothing here has been tried in a signed-in Claude, ChatGPT or Grok account (see section 18).
 
 Each lab has more than one product that can call an MCP server, and they do not behave alike:
 
@@ -8,7 +8,7 @@ Each lab has more than one product that can call an MCP server, and they do not 
 - **ChatGPT:** ChatGPT (Chat and Work, web, desktop, mobile, voice), Codex, and the Responses API.
 - **Grok:** grok.com and the Grok apps, Grok Bot (a separate agent product on Cursor's platform), Grok Build (a command-line tool), and the xAI API.
 
-This server gives each lab its own endpoint and profile: `/mcp/claude` (`src/platforms/claude.ts`), `/mcp/chatgpt` (`src/platforms/chatgpt.ts`), `/mcp/grok` (`src/platforms/grok.ts`) and the standard `/mcp` (`src/platforms/generic.ts`). Each profile sets the tools offered, how sign-in starts, what is asked for at sign-in, whether cards are served, vendor `_meta`, limits and redirect URIs (`src/platforms/types.ts`). Everything else is shared.
+This server gives each lab its own endpoint and profile: `/mcp/claude` (`src/platforms/claude.ts`), `/mcp/chatgpt` (`src/platforms/chatgpt.ts`), `/mcp/grok` (`src/platforms/grok.ts`) and the standard `/mcp` (`src/platforms/generic.ts`). Each profile sets the tools offered, how sign-in starts, what is asked for at sign-in, whether cards are served and whose word decides it, the server instructions, the form tool descriptions are served in, vendor `_meta`, limits and redirect URIs (`src/platforms/types.ts`). Everything else is shared.
 
 The older per-lab notes (`docs/research/anthropic.md`, `openai.md`, `xai.md`, 2026-11-20) each open with a dated list of what this page and the two 2026-11-21 notes (`mcp-protocol.md`, `plugin-formats.md`) correct in them.
 
@@ -16,15 +16,15 @@ The older per-lab notes (`docs/research/anthropic.md`, `openai.md`, `xai.md`, 20
 
 | | Claude | ChatGPT | Grok | This server |
 |---|---|---|---|---|
-| **1. Where a custom connector works** | Web, Desktop, Cowork; mobile apps use it, adding one there is beta; voice mode uses it; Claude Code inherits claude.ai connectors | Web, desktop, mobile, voice ("Live"), Codex; adding a custom server is web only; Business/Enterprise rules differ | grok.com, iOS, Android; Grok Bot separately; voice and the X app not documented | One endpoint per lab; same tools on every surface of a lab |
+| **1. Where a custom connector works** | Web, Desktop, Cowork; mobile apps use it, adding one there is beta; voice mode uses it; Claude Code inherits claude.ai connectors | Web, desktop, mobile, voice ("Live"), Codex; adding a custom server is web only; Business/Enterprise rules differ | grok.com, iOS, Android; Grok Bot separately; voice and the X app not documented | One endpoint per lab; same tools on every surface of a lab, plus `stop_suggestions` where no cards are served |
 | **2. A server on a private network** | MCP tunnels: research preview, Enterprise by request | Secure MCP Tunnel for private use; not for public submission | Rejected; must be public | Committed packages point at an internal host none of the three can reach |
 | **3. Protocol and transport** | Streamable HTTP, legacy SSE; hosted apps document 2025 auth specs only; Claude Code v2 adds 2026-07-28 | Streamable HTTP (SSE for custom); 2026-07-28 or `initialize`; registered servers need 2026-07-28 for forms | Streamable HTTP and SSE; revision not documented | One stateless handler answers 2026-07-28 and 2025-era clients |
 | **4. How sign-in starts** | HTTP 401 with `WWW-Authenticate`, per protected tool ("lazy") | Tool result `isError` with `_meta["mcp/www_authenticate"]` plus per-tool `securitySchemes` | "complete any required authentication"; nothing more documented | Claude: 401 per tool. ChatGPT: challenge in result. Grok: sign-in first |
 | **5. Client registration, redirect** | DCR, or CIMD when advertised; `https://claude.ai/api/mcp/auth_callback` | CIMD preferred, DCR, or provided; `https://chatgpt.com/connector_platform_oauth_redirect` with RFC 9207 | Not documented by xAI; third-party and Cursor evidence only | Dev server advertises CIMD, `none`, `iss`; one listed callback per lab |
 | **6. Scopes, step-up, refresh** | `scope` on the 401; 403 `insufficient_scope` step-up; refresh on 401 and up to 5 minutes early | Scopes in `securitySchemes`; OIDC scopes requested by default; step-up not documented | Not documented | Everything asked at first sign-in on every profile; step-up built, off |
-| **7. How the model comes to call a tool** | Tool access: Auto (default), Always available, On demand (search); no need to name the app | "automatically uses your installed plugins when they're relevant", or `@` mention; metadata decides | "automatically whenever your questions relate to that service"; `@` in Automations | Same tool names and descriptions for all three |
-| **8. Server `instructions`** | Hosted apps: not documented. Claude Code: loaded at start, cut at 4,096 characters | Read since 2026-05-26; "first 512 characters" | Not documented | One shared string, rules first (`src/server.ts`) |
-| **9. Cards (MCP Apps)** | Web, Desktop, Cowork, iOS, Android; not Claude Code; no purchases in views | Supported ("fully compatible"); some views by surface; `openai/*` aliases | grok.com shows "connector apps", build not documented; Grok Bot shows "MCP App" cards | Cards on Claude and ChatGPT; Grok text only |
+| **7. How the model comes to call a tool** | Tool access: Auto (default), Always available, On demand (search); no need to name the app | "automatically uses your installed plugins when they're relevant", or `@` mention; metadata decides | "automatically whenever your questions relate to that service"; `@` in Automations | Same tool names; each description in its lab's form (section 7) |
+| **8. Server `instructions`** | Hosted apps: not documented. Claude Code: loaded at start, cut at 4,096 characters | Read since 2026-05-26; "first 512 characters" | Not documented | Per lab: Claude categories first; ChatGPT sequence and rules in 512; Grok and `/mcp` the MCP specification's form |
+| **9. Cards (MCP Apps)** | Web, Desktop, Cowork, iOS, Android; not Claude Code; no purchases in views | Supported ("fully compatible"); some views by surface; `openai/*` aliases | grok.com shows "connector apps", build not documented; Grok Bot shows "MCP App" cards | Claude and `/mcp`: negotiated, cards by default; ChatGPT: always; Grok: negotiated, text by default |
 | **10. What the model sees** | Claude Code: `structuredContent` as JSON instead of `content`; hosted apps not documented | `content` and `structuredContent`; result `_meta` hidden from the model | Not documented for grok.com | Prose in `content`, data in `structuredContent`, card-only data in `_meta` |
 | **11. Write actions** | Annotations drive prompts; Allow once / Always allow; directory says destructive tools always prompt | Tools without `readOnlyHint` treated as writes; four permission levels | grok.com: not documented. Grok Bot: Auto Review. API: no approval | Every tool carries all five hints; bets approved off-chat, never by these prompts |
 | **12. Asking mid-call (elicitation)** | Hosted apps: not documented. Claude Code: form and URL | Form, via OpenAI's extension; URL mode not documented; not on iOS/Android | Not documented | URL mode for approvals, form for opt-ins, only when declared; else a link |
@@ -32,7 +32,8 @@ The older per-lab notes (`docs/research/anthropic.md`, `openai.md`, `xai.md`, 20
 | **14. Over time** | Cowork scheduled tasks use connectors; Events: no | Scheduled and event-triggered tasks; Events: webhook only | Automations use connectors; Events: no | Alerts kept by bet365; Events not built |
 | **15. Search beside the connector** | Web search, also in voice | Web search, also in voice | Web and X search on grok.com; filters only on the API | Team-news skill uses the host's own search |
 | **16. Directory position for a sportsbook** | Policy §4.A: needs human-in-the-loop, or written permission; checklist line stricter | Guidelines §5.2 lists "sportsbook wagers"; Usage Policies list "real money gambling"; case-by-case exceptions exist | AUP: comply with regulations; no gambling term found; marketplace listing "coming soon" | Prototype everywhere; `listing` text per profile |
-| **17. Tried signed in** | No | No | No | Nothing installed anywhere |
+| **17. A sports question** | Hosted apps: card; Claude Code: lines in `content`, but its model reads `structuredContent` | Card always; prices hidden from the model | grok.com: lines in text; Grok Bot: card if it declares MCP Apps | `sports_lookup`: facts to the model; prices on the card, or main lines in text where no card is served |
+| **18. Tried signed in** | No | No | No | Nothing installed anywhere |
 
 ---
 
@@ -47,7 +48,7 @@ OpenAI's pages disagree on who may add a custom server. The help article says "C
 
 **Same:** every lab calls the server from its own cloud, not from the customer's device (Claude: "Claude connects to your remote MCP server from Anthropic's cloud infrastructure" (custom connectors); ChatGPT publishes egress ranges and a client certificate (`openai.md` §3.1); Grok: `xai.md` §6). So the request's IP address never says where the customer is.
 
-**This server:** one endpoint per lab (`src/http/mcp.ts`, `handleMcp`); the tool set is per lab (`tools` in each profile), the same for every surface of that lab. Location comes from the account and the location provider, not the request (`src/tools/define.ts`, `availabilityFor`). **Not handled yet:** a lab's surfaces cannot be told apart on one endpoint, except that the generic `/mcp` reads the client's declared card support (section 9).
+**This server:** one endpoint per lab (`src/http/mcp.ts`, `handleMcp`); the tool set is per lab (`tools` in each profile), the same for every surface of that lab. Location comes from the account and the location provider, not the request (`src/tools/define.ts`, `availabilityFor`). **Not handled yet:** a lab's surfaces cannot be told apart on one endpoint, except by the card support a client declares, which `/mcp`, `/mcp/claude` and `/mcp/grok` read (section 9).
 
 ## 2. A server on a private network
 
@@ -87,7 +88,7 @@ OpenAI's pages disagree on who may add a custom server. The help article says "C
 
 **Grok.** xAI publishes **no** redirect URI or registration method (`mcp-protocol.md`, Not verified 6). Evidence outside xAI's docs: third-party pull requests report DCR with redirect `https://grok.com/connectors-oauth-exchange-code/` (`xai.md` §5.2). Cursor's client metadata document, opened today at `https://cursor.com/oauth/mcp-client.json`, lists that same grok.com URI among its `redirect_uris`, beside `https://www.cursor.com/bot/mcp/oauth/callback` for Grok Bot, with `token_endpoint_auth_method` `none`; so grok.com may also arrive as a CIMD client. Neither is an xAI statement.
 
-**This server:** the development authorization server advertises `client_id_metadata_document_supported: true`, `token_endpoint_auth_methods_supported: ['none']` and `authorization_response_iss_parameter_supported: true` (`src/auth/devServer.ts`), which is what Claude's CIMD choice and ChatGPT's stable callback need. Each profile lists the callbacks it expects (`oauthRedirectUris`), used to pick an endpoint when a client omits `resource` (`defaultResourceFor`). **Not handled yet:** Grok Bot's Cursor callback is not in `src/platforms/grok.ts`; `https://claude.com/api/mcp/auth_callback` in `src/platforms/claude.ts` is undocumented.
+**This server:** the development authorization server advertises `client_id_metadata_document_supported: true`, `token_endpoint_auth_methods_supported: ['none']` and `authorization_response_iss_parameter_supported: true` (`src/auth/devServer.ts`), which is what Claude's CIMD choice and ChatGPT's stable callback need. Each profile lists the callbacks it expects (`oauthRedirectUris`), used to pick an endpoint when a client omits `resource` (`defaultResourceFor`). Grok's lists both the grok.com callback and Grok Bot's Cursor callback. The whole redirect URI is compared, not its origin, so Cursor's other callbacks on the same origin get `/mcp`, not `/mcp/grok`. **Not handled yet:** `https://claude.com/api/mcp/auth_callback` in `src/platforms/claude.ts` is undocumented.
 
 ## 6. Scopes, step-up and token refresh
 
@@ -107,7 +108,16 @@ OpenAI's pages disagree on who may add a custom server. The help article says "C
 
 **Grok.** "Once connected, Grok can use the connector's tools automatically whenever your questions relate to that service." ([Connectors](https://docs.x.ai/grok/connectors)). Automations: "type @ to mention a connector, and Grok uses it on every run" (`plugin-formats.md` 3a). API: "When you configure a Remote MCP Tool without specifying `allowed_tools`, all tool definitions exposed by the MCP server are automatically injected into the model's context." ([Remote MCP](https://docs.x.ai/developers/tools/remote-mcp)); tool caps on the API are 350 or 1000 depending on the page (`xai.md` §6). Tool search on grok.com: **not documented**.
 
-**This server:** the same names, titles and descriptions on every endpoint (`src/tools/`), 45 tools (44 where cards are served). **Not handled yet:** no per-lab wording; Claude's and ChatGPT's search-based loading means the description's first words carry the weight. Tool descriptions are being researched separately.
+**This server:** the same tool names and titles on every endpoint: 47 tools, 46 on a request served cards (section 9). Each tool's description is written once, in parts (`ToolGuide` in `src/tools/define.ts`: what it returns, when to use it, two or three things a customer might say, caveats, what it is not for, what to call next), and each profile's `describe` puts them together in the form its lab documents. The research behind the forms is `docs/research/tool-descriptions.md` and `tool-selection-evidence.md`.
+
+| | Form served | Limits kept | Sources |
+|---|---|---|---|
+| Claude (`/mcp/claude`) | What it returns; "Use it when …, for example …"; caveats; "It does not cover …"; what next | Three to five sentences ("Aim for at least 3–4 sentences"); 4,096 characters, Claude Code's cut for tools loaded up front (16,384 for tools found by search) | [review criteria](https://claude.com/docs/connectors/building/review-criteria), [Claude Code MCP](https://code.claude.com/docs/en/mcp), [define tools](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools), [tool search](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool) |
+| ChatGPT (`/mcp/chatgpt`) | "Use this when …, for example …"; what it returns; caveats; "Do not use for …"; what next; one line | No length documented; no control characters or line separators | [Optimize Metadata](https://developers.openai.com/plugins/guides/optimize-metadata), [Define tools](https://developers.openai.com/plugins/plan/tools), [Plugin guidelines](https://developers.openai.com/plugins/plugin-guidelines) 6.1, [submission errors](https://developers.openai.com/plugins/deploy/submission-errors) |
+| Grok (`/mcp/grok`) | What it returns; "Use when …"; caveats; "Not for …"; what next; no examples, since every description sits in the model's context | Not documented | [Remote MCP](https://docs.x.ai/developers/tools/remote-mcp), [function calling](https://docs.x.ai/developers/tools/function-calling) |
+| Any host (`/mcp`) | What it returns; "Use it when …"; "For example: …"; caveats; "Not for …"; what next | None in the specification | [MCP tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), [MCP schema](https://modelcontextprotocol.io/specification/2026-07-28/schema) |
+
+The five tools that answer sports questions say in their text where one stops and the next starts: `sports_lookup` is for a question about a sport, team, player, fixture or score, answered with the facts and bet365's card; `search_events`, `get_live_scores`, `get_event_markets` and `get_player_props` are for odds, a list of games or a particular market given as text, or a bet slip. On `/mcp/claude` those five carry `anthropic/alwaysLoad`, so Claude Code loads them up front rather than through tool search. `test/descriptions.test.ts` holds each form, each limit and the wording no lab accepts (emphasis, "prefer", "best", references to other connectors, promotional terms outside the promotions tools). **Not handled yet:** no form has been measured for triggering in a host; `test/triggering/` is an offline proxy until one can be (section 18).
 
 ## 8. Server `instructions`
 
@@ -117,7 +127,13 @@ OpenAI's pages disagree on who may add a custom server. The help article says "C
 
 **Grok.** **Not documented** for grok.com or the API; the API has a separate `server_description`, "A description of what the server provides" ([Remote MCP](https://docs.x.ai/developers/tools/remote-mcp)).
 
-**This server:** one `SERVER_INSTRUCTIONS` for all (`src/server.ts`), rules first for ChatGPT's 512 characters. Being researched separately.
+**This server:** each profile has its own `instructions`, built from shared pieces in `src/platforms/text.ts` (what the connector covers, the sequence for a sports question, the rules that protect the customer, housekeeping) so the rules read the same everywhere:
+
+- **Claude:** the categories, then "Search them when the customer asks about a sport, team, player, fixture or score, or about their bets, bet365 account, alerts or gambling limits", then the sequence, the rules and housekeeping. Claude Code: "What category of tasks your tools handle; When Claude should search for your tools", cut at 4,096 characters ([Claude Code MCP](https://code.claude.com/docs/en/mcp)).
+- **ChatGPT:** the short sports sequence and the rules first, inside the first 512 characters, then the categories and housekeeping, on one line ([Build an MCP server](https://developers.openai.com/plugins/build/mcp-server)).
+- **Grok and `/mcp`:** the MCP specification's form, "This server provides …", then the sequence, the rules and housekeeping ([server/discover](https://modelcontextprotocol.io/specification/2026-07-28/server/discover)). The same text on both, since xAI documents nothing about `instructions`.
+
+`test/descriptions.test.ts` holds each order and limit. **Not handled yet:** whether the hosted Claude apps or grok.com pass `instructions` to the model.
 
 ## 9. Cards (MCP Apps)
 
@@ -129,7 +145,16 @@ OpenAI's pages disagree on who may add a custom server. The help article says "C
 
 **Same:** the standard `ui://` resource, `text/html;profile=mcp-app` and `_meta.ui.resourceUri` are what Claude and ChatGPT read.
 
-**This server:** `widgets: 'mcp-apps'` on Claude, ChatGPT and generic; `'none'` on Grok (`src/server.ts`, `buildServer`). ChatGPT alone gets `openai/*` resource keys and `CHATGPT_UI_DOMAIN`. Cards never place bets (`widgets/main.ts`). On Grok, offers ride on text instead (`src/suggestions.ts`). **Not handled yet:** Claude Code shares `/mcp/claude` and gets card metadata it ignores, and so loses the text offers and `stop_suggestions`; Grok Bot shares `/mcp/grok` and gets no cards.
+**This server:** each profile sets a default (`widgets`) and whose word decides (`cardMode`); `cardsFor` in `src/platforms/index.ts` gives the answer for each request, read in `src/http/mcp.ts` from the client capabilities a 2026-07-28 request carries.
+
+| | `widgets` | `cardMode` | What a request is served |
+|---|---|---|---|
+| Claude | `'mcp-apps'` | `'negotiate'` | Cards when the client declares MCP Apps, or sends no capabilities (2025-era); none when it sends capabilities without MCP Apps (Claude Code on 2026-07-28) |
+| ChatGPT | `'mcp-apps'` | `'always'` | Cards whatever the client declares: ChatGPT also reads its own `openai/*` keys, which a capabilities check would not see |
+| Grok | `'none'` | `'negotiate'` | Cards only when the client declares MCP Apps (Grok Bot, if it does); text otherwise |
+| `/mcp` | `'mcp-apps'` | `'negotiate'` | As Claude |
+
+Everything that depends on cards follows the answer: card metadata on tools, the nine `ui://` resources and the declared extension; `stop_suggestions`, listed only on a request served none (47 tools against 46); the text offers (`src/suggestions.ts`); and what `sports_lookup` puts in its text (section 17). ChatGPT alone gets `openai/*` resource keys and `CHATGPT_UI_DOMAIN`. Cards never place bets (`widgets/main.ts`). **Not handled yet:** what grok.com declares, and whether it renders a `ui://` card; whether Grok Bot declares MCP Apps.
 
 ## 10. What the model sees of a result
 
@@ -151,7 +176,7 @@ OpenAI's pages disagree on who may add a custom server. The help article says "C
 
 **Same:** all three let the customer turn a prompt off, so none is a control this server can rely on.
 
-**This server:** every tool sends `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint` (`src/tools/define.ts`, `src/server.ts`). Bets, cash outs and edits are approved by the customer outside the chat and checked by the server (`src/tools/betting.ts`); that is the same on every lab. **Not handled yet:** `anthropic/requiresUserInteraction` is not sent.
+**This server:** every tool sends `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint` (`src/tools/define.ts`, `src/server.ts`). Bets, cash outs and edits are approved by the customer outside the chat and checked by the server (`src/tools/betting.ts`); that is the same on every lab. On `/mcp/claude`, `anthropic/requiresUserInteraction` is sent on `place_bet`, `cash_out`, `edit_bet` and `set_auto_cash_out` (`src/platforms/claude.ts`): Claude Code reads it; the hosted apps are not documented to.
 
 ## 12. Asking the customer for input mid-call (elicitation)
 
@@ -173,7 +198,7 @@ OpenAI's pages disagree on who may add a custom server. The help article says "C
 
 **Same:** none of the three documents loading skills from a connector over MCP (`mcp-protocol.md` H6). Every lab reads a skill's `name` and `description` first.
 
-**This server:** five skills in `skills/`, packaged per lab by `npm run plugins` into `platform-packages/mcp-claude/plugin`, `mcp-openai/plugin` and `mcp-grok/plugin` (`docs/plugins.md`). Not served over MCP.
+**This server:** six skills in `skills/` (`bet365-sports-questions` among them), packaged per lab by `npm run plugins` into `platform-packages/mcp-claude/plugin`, `mcp-openai/plugin` and `mcp-grok/plugin` (`docs/plugins.md`). Not served over MCP.
 
 ## 14. Things that run over time
 
@@ -207,13 +232,29 @@ These are the texts. None of them is quoted here as a ban where it describes app
 
 **This server:** every profile offers all tools to synthetic development accounts and keeps the narrower sets commented out (`tools` in each profile); the position per lab is in each profile's `listing`.
 
-## 17. What has not been tried in a signed-in account
+## 17. A sports question: card or text lines
+
+The product decision: anyone who has installed the connector gets bet365 on a question about a sport, a team, a player, a fixture or a score. The assistant answers normally and bet365's card appears beside the answer. A line on a game is public information, shown to everyone, signed in or not, with in-play prices when the game is live. One tool does this, `sports_lookup` (`src/tools/lookup.ts`); when the card carries no markets is in `src/sportsCards.ts`.
+
+**The same on every lab.** The facts (who plays whom, when in the customer's time zone, the score and clock when live, other games a team name matches) go in `content` and in `structuredContent`; neither holds a price. On a request served cards, the markets go to the card only, in result `_meta["com.bet365/card"]`, and the text says the card is shown and that prices are given only if asked. On a request served none, up to five main lines, with selection ids and where to get more, go into `content`. The first time a signed-in customer is shown markets, the text says once that `stop_sports_cards` turns them off, worded for a card or for lines. The server instructions on every endpoint give the sequence (section 8), and the `bet365-sports-questions` skill gives it in full (section 13).
+
+**Claude.** Hosted apps: the card, when the request declares MCP Apps or sends no capabilities. "When a connected service offers an interactive interface that handles your request, like an MCP app, Claude will use it" ([interactive connectors](https://support.claude.com/en/articles/13454812-use-interactive-connectors-in-claude)), and each call mounts a new card (`tool-descriptions.md` A4). What the model reads of a server tool's result in the hosted apps, and where the card sits beside Claude's answer: **not documented** (section 10; A4). Claude Code: served no cards, so the lines go into `content`. But Claude Code gives the model `structuredContent` instead of `content` when a result has both ([MCP Apps quickstart](https://claude.com/docs/connectors/building/mcp-apps/quickstart), section 10), and `structuredContent` carries no prices, so in Claude Code the model may see neither the lines nor the first-time notice. Not tried. Claude Code loads `sports_lookup` up front (`anthropic/alwaysLoad`, section 7).
+
+**ChatGPT.** Always the card (`cardMode: 'always'`). It comes first: "Inline surfaces currently always appear before the generated model response", and the reply after it should avoid "content that is redundant with the card" (UI guidelines, `tool-descriptions.md` B4). Result `_meta` is "Delivered only to the component. Hidden from the model." ([Reference](https://developers.openai.com/plugins/reference)), so the model has the facts and not the prices. **Not documented:** whether ChatGPT calls an installed plugin for a sports question without an `@` mention (`tool-descriptions.md` B2), and on which surfaces the card renders (section 1).
+
+**Grok.** grok.com: the lines in text, unless its requests declare MCP Apps. Whether they do, whether a `ui://` card renders, and what the model reads of a result: **not documented** (sections 9 and 10). Grok Bot: the card, if it declares MCP Apps ("Apps that a connector returns inside its answer show as interactive cards in the chat", [Grok Bot changelog](https://x.ai/changelog/bot)). xAI API: the result in an `mcp_call` output item (`xai.md` §2.3), with no card.
+
+**`/mcp`:** the card when the client declares MCP Apps or sends no capabilities; the lines in text otherwise.
+
+**Not known on any lab:** whether the model calls `sports_lookup` for a sports question that has no betting words. Nothing published measures this in any of the three hosts (`tool-selection-evidence.md`, "What I looked for and could not find"). Until it can be tried signed in, `test/triggering/` is a proxy: each lab's own model family is shown exactly what that lab's endpoint serves and asked which tool it would call first for each of a fixed set of customer messages. That measures the text, not the host.
+
+## 18. What has not been tried in a signed-in account
 
 Nothing below has been tried; each is the next test, by lab.
 
-- **Claude:** a custom connector on claude.ai: whether the per-tool 401 shows the Connect card and retries; 403 step-up; whether the hosted apps send 2026-07-28 or any `elicitation` capability; whether they read `instructions`; cards on iOS and Android; how Tool access "Auto" picks this connector; whether Claude Code at `/mcp/claude` behaves as a text host.
-- **ChatGPT:** "Add custom MCP server" on web: the result challenge and account-linking UI; `noauth` tools before sign-in; whether a second challenge steps up scopes; card rendering on web, desktop and mobile; `openai/widgetAccessible` card calls; standard and OpenAI form elicitation; URL-mode elicitation; the permission levels on `place_bet`; the plugin ZIP upload.
-- **Grok:** grok.com custom connector: which registration and redirect it uses against this server; whether it handles 401 per tool; whether a `ui://` card renders; whether it reads `instructions`; any confirmation before write tools; Grok Bot against `/mcp/grok`; a grok.com skill upload.
+- **Claude:** a custom connector on claude.ai: whether the per-tool 401 shows the Connect card and retries; 403 step-up; whether the hosted apps send 2026-07-28 or any `elicitation` capability; whether they read `instructions`; cards on iOS and Android; how Tool access "Auto" picks this connector; whether Claude Code at `/mcp/claude` behaves as a text host, and whether its model sees `sports_lookup`'s lines (`content`) or only `structuredContent`; whether the hosted apps call `sports_lookup` for a sports question with no betting words, and show its card beside the answer.
+- **ChatGPT:** "Add custom MCP server" on web: the result challenge and account-linking UI; `noauth` tools before sign-in; whether a second challenge steps up scopes; card rendering on web, desktop and mobile; `openai/widgetAccessible` card calls; standard and OpenAI form elicitation; URL-mode elicitation; the permission levels on `place_bet`; the plugin ZIP upload; whether ChatGPT calls `sports_lookup` for a sports question without an `@` mention, and where its card renders.
+- **Grok:** grok.com custom connector: which registration and redirect it uses against this server; whether it handles 401 per tool; whether a `ui://` card renders; whether it reads `instructions`; any confirmation before write tools; Grok Bot against `/mcp/grok`, and whether it declares MCP Apps; what grok.com's requests declare, and whether `sports_lookup`'s lines reach the answer; a grok.com skill upload.
 
 ## Sources opened on 21 November 2026 for this page
 

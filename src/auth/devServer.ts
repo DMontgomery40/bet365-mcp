@@ -38,18 +38,15 @@ const platformForResource = (resource: string) => Object.values(PLATFORMS).find(
 /**
  * Stopgap endpoint selection when a client omits the RFC 8707 `resource` parameter
  * (https://www.rfc-editor.org/rfc/rfc8707.html; MCP clients MUST send `resource=`, see
- * docs/research/mcp-protocol.md, B4). Tokens stay bound to one endpoint, so a platform's own
- * redirect origin selects that platform's endpoint and anything else gets `/mcp`.
+ * docs/research/mcp-protocol.md, B4). Tokens stay bound to one endpoint, so a redirect URI that a
+ * platform lists, exactly as listed, selects that platform's endpoint, and anything else gets `/mcp`.
+ * The whole URI is compared, not its origin: Grok's profile lists Grok Bot's callback on Cursor's
+ * origin, and Cursor's other clients there must not be sent to /mcp/grok. ChatGPT's per-connector
+ * `/connector/oauth/{callback_id}` callbacks, used only without RFC 9207 `iss`, which this server
+ * advertises, therefore get `/mcp` too.
  */
 export function defaultResourceFor(redirectUri: string): string {
-  const origin = (u: string) => {
-    try {
-      return new URL(u).origin
-    } catch {
-      return null
-    }
-  }
-  const platform = Object.values(PLATFORMS).find((pf) => pf.id !== 'generic' && pf.oauthRedirectUris.some((u) => origin(u) === origin(redirectUri)))
+  const platform = Object.values(PLATFORMS).find((pf) => pf.id !== 'generic' && pf.oauthRedirectUris.includes(redirectUri))
   return platform ? `${config.mcpUrl}/${platform.id}` : config.mcpUrl
 }
 

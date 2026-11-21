@@ -3,13 +3,14 @@
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
-import { PLATFORMS, call, connect, customer, getStore, odds, providers, reset, sandbox, tokenFor, type Result } from './helpers'
-import { CARD_META_KEY, servesCards, sportsLookup, stopSportsCards } from '../src/tools/lookup'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { PLATFORMS, call, connect, customer, getStore, handleMcp, odds, providers, reset, sandbox, tokenFor, type Profile, type Result } from './helpers'
+import { CARD_META_KEY, sportsLookup, stopSportsCards } from '../src/tools/lookup'
 import { allowSportsCardsAgain, quietSportsCards, sportsCardsHeld } from '../src/sportsCards'
 import { allowSuggestionsAgain } from '../src/suggestions'
 import { showPrice } from '../src/canonical/price'
 import type { Caller } from '../src/providers/types'
-import type { ToolContext } from '../src/tools/define'
+import { cardsOf, describeTool, type ToolContext } from '../src/tools/define'
 
 const EVENTS = odds.events.map((e) => ({ ...e }))
 const CAPS = { ...odds.capabilities }
@@ -166,12 +167,12 @@ test('where no card is served, the text carries the main lines in the customer�
   assert.match(list.content[0].text, /Las Vegas Raiders @ Denver Broncos: Money Line: Raiders 9\/2 \[E1\|ml\|away\]/)
 })
 
-test('whether a card is served follows the per-request flag when the context has one, and the profile until then', async () => {
+test("whether a card is served follows the request's negotiated answer, and the profile's default where the tool runs outside the server", async () => {
   const base = { caller: null, providers } as unknown as ToolContext
-  assert.equal(servesCards({ ...base, platform: PLATFORMS.generic }), true)
-  assert.equal(servesCards({ ...base, platform: PLATFORMS.grok }), false)
-  assert.equal(servesCards({ ...base, platform: PLATFORMS.generic, cards: false } as ToolContext), false)
-  assert.equal(servesCards({ ...base, platform: PLATFORMS.grok, cards: true } as ToolContext), true)
+  assert.equal(cardsOf({ ...base, platform: PLATFORMS.generic }), true)
+  assert.equal(cardsOf({ ...base, platform: PLATFORMS.grok }), false)
+  assert.equal(cardsOf({ ...base, platform: PLATFORMS.generic, cards: false }), false)
+  assert.equal(cardsOf({ ...base, platform: PLATFORMS.grok, cards: true }), true)
   const textOnly = await direct({ teamName: 'broncos' }, { cards: false })
   assert.match(textOnly.content[0].text, /Broncos 1\.16 \[E1\|ml\|home\]/, 'decimal for someone not signed in')
   assert.equal(card(textOnly), undefined)
@@ -415,20 +416,31 @@ test('no promotion, boost or bonus bet ever reaches the card or the text', async
   assert.deepEqual(touched, [], 'the promotions service is never asked')
 })
 
-test('the two tools’ titles and descriptions are plain: no emphasis, nothing about preferring them, three to five sentences', async () => {
+test('the two tools’ titles and the descriptions every lab is served are plain: no emphasis, nothing about preferring them, three to five sentences', async () => {
   for (const t of [sportsLookup, stopSportsCards]) {
-    const text = `${t.title} ${t.description}`
-    assert.doesNotMatch(text, /\b(always|must|best|official|prefer|instead of|only tool|any question)\b|[A-Z]{4,}/)
-    const sentences = t.description.split(/(?<=\.)\s+/).length
-    assert.ok(sentences >= 3 && sentences <= 5, `${t.name}: ${sentences} sentences`)
-    assert.match(t.description, /bet365's/)
+    assert.ok(t.guide && !t.description, `${t.name} is written as a guide`)
+    for (const platform of Object.values(PLATFORMS)) {
+      const served = describeTool(platform, t)
+      const text = `${t.title} ${served}`
+      assert.doesNotMatch(text, /\b(always|must|best|official|prefer|instead of|only tool|any question)\b|[A-Z]{4,}/, `${platform.id} ${t.name}`)
+      // Three to five sentences, as Claude's form aims for; /mcp's form gives the examples a sentence of their own.
+      const sentences = served.split(/(?<=\.)\s+/).length - (platform.id === 'generic' ? 1 : 0)
+      assert.ok(sentences >= 3 && sentences <= 5, `${platform.id} ${t.name}: ${sentences} sentences`)
+      assert.match(served, /bet365's/)
+    }
   }
+  // sports_lookup says what it is for and where odds, lists, markets and slips go; each of those says the reverse.
+  const lookupText = describeTool(PLATFORMS.generic, sportsLookup)
+  for (const name of ['get_event_markets', 'search_events', 'get_player_props']) assert.ok(lookupText.includes(name), `sports_lookup names ${name}`)
   assert.equal(sportsLookup.scope, null)
   assert.equal(sportsLookup.optionalAuth, true)
   assert.equal(sportsLookup.annotations.readOnlyHint, true)
-  // ChatGPT sends a signed-in customer's token to both, and asks nobody to sign in for either.
+  // ChatGPT sends a signed-in customer's token to both, and asks nobody to sign in for either; the
+  // oauth2 alternative names what each touches when signed in (src/platforms/chatgpt.ts, OPTIONAL_SCOPES).
   const gpt = (await (await connect({ platform: PLATFORMS.chatgpt })).listTools()).tools
-  for (const name of ['sports_lookup', 'stop_sports_cards']) assert.deepEqual((gpt.find((t) => t.name === name)!._meta as any).securitySchemes, [{ type: 'noauth' }, { type: 'oauth2', scopes: [] }])
+  const schemes = (name: string) => (gpt.find((t) => t.name === name)!._meta as any).securitySchemes
+  assert.deepEqual(schemes('sports_lookup'), [{ type: 'noauth' }, { type: 'oauth2', scopes: ['account:read'] }])
+  assert.deepEqual(schemes('stop_sports_cards'), [{ type: 'noauth' }, { type: 'oauth2', scopes: ['account:preferences'] }])
   assert.equal((gpt.find((t) => t.name === 'sports_lookup')!._meta as any)['openai/outputTemplate'], 'ui://bet365/sports.html')
 })
 
@@ -440,4 +452,49 @@ test('prices on the card are shown as the customer reads them, and the text with
   const text = await direct({ teamName: 'broncos' }, { caller: caller('fmt1'), cards: false })
   const home = card(r)!.markets.E1[0].selections.find((s: any) => s.side === 'home')
   assert.ok(text.content[0].text.includes(`Broncos ${showPrice(home.price, 'american')} [E1|ml|home]`), text.content[0].text)
+})
+
+// ── Each endpoint follows the client's word on cards ─────────────────────────────────────────
+
+/** A 2026-07-28 client that sends these capabilities with every request. */
+async function clientWith(platform: Profile, capabilities: Record<string, unknown>, token?: string) {
+  const path = platform.id === 'generic' ? '/mcp' : `/mcp/${platform.id}`
+  const fetchImpl = async (input: string | URL | Request, init?: RequestInit) => {
+    const req = new Request(input, init)
+    if (token) req.headers.set('authorization', `Bearer ${token}`)
+    return handleMcp(req, platform)
+  }
+  const c = new Client({ name: 'test', version: '1.0.0' }, { capabilities, versionNegotiation: { mode: 'auto' } } as never)
+  await c.connect(new StreamableHTTPClientTransport(new URL(`https://mcp.test${path}`), { fetch: fetchImpl as never }))
+  return c
+}
+
+test('the lookup, its lines and the first-time notice follow the answer negotiated on each endpoint', async () => {
+  const APPS = { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } }
+  const CLAUDE_CODE = { elicitation: { form: {}, url: {} } }
+  const CARD_NOTICE = /The customer can ask to stop seeing bet365 cards on sports questions: stop_sports_cards turns them off\./
+  const TEXT_NOTICE = /The customer can ask to stop seeing bet365's prices with sports answers: stop_sports_cards turns them off\./
+  const asText = (r: Result, label: string) => {
+    assert.equal(card(r), undefined, `${label}: no card data`)
+    assert.equal(r.structuredContent!.markets.shownOn, 'text', label)
+    assert.match(r.content[0].text, /bet365's main lines:\nMoney Line: Raiders .* \[E1\|ml\|away\]/, label)
+    assert.match(r.content[0].text, TEXT_NOTICE, label)
+    assert.doesNotMatch(r.content[0].text, CARD_NOTICE, label)
+  }
+  // A Claude Code style client on /mcp/claude: no MCP Apps declared, so the lines come as text.
+  await customer('neg1')
+  asText(await lookup(await clientWith(PLATFORMS.claude, CLAUDE_CODE, tokenFor('neg1', 'claude')), { teamName: 'broncos' }), 'claude code')
+  // A client with no card support on /mcp: the same.
+  await customer('neg2')
+  asText(await lookup(await clientWith(PLATFORMS.generic, {}, tokenFor('neg2')), { teamName: 'broncos' }), 'generic, no cards')
+  // A client that declares MCP Apps on /mcp/grok: the card, and no prices in the text.
+  await customer('neg3')
+  const grok = await lookup(await clientWith(PLATFORMS.grok, APPS, tokenFor('neg3', 'grok')), { teamName: 'broncos' })
+  assert.equal(grok.structuredContent!.markets.shownOn, 'card')
+  assert.ok(card(grok)!.markets.E1.length, 'the card carries the markets')
+  assert.doesNotMatch(grok.content[0].text, /E1\|ml/)
+  assert.match(grok.content[0].text, CARD_NOTICE)
+  // The hosted Claude apps declaring MCP Apps get the card too.
+  await customer('neg4')
+  assert.equal((await lookup(await clientWith(PLATFORMS.claude, APPS, tokenFor('neg4', 'claude')), { teamName: 'broncos' })).structuredContent!.markets.shownOn, 'card')
 })

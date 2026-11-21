@@ -47,9 +47,10 @@ export const searchEvents = defineTool({
   guide: {
     returns:
       "Upcoming and live games on bet365, found by team, league or sport: who plays whom, the competition, the start time in the customer's time zone (UTC when not signed in) or LIVE once it has started, and the headline odds",
-    when: 'the customer asks when a team plays next, who they play, what time a game starts, or what games are on in a league or sport',
-    examples: ['when do the Broncos play next', 'what NBA games are on tonight', 'who are Man City playing this weekend'],
-    caveats: 'With no filters it lists what starts soonest; a full page means there may be more, so narrow it by team, league or sport',
+    when: "the customer wants games listed with their odds, by team, league or sport, or a game's event id to get its odds or price a bet",
+    examples: ['NBA games tonight with odds', "list this weekend's Premier League games", 'find the Broncos game so I can bet on it'],
+    caveats:
+      "With no filters it lists what starts soonest, and a full page means there may be more, so narrow it by team, league or sport; a question about when a team plays or what is on, asked without odds, is for sports_lookup, which answers with the facts and bet365's card",
     notFor: 'final scores of finished games, league tables, team news or injuries, which a news or results source covers',
     next: "For one game's odds, or its score once it is live, pass its event id to get_event_markets; for a player in it, use get_player_props",
   },
@@ -102,7 +103,8 @@ export const getEventMarkets = defineTool({
       "bet365's current odds for one game, pre-match or live: the money line or match result, spread and total by default, or any market types asked for, with the start time, or the live score once it has started",
     when: 'the customer asks for the odds, the line or the spread on a game, or who is favourite to win it',
     examples: ['what are the odds on Chiefs v Bills', "what's the spread on the Lakers game", "who's favourite in Arsenal's game tonight"],
-    caveats: "Give an event id from search_events, or just a team name for that team's next or live game; if the name matches more than one game, the result names the others",
+    caveats:
+      "Give an event id from search_events, or just a team name for that team's next or live game (if the name matches more than one game, the result names the others); a question about a game asked without odds, such as when it starts or the score, is for sports_lookup, which answers with the facts and bet365's card",
     notFor: "a player's markets (get_player_props), team news or injuries",
     next: 'Selection ids in the result go to quote_bet_slip when the customer asks to price a bet; quote only prices returned here',
   },
@@ -169,9 +171,10 @@ export const getPlayerProps = defineTool({
   guide: {
     returns:
       "A player's markets on bet365 for their next or live game, with odds (points, rebounds, touchdowns, passing yards, shots, goalscorer and so on), and which game that is and when it starts",
-    when: 'the customer asks about a player: their props or player odds, or when they play next',
-    examples: ['LeBron props tonight', 'Haaland anytime goalscorer odds', 'when does Bo Nix play next'],
-    caveats: 'Give the name as the customer said it: misspelled or misheard names are matched and close matches suggested; it finds only players bet365 lists markets for in upcoming games',
+    when: "the customer asks for a player's props or player odds, or wants a player's markets for a bet slip",
+    examples: ['LeBron props tonight', 'Haaland anytime goalscorer odds', 'Bo Nix passing yards line'],
+    caveats:
+      "Give the name as the customer said it: misspelled or misheard names are matched and close matches suggested, and it finds only players bet365 lists markets for in upcoming games; a question about a player asked without odds, such as when they next play, is for sports_lookup, which answers with the facts and bet365's card",
     notFor: 'player news, injuries or season statistics',
     next: 'Selection ids in the result go to quote_bet_slip when the customer asks to price a bet',
   },

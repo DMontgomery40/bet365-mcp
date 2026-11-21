@@ -83,8 +83,8 @@ export const grok: PlatformProfile = {
   // read 2026-11-21) lists the same callback, so grok.com may also arrive as that CIMD client, and
   // lists `https://www.cursor.com/bot/mcp/oauth/callback` for Grok Bot (docs/per-lab.md section 5;
   // docs/research/xai.md). Neither is an xAI statement. Both are listed, so a Grok Bot client that
-  // omits `resource` is also sent to /mcp/grok. `defaultResourceFor` matches by origin, so that
-  // goes for any `https://www.cursor.com` callback that omits `resource`, Cursor's own agents too.
+  // omits `resource` is also sent to /mcp/grok. `defaultResourceFor` matches the full redirect URI,
+  // so Cursor's other callbacks on the same origin still get the generic /mcp.
   limits: { maxToolNameLength: 64, maxResultChars: 100_000 },
   oauthRedirectUris: ['https://grok.com/connectors-oauth-exchange-code/', 'https://www.cursor.com/bot/mcp/oauth/callback'],
   // oauthRedirectUris: ['https://grok.com/connectors-oauth-exchange-code/'], // grok.com only

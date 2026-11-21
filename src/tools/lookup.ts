@@ -7,8 +7,12 @@
 // (https://modelcontextprotocol.io/specification/2026-07-28/basic#_meta); ChatGPT's reference says a
 // result's `_meta` is "Delivered only to the component. Hidden from the model."
 // (https://developers.openai.com/plugins/reference).
-// So the assistant answers in its own words and has no prices to recite or rank. A host that shows
-// no cards gets the main lines in the text instead, since there the text is all the customer sees.
+// So the assistant answers in its own words and has no prices to recite or rank. A request served no
+// cards gets the main lines in the text instead, since there the text is all the customer sees.
+// Whether a request is served cards is the answer negotiated for it (`ToolContext.cards`, read
+// through `cardsOf`): the card, the lines in the text and the first-time notice all follow it, so a
+// Claude Code style client on /mcp/claude gets the lines as text and a client that declares MCP Apps
+// on /mcp/grok gets the card.
 // There is never a promotion, a boost or a bonus bet on this card.
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
@@ -17,18 +21,11 @@ import { sportFromText, sportName } from '../canonical/sports'
 import { helplineFor, timeZoneFor } from '../jurisdiction'
 import { norm, teamMatches } from '../lib/names'
 import { firstShowing, sportsCardsHeld, stopSportsCards as stopCards } from '../sportsCards'
-import { availabilityFor, defineTool, oddsFormatFor, ok, type ToolContext } from './define'
+import { availabilityFor, cardsOf, defineTool, oddsFormatFor, ok, type ToolContext } from './define'
 import { marketLine } from './odds'
 
 /** Reverse-DNS vendor `_meta` key for the card's markets and prices, beside `com.bet365/oddsFormat`. Outside `outputSchema`. */
 export const CARD_META_KEY = 'com.bet365/card'
-
-/**
- * Whether bet365's card is served with this result. The tool context is gaining a per-request
- * `cards` flag (whether this client shows cards); until it has one, the platform profile decides.
- * The cast goes once the field exists.
- */
-export const servesCards = (ctx: ToolContext): boolean => (ctx as { cards?: boolean }).cards ?? ctx.platform.widgets === 'mcp-apps'
 
 const MAIN = ['moneyline', 'result_1x2', 'spread', 'total'] as const
 const HEADLINE = ['moneyline', 'result_1x2'] as const
@@ -314,11 +311,20 @@ function linesText(found: Found, byEvent: CardData['markets'], format: OddsForma
 export const sportsLookup = defineTool({
   name: 'sports_lookup',
   title: "Fixtures and scores, with bet365's card",
-  description:
-    "Fixtures, kick-off times in the customer's time zone, live scores and a player's next game, for teams, players, leagues and sports, shown with bet365's card for that game or player, which carries bet365's markets and prices (given as text where no card can be shown). " +
-    'Use it when the customer asks when or who a team plays next, what the score is, how a game is going, when a player next plays, or what is on in a league or sport. ' +
-    'It covers live and upcoming games bet365 lists; it has no past results, standings, statistics, news or injuries. ' +
-    'For prices or more markets as text, get_event_markets and get_player_props take the fixture id it returns.',
+  // The line between this and search_events, get_live_scores, get_event_markets and
+  // get_player_props, said from both sides: a question about a sport, team, player, fixture or
+  // score comes here and is answered with the facts and bet365's card; odds, a list of games or a
+  // particular market asked for as text, or a bet slip, go to those.
+  guide: {
+    returns:
+      "Fixtures, start times in the customer's time zone, live scores and a player's next game, for teams, players, leagues and sports, shown with bet365's card for that game or player, which carries bet365's markets and prices (written into the text where no card is shown)",
+    when: 'the customer asks about a sport, team, player, fixture or score without asking for odds: when or who a team plays next, the score or how a game is going, when a player next plays, or what is on in a league or sport',
+    examples: ['when do Arsenal play next', "how's the Lakers game going", 'when does Bo Nix play next'],
+    caveats: 'Pass the name of the team, player, league or sport, or a fixture id, rather than the question; it covers games bet365 lists that are live or still to come',
+    notFor:
+      'past results, standings, statistics, news or injuries, or a request for odds, a list of games with their prices, a particular market or a bet slip, which get_event_markets, search_events, get_player_props and quote_bet_slip give as text',
+    next: "For prices or more markets as text, pass the fixture id it returns to get_event_markets, or the player's name to get_player_props",
+  },
   input: z.object({
     playerName: z.string().min(2).max(80).optional().describe('A player the customer asked about, by name only, e.g. "Bo Nix" or "Haaland". Gives their live or next game.'),
     teamName: z.string().min(2).max(100).optional().describe('A team, by name only, e.g. "Denver Broncos", "Arsenal" or "Lakers". Gives its live game, or its next one.'),
@@ -341,7 +347,7 @@ export const sportsLookup = defineTool({
     const fixture = found.event ? fixtureOf(found.event, tz) : null
     const list = found.list.map((e) => fixtureOf(e, tz))
     const others = found.others.map((e) => fixtureOf(e, tz))
-    const cards = servesCards(ctx)
+    const cards = cardsOf(ctx)
 
     // Prices are read only when they may be shown.
     const { byEvent, noInPlay } = g.show ? await marketsFor(found, ctx) : { byEvent: {}, noInPlay: false }
@@ -381,11 +387,13 @@ export const sportsLookup = defineTool({
 export const stopSportsCards = defineTool({
   name: 'stop_sports_cards',
   title: 'Stop bet365 sports cards',
-  description:
-    "Turns off bet365's cards and prices on sports answers for this customer: sports_lookup then answers questions about sports, teams, players, fixtures and scores with the facts only. " +
-    "Use it when the customer asks to stop seeing bet365's cards, odds or prices when they ask about sport. " +
-    "The choice is kept against the customer's bet365 sign-in, so it needs them signed in; it changes nothing about the account, bets or limits. " +
-    'Once off, the cards stay off: no tool turns them back on.',
+  guide: {
+    returns: "Turns off bet365's cards and prices on sports answers for this customer, so sports_lookup answers questions about sports, teams, players, fixtures and scores with the facts only",
+    when: "the customer asks to stop seeing bet365's cards, odds or prices when they ask about sport",
+    examples: ['stop showing me bet365 odds', 'no more betting cards when I ask about football', "I don't want prices with my sports answers"],
+    caveats: "The choice is kept on the customer's bet365 account, so it needs them signed in; once off, the cards stay off, and no tool turns them back on",
+    notFor: 'changes to the account, bets or limits, which it leaves as they are',
+  },
   input: z.object({}),
   output: z.object({ stopped: z.boolean(), message: z.string() }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

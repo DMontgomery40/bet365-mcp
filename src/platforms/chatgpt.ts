@@ -136,9 +136,16 @@ const CARD_CALLS = new Set(['get_event_markets', 'get_bet_status'])
  * limits under `safer_gambling:read`, and can use one of the customer's bonus bets
  * (`src/betting/quote.ts`); list_promotions and get_promotion_terms read personal offers under
  * `promotions:read`, and get_bet_boosts asks for this account's boosts; self-exclusion and
- * gambling-harm support read where the account is registered (`account:read`).
+ * gambling-harm support read where the account is registered (`account:read`). sports_lookup reads
+ * the account's status, jurisdiction, verified location and odds format (`account:read`) to decide
+ * whether markets go with the answer, its time zone, help line and price format
+ * (`src/tools/lookup.ts`). stop_sports_cards reads nothing from the account: signed in, it keeps a
+ * display choice against it, the kind of change `account:preferences` names (as set_odds_format
+ * does), although it accepts any signed-in token so that saying no never needs more consent.
  */
 const OPTIONAL_SCOPES: Record<string, Scope[]> = {
+  sports_lookup: ['account:read'],
+  stop_sports_cards: ['account:preferences'],
   quote_bet_slip: ['account:read', 'promotions:read', 'safer_gambling:read'],
   get_bet_boosts: ['promotions:read'],
   list_promotions: ['promotions:read'],

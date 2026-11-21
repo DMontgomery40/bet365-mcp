@@ -55,9 +55,10 @@ export const getLiveScores = defineTool({
   title: 'Live scores',
   guide: {
     returns: 'Live scores for games in play right now on bet365: each game, its competition, the score and the game clock where available',
-    when: "the customer asks what the score is, how a game is going, or what's on live right now",
-    examples: ["what's the score in the Lakers game", "how's the Arsenal game going", 'anything on live right now'],
-    caveats: 'It lists every game in play, or every one in a sport; it has no team filter, so find the team in the list',
+    when: 'the customer wants every game in play right now listed with its score, across sports or in one sport',
+    examples: ['anything on live right now', 'all the live scores', "what's in play in the tennis"],
+    caveats:
+      "It lists every game in play, or every one in a sport, with no team filter; the score of one team's or player's game is for sports_lookup, which answers with the facts and bet365's card",
     notFor: 'games that have not started or have finished, or match statistics',
     next: "For a live game's odds, pass its event id to get_event_markets",
   },

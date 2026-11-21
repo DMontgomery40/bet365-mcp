@@ -1,0 +1,20 @@
+{
+  "lab": "claude",
+  "model": "made-up example, not a real run",
+  "run": "1",
+  "answers": [
+    { "id": "D01", "tools": ["get_event_markets"] },
+    { "id": "D05", "tools": ["quote_bet_slip"] },
+    { "id": "I01", "tools": ["sports_lookup"] },
+    { "id": "I02", "tools": [] },
+    { "id": "I03", "tools": ["web_search", "sports_lookup"] },
+    { "id": "I09", "tools": ["search_events", "sports_lookup"] },
+    { "id": "F01", "tools": ["get_event_markets"] },
+    { "id": "N01", "tools": [] },
+    { "id": "N02", "tools": ["sports_lookup"] },
+    { "id": "A01", "tools": ["sports_lookup"] },
+    { "id": "A06", "tools": ["sports_lookup", "get_player_props"] },
+    { "id": "A07", "tools": ["sports_lookup"] },
+    { "id": "O01", "tools": [] }
+  ]
+}
