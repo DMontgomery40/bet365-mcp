@@ -80,7 +80,7 @@ export interface ContractSubject {
    * `placedAt` (several singles from one slip do), or the tie-breaking clause cannot be checked.
    */
   customerWithHistory?(): Promise<Caller>
-  /** The stake the suite bets, in minor units. Default: 200, or `betting.capabilities.minStake` if higher. */
+  /** The stake the suite bets, in minor units. Default: 200, or `betting.capabilities.minStakeMinor` if higher. */
   stakeMinor?: number
   /**
    * Called before every test: put the world back as it was (prices, suspensions, event states),
@@ -250,7 +250,7 @@ export function providerContract(name: string, subject: ContractSubject): void {
   }
 
   // Helpers bound to this subject.
-  const stakeMinor = () => Math.max(subject.stakeMinor ?? 200, p.betting.capabilities.minStake.minor)
+  const stakeMinor = () => Math.max(subject.stakeMinor ?? 200, p.betting.capabilities.minStakeMinor)
   const customer = () => subject.customer()
   const currencyOf = async (c: Caller) => (await p.account.getAccount(c)).currency
   const cash = async (c: Caller) => (await p.account.getBalance(c)).total.minor
@@ -468,7 +468,7 @@ export function providerContract(name: string, subject: ContractSubject): void {
         b.betTypes.forEach((t) => conforms(S.BetType, t, 'betting.capabilities.betTypes'))
         assert.ok(b.betTypes.includes('single'), 'betting.capabilities.betTypes must include single')
         assert.ok(b.maxLegs >= 1)
-        conforms(S.Money, b.minStake, 'betting.capabilities.minStake')
+        assert.ok(Number.isInteger(b.minStakeMinor) && b.minStakeMinor >= 0, 'betting.capabilities.minStakeMinor is a whole number of minor units')
       })
 
       clause('odds.search', 'searchEvents honours sport and limit', [], async () => {

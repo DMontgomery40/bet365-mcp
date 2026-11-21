@@ -362,8 +362,8 @@ export async function buildQuote(caller: Caller | null, req: QuoteRequest, p: Pr
   }
 
   // Stake rules: bet365's minimum, and the assistant channel's own caps.
-  const min = p.betting.capabilities.minStake
-  if (!bonusBet && unit.minor < min.minor) throw new Bet365Error('STAKE_TOO_LOW', `Minimum stake is ${money(min.minor, currency).display}.`)
+  const min = p.betting.capabilities.minStakeMinor
+  if (!bonusBet && unit.minor < min) throw new Bet365Error('STAKE_TOO_LOW', `Minimum stake is ${money(min, currency).display}.`)
   // bet365's ceiling for the assistant channel; each customer's own allowance sits under it. The
   // per-slip caps are on the size of the slip, cash or bonus bet alike; the daily budgets, the
   // customer's own limits and the balance count cash only.

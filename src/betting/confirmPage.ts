@@ -139,12 +139,13 @@ export async function confirmGet(id: string, token: string, request: Request, no
     const form = (decline = true) =>
       used ? `<p>This link has been used. To approve this, ask your assistant for a new link.</p>`
       : `<form method="post"><input type="hidden" name="t" value="${esc(token)}">${shown}<div class="row">${decline ? '<button name="decision" value="decline">Decline</button>' : ''}<button class="go" name="decision" value="approve">Approve</button></div></form>`
-    // Sent to bet365 with the answer lost: say so before anything else. Approving again repeats the
-    // same request, which bet365 can't act on twice; a quote past its expiry can't be approved again.
+    // Sent to bet365 with the answer lost: say so before anything else. Approving again finds out
+    // what happened (a bet or cash out repeats the same keyed request, which bet365 can't act on
+    // twice; an Auto Cash Out change reads the bet); a quote past its expiry can't be approved again.
     // There is nothing to decline until bet365 answers, so there is no Decline button.
     const heading = notice ? `<p class="bad">${esc(notice)}</p>` : ''
     const unresolved = (text: string, again: boolean) =>
-      page(`<h1 class="bad">Not confirmed</h1>${heading}<p>${esc(text)}</p>${d.body}${again ? `<p style="font-size:13px">Approving again repeats the same request, so it can't go through twice.</p>${form(false)}` : ''}${helpline(d.jurisdiction)}`)
+      page(`<h1 class="bad">Not confirmed</h1>${heading}<p>${esc(text)}</p>${d.body}${again ? `<p style="font-size:13px">Approving again can't make it happen twice.</p>${form(false)}` : ''}${helpline(d.jurisdiction)}`)
     if (pending.kind === 'bet') {
       // Look for the bet first: a GET never acts, but it can find out.
       const rec = await recoverPlacement(caller, pending.rec, getProviders())

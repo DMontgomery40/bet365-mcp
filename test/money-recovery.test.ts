@@ -175,7 +175,7 @@ test('a cash out or Auto Cash Out change sent with its answer lost stays unresol
   await assert.rejects(decline(d.id, d.token), /may already have gone through/)
   await editStored<any>(`cashout-req:${d.id}`, (r) => ({ ...r, expiresAt: PAST() }))
   assert.equal((await call(c, 'set_auto_cash_out', { betId: bet.betId, amount: 150 })).structuredContent!.status, 'unresolved')
-  // Approving again repeats the same change, which is safe, and settles it.
+  // Approving again reads the bet, finds the rule set, and settles it.
   const settled = await approveOnPage('u4', (await call(c, 'set_auto_cash_out', { betId: bet.betId, amount: 150 })).structuredContent!.approveUrl)
   assert.match(settled.text, /Auto Cash Out set/)
 

@@ -17,7 +17,7 @@ export const Currency = z.string().regex(/^[A-Z]{3}$/).describe('ISO 4217 curren
 
 export const Money = z
   .object({
-    minor: z.number().int().describe('Amount in minor units (cents, pence). $10.50 is 1050.'),
+    minor: z.number().int().describe("Amount in ISO 4217 minor units of the currency: $10.50 is 1050, CLP 1,000 is 1000."),
     currency: Currency,
     display: z.string().optional().describe('Formatted for people, e.g. "$10.50"'),
   })

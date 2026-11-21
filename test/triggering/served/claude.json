@@ -448,8 +448,7 @@
           },
           "currency": {
             "description": "Three-letter currency code, e.g. \"GBP\", \"USD\". Default USD",
-            "type": "string",
-            "pattern": "^[A-Z]{3}$"
+            "type": "string"
           }
         },
         "required": [

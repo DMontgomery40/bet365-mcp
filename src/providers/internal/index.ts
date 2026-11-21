@@ -72,7 +72,7 @@ export class InternalAccounts implements AccountProvider {
 
 export class InternalBetting implements BettingProvider {
   readonly name = 'internal'
-  readonly capabilities = { betTypes: [] as Bet['betType'][], maxLegs: 0, partialCashOut: false, minStake: { minor: 0, currency: 'USD' } }
+  readonly capabilities = { betTypes: [] as Bet['betType'][], maxLegs: 0, partialCashOut: false, minStakeMinor: 0 }
   // bet365: bet slip refresh (add selections, get combined odds, max stake, boosts). Authoritative when present.
   async priceSlip(): Promise<never> { return notWired('Bet slip pricing') }
   // Proposed in-app approval; no approved bet365 contract is verified.

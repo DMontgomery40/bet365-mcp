@@ -134,7 +134,8 @@ export interface BettingCapabilities {
   betTypes: BetType[]
   maxLegs: number
   partialCashOut: boolean
-  minStake: Money
+  /** The smallest stake per bet, in minor units of the slip's currency. */
+  minStakeMinor: number
 }
 
 export interface BetHistoryQuery {

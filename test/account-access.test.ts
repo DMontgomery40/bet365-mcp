@@ -64,3 +64,12 @@ test('get_location_status does not call a location verified when the check names
   assert.equal(r.structuredContent!.verified, false)
   assert.match(r.content[0].text, /^No current location check/)
 })
+
+test('calculate_returns refuses a currency it has no minor unit for, rather than failing', async () => {
+  const c = await connect()
+  const ok = await call(c, 'calculate_returns', { stake: 10, odds: ['2.0'], currency: 'GBP' })
+  assert.equal(ok.isError, undefined, ok.content[0].text)
+  const bad = await call(c, 'calculate_returns', { stake: 10, odds: ['2.0'], currency: 'JPY' })
+  assert.equal(bad.isError, true)
+  assert.doesNotMatch(bad.content[0].text, /Something went wrong/)
+})

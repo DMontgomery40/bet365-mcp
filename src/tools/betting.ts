@@ -521,8 +521,8 @@ const CashOutResult = z.object({ status: z.enum(['cashed_out', 'pending_approval
 
 /**
  * A cash out or Auto Cash Out change sent to bet365 with its answer lost: unresolved, never
- * "nothing changed", however long ago. Approving it again repeats the same call, which bet365
- * answers with what it did, so the link stays.
+ * "nothing changed", however long ago. Approving it again finds out what happened (a cash out
+ * repeats the same keyed call; an Auto Cash Out change reads the bet), so the link stays.
  */
 function unresolvedCashOut(req: CashOutRequest, caller: Caller): ToolResult {
   const url = confirmUrl(req.id, caller.userId, new Date(Date.now() + 120_000).toISOString())

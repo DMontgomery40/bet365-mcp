@@ -5,7 +5,7 @@
 // prices they answer with what is not a price, if there is any, and say why in `pricesWithheld`.
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
-import { decimalOf, money, moneyFromMajor, parlayPrice, parlayReturn, parsePrice, returnFor, shorterThan, showPrice } from '../canonical/price'
+import { CURRENCIES, decimalOf, money, moneyFromMajor, parlayPrice, parlayReturn, parsePrice, returnFor, shorterThan, showPrice } from '../canonical/price'
 import { Boost, Event, Market, Meeting, PricePoint, Race, SportSummary } from '../canonical/schemas'
 import { SPORT_CATALOG, sportFromText, sportName } from '../canonical/sports'
 import { norm } from '../lib/names'
@@ -344,7 +344,7 @@ export const calculateReturns = defineTool({
   input: z.object({
     stake: z.number().positive().max(1_000_000).describe('The stake in major units, e.g. 10 for £10 or $10'),
     odds: z.array(z.string().min(1).max(20)).min(1).max(20).describe('One entry per leg: "+150", "-110", "2.5" or "6/4"'),
-    currency: z.string().regex(/^[A-Z]{3}$/).optional().describe('Three-letter currency code, e.g. "GBP", "USD". Default USD'),
+    currency: z.string().refine((c) => CURRENCIES.includes(c), { message: `One of ${CURRENCIES.join(', ')}` }).optional().describe('Three-letter currency code, e.g. "GBP", "USD". Default USD'),
   }),
   output: z.object({ combinedOdds: z.string(), decimal: z.number(), returns: z.string(), profit: z.string() }),
   annotations: { ...READ, openWorldHint: false },

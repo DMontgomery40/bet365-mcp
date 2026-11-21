@@ -17,6 +17,7 @@ import dns from 'node:dns'
 import { isIP } from 'node:net'
 import { config } from '../config'
 import { JURISDICTIONS, currencyFor } from '../jurisdiction'
+import { moneyFromMajor } from '../canonical/price'
 import { PLATFORMS } from '../platforms'
 import { createSandboxAccount, setSandboxAllowance } from '../providers/sandbox'
 import { getStore } from '../store'
@@ -295,8 +296,9 @@ label{display:block;font-size:14px;margin:14px 0 6px;color:var(--muted)}input[ty
 button.go{background:var(--green);border-color:var(--green);color:#fff}.slip{border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0}
 .slip div{display:flex;justify-content:space-between;gap:12px;padding:3px 0}.slip span:last-child{font-weight:700;text-align:right}.ok{color:#3ecf8e}.bad{color:#ff7a7a}`
 
-const PER_BET = [1000, 2500, 10000]
-const PER_DAY = [2500, 10000, 50000]
+/** Allowance choices in major units of the account's currency. */
+const PER_BET = [10, 25, 100]
+const PER_DAY = [25, 100, 500]
 
 export async function authorizePage(request: Request) {
   if (!config.devSignIn) return notFound()
@@ -330,8 +332,8 @@ ${writes.length ? '<p>Every bet and cash out still needs your own approval on be
 <form method="post" action="/oauth/authorize"><input type="hidden" name="csrf" value="${esc(csrf)}">
 <label for="j">Development account location (sets which rules apply)</label><p style="font-size:13px">In US states, assistants can show odds and the account, but placing bets waits on each state approving assistant betting. Pick Great Britain or Ireland to try betting end to end.</p><select id="j" name="jurisdiction" required><option value="" disabled selected>Choose where the account is</option>${options}<option value="US-CA">California (US-CA), ${esc(currencyFor('US-CA'))}: bet365 not licensed</option></select>
 ${writes.includes('bets:place') ? `<label><input type="checkbox" name="allow_bets" value="1"> Let assistants ask to place bets, which I approve on bet365 each time</label>
-<label for="pb">Assistant allowance per slip, in the account's currency</label><select id="pb" name="per_bet">${PER_BET.map((v) => `<option value="${v}"${v === 2500 ? ' selected' : ''}>${v / 100}</option>`).join('')}</select>
-<label for="pd">Assistant allowance per day, in the account's currency</label><select id="pd" name="per_day">${PER_DAY.map((v) => `<option value="${v}"${v === 10000 ? ' selected' : ''}>${v / 100}</option>`).join('')}</select>` : ''}
+<label for="pb">Assistant allowance per slip, in the account's currency</label><select id="pb" name="per_bet">${PER_BET.map((v) => `<option value="${v}"${v === 25 ? ' selected' : ''}>${v}</option>`).join('')}</select>
+<label for="pd">Assistant allowance per day, in the account's currency</label><select id="pd" name="per_day">${PER_DAY.map((v) => `<option value="${v}"${v === 100 ? ' selected' : ''}>${v}</option>`).join('')}</select>` : ''}
 <div class="row"><button name="decision" value="deny">Cancel</button><button class="go" name="decision" value="allow">Allow</button></div></form>`)
   res.headers.append('set-cookie', `consent_nonce=${nonce}; Path=/oauth; HttpOnly; Secure; SameSite=Lax; Max-Age=600`)
   return res
@@ -366,8 +368,8 @@ export async function authorizeDecision(request: Request) {
   if (grant.scope.includes('bets:place'))
     await setSandboxAllowance(sub, {
       enabled: form.get('allow_bets') === '1',
-      perBetMinor: PER_BET.includes(Number(form.get('per_bet'))) ? Number(form.get('per_bet')) : 2500,
-      perDayMinor: PER_DAY.includes(Number(form.get('per_day'))) ? Number(form.get('per_day')) : 10000,
+      perBetMinor: moneyFromMajor(PER_BET.includes(Number(form.get('per_bet'))) ? Number(form.get('per_bet')) : 25, currencyFor(jurisdiction)).minor,
+      perDayMinor: moneyFromMajor(PER_DAY.includes(Number(form.get('per_day'))) ? Number(form.get('per_day')) : 100, currencyFor(jurisdiction)).minor,
     })
   const code = sign({ typ: 'code', jti: randomId(), c: grant.clientId, r: grant.redirectUri, cc: grant.codeChallenge, s: grant.scope.join(' '), sub, aud: grant.resource }, 300)
   back.searchParams.set('code', code)

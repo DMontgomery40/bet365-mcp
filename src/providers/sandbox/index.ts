@@ -351,7 +351,7 @@ export class SandboxBetting implements BettingProvider {
     betTypes: ['single', 'parlay', 'round_robin', 'system'] as Bet['betType'][],
     maxLegs: 20,
     partialCashOut: true,
-    minStake: money(10, 'USD'),
+    minStakeMinor: 10,
   }
   constructor(private odds: OddsProvider) {}
 

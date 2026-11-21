@@ -205,8 +205,10 @@ export function useMemoryStore() {
 }
 
 /**
- * Run `fn` holding a short lock on `key`, so concurrent requests for one customer (two approvals
- * at once, a retry racing the original) can't both pass a check and both write.
+ * Run `fn` holding a short lock on `key`, so concurrent requests through this server for one
+ * customer (two approvals at once, a retry racing the original) run their checks one at a time.
+ * It orders only this server's own checks, across instances that share this store: it is not a
+ * transaction at bet365 and does not see bet365's other channels (src/providers/types.ts).
  *
  * The lock expires after `ttlSeconds` so a holder that dies can't keep it, and is renewed every
  * third of that while `fn` runs, so slow work doesn't lose it while still believing it holds it.

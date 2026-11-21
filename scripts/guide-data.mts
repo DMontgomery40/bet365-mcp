@@ -349,8 +349,8 @@ const data = {
   cards,
   providers: providerInterfaces(),
   defaults: {
-    maxStakeMajor: config.maxStakeMinor / 100,
-    dailyStakeMajor: config.dailyStakeMinor / 100,
+    maxStakeMajor: config.maxStake,
+    dailyStakeMajor: config.dailyStake,
     readsPerMinute: config.readsPerMinute,
     writesPerMinute: config.writesPerMinute,
     quoteTtlSeconds: config.quoteTtlSeconds,
