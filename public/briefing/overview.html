@@ -303,7 +303,7 @@ td p:last-child{margin:0}
 .dgroup>h3{display:flex;gap:10px;align-items:center;font-size:19px;margin:0 0 12px}
 .dgroup>h3 .ico{color:var(--green)}
 .dlist{display:grid;gap:12px;grid-template-columns:1fr;list-style:none;margin:0;padding:0}
-@media (min-width:720px){.dlist{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:720px){.dlist{grid-template-columns:repeat(2,minmax(0,1fr))}.dlist>li:last-child:nth-child(odd){grid-column:1 / -1}}
 .dlist>li{margin:0;display:flex;flex-direction:column}
 .dq{font-weight:650;margin:0 0 8px}
 .ddef{font-size:14.5px;margin-top:auto;padding-top:8px;border-top:1px dashed var(--line)}
@@ -371,6 +371,7 @@ td p:last-child{margin:0}
   details.more>summary{color:#000}
   details::details-content{content-visibility:visible}
   main>section{break-inside:auto;padding-top:24px}
+  h2,h3,h4,details.more>summary{break-after:avoid}
   .tile,.step,.callout,.col,.stat,.argue li,.panel,.hub-box,.lock-note,.dlist>li{break-inside:avoid}
   .scroll{overflow:visible}
   table{min-width:0}
