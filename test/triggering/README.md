@@ -51,6 +51,8 @@ Send one message made of these parts, in this order:
 3. A line `Tools:`, then the file's `tools` array as JSON, exactly as in the file.
 4. A line `Messages:`, then the prompts as a JSON array of `{ "id", "text" }`, in the order of `prompts.json`. Leave out `category`, `expect`, `lookup` and `note`.
 
+`node --import tsx scripts/triggering/judge-input.mts` writes that message for each lab into `judge-input/<lab>.txt`, so every judge gets exactly the same words; re-run it after changing the served files or the prompts.
+
 The judge instruction:
 
 ```text
