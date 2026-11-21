@@ -49,6 +49,7 @@ export const WIDGETS: Widget[] = [
   def('bets', 'bet365 my bets', 'Open and settled bets with cash out values.'),
   def('balance', 'bet365 balance', 'Balance, bonus bets, account status and safer gambling.'),
   def('promos', 'bet365 promotions', 'Promotions and bonus bets with key terms.'),
+  def('sports', 'bet365 sports', "A sports answer (fixture, start time or live score) with bet365's markets for that game or player."),
 ]
 
 // MCP Apps requires the `ui://` scheme. Hosts such as ChatGPT may cache widget HTML for up to one

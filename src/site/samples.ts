@@ -39,6 +39,19 @@ export const SAMPLES: Record<string, unknown> = {
   receipt: { status: 'pending_approval', demo: true, quote: { legs: [{ label: 'Denver Broncos -10.5' }], totalStake: usd(2000), potentialReturn: usd(3820) } },
   bets: { bets: [{ betType: 'parlay', reference: 'A1B2C3D4E5', status: 'open', legs: [{ label: 'Denver Broncos to win' }, { label: 'Pittsburgh Steelers to win' }], stake: usd(1000), potentialReturn: usd(1705) }] },
   balance: { account: {}, balance: { total: usd(48_250), withdrawable: usd(45_000), bonusBets: usd(1_000) }, assistantAllowance: { enabled: true, paused: false, remainingToday: usd(7_500) }, availability: { reasons: [] } },
+  // The sports card reads its markets from the result's `_meta`, so its sample is the whole result.
+  sports: {
+    structuredContent: {
+      matched: { kind: 'team', name: 'Denver Broncos' },
+      fixture: { eventId: 'E1', name: ev.name, sport: ev.sport, league: 'NFL', home: ev.home.name, away: ev.away.name, startsAt: ev.startsAt, localStartTime: ev.kickoff, status: 'pre_match' },
+      fixtures: [],
+      otherMatches: [],
+      didYouMean: [],
+      timeZone: 'America/New_York',
+      markets: { shownOn: 'card', count: 3 },
+    },
+    _meta: { 'com.bet365/card': { markets: { E1: [ml, spread, total] }, priceRegion: 'Synthetic demo', inPlayPrices: true, notes: [] } },
+  },
   promos: {
     promotions: [
       { title: 'Synthetic parlay reward', optInRequired: false, terms: { summary: 'Sample reward for interface review only.' } },

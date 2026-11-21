@@ -211,14 +211,14 @@ test('MCP Apps: the server declares the extension, and the generic endpoint foll
   const meta = (await cardMeta(apps))!
   assert.equal(meta.ui.resourceUri, 'ui://bet365/event.html')
   assert.ok(!('ui/resourceUri' in meta), 'the deprecated flat key is not sent')
-  assert.equal((await apps.listResources()).resources.length, 8)
+  assert.equal((await apps.listResources()).resources.length, 9)
 
   // A 2026-07-28 client that declares no MCP Apps: no card metadata, no resources, no extension, same tools.
   const plain = await client(PLATFORMS.generic, { elicitation: { url: {} } })
   assert.equal(plain.getServerCapabilities()?.extensions, undefined)
   assert.equal(plain.getServerCapabilities()?.resources, undefined)
   assert.equal((await cardMeta(plain))?.ui, undefined)
-  assert.equal((await plain.listTools()).tools.length, 44)
+  assert.equal((await plain.listTools()).tools.length, 46)
   assert.equal((await call(plain, 'get_event_markets', { eventId: 'E1' })).isError, undefined, 'the tool still answers in text')
   // Declaring the extension without the MCP Apps MIME type is not declaring MCP Apps.
   assert.equal((await cardMeta(await client(PLATFORMS.generic, { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html'] } } })))?.ui, undefined)

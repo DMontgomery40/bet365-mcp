@@ -7,6 +7,7 @@
 import * as z from 'zod'
 import { helplineFor } from '../jurisdiction'
 import { quietSuggestions } from '../suggestions'
+import { quietSportsCards } from '../sportsCards'
 import { defineTool, ok } from './define'
 
 const NEEDS = {
@@ -21,6 +22,9 @@ const NEEDS = {
 } as const
 type Need = keyof typeof NEEDS
 const NeedEnum = z.enum(Object.keys(NEEDS) as [Need, ...Need[]])
+
+/** How long someone who has used this tool goes without offers of extras or bet365's markets on sports answers. */
+const QUIET_DAYS = 90
 
 /** What the assistant should do for each need. It does the searching. */
 const STEPS: Record<Need, (ctx: { signedIn: boolean; helpline: string }) => string[]> = {
@@ -74,8 +78,10 @@ export const gamblingHarmSupport = defineTool({
   scope: null,
   optionalAuth: true,
   async run(args, ctx) {
-    // Someone worried about gambling is never offered extras: a long quiet period, whatever happens next.
-    await quietSuggestions(ctx.caller, 90)
+    // Someone worried about gambling is never offered extras, and sports answers come without
+    // bet365's markets: a long quiet period, whatever happens next. Each is kept where no other
+    // write can undo it (src/suggestions.ts, src/sportsCards.ts).
+    await Promise.all([quietSuggestions(ctx.caller, QUIET_DAYS), quietSportsCards(ctx.caller, QUIET_DAYS)])
     const account = ctx.caller ? await ctx.providers.account.getAccount(ctx.caller).catch(() => null) : null
     const h = helplineFor(args.jurisdiction ?? account?.jurisdiction ?? null)
     const helpline = { name: h.name, phone: h.phone, url: h.url }

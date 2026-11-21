@@ -2,7 +2,7 @@
 // caller's authorization and SHOULD keep a deterministic order
 // (https://modelcontextprotocol.io/specification/2026-07-28/server/tools#capabilities).
 export const ODDS_TOOLS = [
-  'list_sports', 'search_events', 'get_live_scores', 'get_event_markets', 'get_alternate_lines', 'get_player_props', 'search_markets', 'get_futures',
+  'list_sports', 'sports_lookup', 'stop_sports_cards', 'search_events', 'get_live_scores', 'get_event_markets', 'get_alternate_lines', 'get_player_props', 'search_markets', 'get_futures',
   'get_price_history', 'list_race_meetings', 'get_racecard', 'convert_odds', 'calculate_returns',
 ] as const
 export const ACCOUNT_READ_TOOLS = [

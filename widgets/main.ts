@@ -25,6 +25,9 @@ const when = (e: Any) =>
 let oddsFormat = 'decimal'
 const FORMAT_KEY = 'com.bet365/oddsFormat'
 const ERROR_KEY = 'com.bet365/error'
+// The sports card's markets, prices, price region, notes and help line (`CardData` in
+// src/tools/lookup.ts) travel here, never in `structuredContent`, which the model reads.
+const CARD_KEY = 'com.bet365/card'
 const odds = (p?: Any) => {
   if (!p) return ''
   if (oddsFormat === 'american' && p.american) return esc(p.american)
@@ -63,7 +66,70 @@ const notConfirmed = (d: Any) =>
 /** What a cash-out style request asked for (the result's `kind`), for the card's title. */
 const ASKED: Any = { cash_out: ['Approve cash out', 'Cashed out', 'Cash out'], edit: ['Approve edit', 'Bet edited', 'Edit bet'], auto_cash_out: ['Approve Auto Cash Out', 'Auto Cash Out', 'Auto Cash Out'] }
 
-const VIEWS: Record<string, (d: Any) => string> = {
+/**
+ * The sports card (sports_lookup). It leads with the answer to the question (the fixture and its
+ * start time, or LIVE with the score and clock), then bet365's markets from `_meta[CARD_KEY]`. With
+ * no card data the markets were held back (src/sportsCards.ts): the card then shows the fixture and
+ * the score only, with no logo, no prices and nothing else about betting.
+ */
+function sportsView(d: Any, meta?: Any): string {
+  const c: Any | undefined = meta?.[CARD_KEY]
+  const markets: Any = c?.markets ?? {}
+  const top = (title: string, sub = '') => (c ? header(title, sub) : `<header><div><div class="title">${title}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></header>`)
+  const f: Any | undefined = d.fixture
+  const list: Any[] = d.fixtures ?? []
+  const asked = d.matched?.name ? esc(d.matched.name) : ''
+  if (!f && !list.length)
+    return top(asked || 'No game found') + `<p>${d.didYouMean?.length ? `No exact match. Did you mean ${d.didYouMean.map(esc).join(', ')}?` : 'No live or upcoming game found.'}</p>`
+
+  /** Start time, or LIVE with the score in the order the game is named and the clock. */
+  const state = (g: Any) => {
+    if (g.status === 'pre_match') return esc(g.localStartTime)
+    if (g.status === 'cancelled') return 'Cancelled'
+    const sides: [unknown, unknown][] = [[g.home, g.score?.home], [g.away, g.score?.away]]
+    if (/ @ /.test(String(g.name))) sides.reverse()
+    const score = g.score ? ` ${sides.map(([t, n]) => `${esc(t)} ${esc(n)}`).join(' · ')}` : ''
+    const clock = [g.period, g.clock].filter(Boolean).map(esc).join(' ')
+    const label = g.status === 'finished' ? 'Final' : g.status === 'suspended' ? 'Suspended' : '<span class="live">LIVE</span>'
+    return `${label}${score}${clock ? ` · ${clock}` : ''}`
+  }
+  const game = (g: Any, pills = '') => `<article class="event"><div class="teams">${esc(g.name)}</div><div class="sub">${esc(g.league)} · ${state(g)}</div>${pills}</article>`
+
+  let body: string
+  let title: string
+  let sub = ''
+  if (f) {
+    const own = markets[f.eventId] ?? []
+    const player = d.matched?.kind === 'player'
+    title = asked || esc(f.name)
+    sub = f.status === 'pre_match' ? (player || d.matched?.kind === 'team' ? 'Next game' : esc(f.league)) : 'Playing now'
+    body = game(f) + (player ? own.map((m: Any) => market({ ...m, name: (m.stat ?? m.name) + (m.line != null ? ` ${m.line}` : '') })) : own.map(market)).join('')
+    // Before the game, as on the event card: the request goes in the customer's message box.
+    if (c && f.status === 'pre_match') body += `<div class="links"><button data-ask="Check the latest team news for ${esc(f.name)}">Check team news</button></div>`
+  } else {
+    title = asked
+    const live = list.filter((g) => g.status !== 'pre_match').length
+    sub = [live ? `${live} live` : '', `${list.length - live} coming up`].filter(Boolean).join(' · ')
+    body = list.map((g) => game(g, (markets[g.eventId] ?? []).map((m: Any) => `<div class="pills">${m.selections.map(pill).join('')}</div>`).join(''))).join('')
+  }
+  if (!c) return top(title, sub) + body
+
+  const shown = Object.values(markets).some((ms: any) => ms?.length)
+  const h = c.helpline
+  const foot = [shown && c.priceRegion ? `Prices: ${esc(c.priceRegion)}. Odds can change.` : '', h?.name ? `Help: ${esc(h.name)}${h.phone && !String(h.name).includes(h.phone) ? ` ${esc(h.phone)}` : ''}${h.url ? ` ${esc(h.url)}` : ''}` : ''].filter(Boolean).join(' ')
+  return (
+    top(title, sub) +
+    body +
+    (foot ? `<footer>${foot}</footer>` : '') +
+    (c.notes?.length ? `<p class="notice">${c.notes.map(esc).join(' ')}</p>` : '') +
+    // The one quiet control: it puts the request in the customer's message box, in their words.
+    `<div class="links"><button data-ask="Please stop showing me bet365 cards when I ask about sports">Don't show these cards</button></div>`
+  )
+}
+
+const VIEWS: Record<string, (d: Any, meta?: Any) => string> = {
+  sports: sportsView,
+
   events: (d) =>
     header('Events', `${d.events?.length ?? 0} on bet365`) +
     (d.events ?? [])
@@ -192,7 +258,7 @@ function render(data: Any | undefined, isError?: boolean, meta?: Any, result?: A
     root.innerHTML = header('bet365') + `<p class="notice">${esc(meta?.[ERROR_KEY]?.message || errorText(result) || 'Something went wrong.')}</p>`
     return
   }
-  root.innerHTML = (VIEWS[kind] ?? VIEWS.event)(data ?? {})
+  root.innerHTML = (VIEWS[kind] ?? VIEWS.event)(data ?? {}, meta ?? {})
   if (kind === 'receipt' && data && STILL_OPEN.includes(data.status) && data.quote?.quoteId && !data.demo) watchApproval(data.quote.quoteId)
 }
 
@@ -269,8 +335,11 @@ root.addEventListener('click', (e) => {
 // Register `tool-result` before calling `connect()` so the host's first notification (sent once
 // `ui/notifications/initialized` arrives) is never missed.
 on('ui/notifications/tool-result', (r: Any) => render(r?.structuredContent, r?.isError, r?._meta, r))
-root.innerHTML = header('bet365', 'Loading…')
+// The sports card may turn out to be one with its markets held back, so it doesn't open on the logo.
+root.innerHTML = kind === 'sports' ? '<p class="sub">Loading…</p>' : header('bet365', 'Loading…')
 if (window.parent !== window) void connect({ name: 'bet365', version: '0.1.0' }).catch(() => {})
 
-// The website's gallery renders cards from sample data without a host.
-;(window as unknown as { bet365Render?: typeof render }).bet365Render = render
+// The website's gallery renders cards from sample data without a host. A sample is a tool's
+// structured content or, for a card that also reads `_meta` (the sports card), the whole result.
+;(window as unknown as { bet365Render?: typeof render }).bet365Render = (data, isError, meta, result) =>
+  meta === undefined && data && typeof data === 'object' && 'structuredContent' in data ? render(data.structuredContent, isError, data._meta, data) : render(data, isError, meta, result)

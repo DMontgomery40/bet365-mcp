@@ -10,6 +10,7 @@ import {
   calculateReturns, convertOdds, getAlternateLines, getBetBoosts, getFutures, getLiveScores, getPriceHistory, getRacecard, listRaceMeetings, listSports, searchMarkets,
 } from './sports'
 import { gamblingHarmSupport } from './support'
+import { sportsLookup, stopSportsCards } from './lookup'
 import type { ToolDef } from './define'
 
 /**
@@ -19,6 +20,8 @@ import type { ToolDef } from './define'
 export const TOOLS: ToolDef[] = [
   // Sports and odds
   listSports,
+  sportsLookup,
+  stopSportsCards,
   searchEvents,
   getLiveScores,
   getEventMarkets,

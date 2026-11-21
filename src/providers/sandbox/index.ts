@@ -479,19 +479,34 @@ export class SandboxBetting implements BettingProvider {
         if (shorterThan(now.selection.price, was.price)) throw new Bet365Error('PRICE_CHANGED', `The price of ${l.label} has shortened since the edit was approved.`)
         return { ...l, price: now.selection.price, inPlay: now.event.status === 'in_play', result: 'open' as const }
       })
+      // The kept legs are priced as the slip they make, as the server priced them for the customer
+      // (keptAs in src/betting/edit.ts): one leg a single, legs from different games a parlay of
+      // independent prices, legs all from one game a same game parlay priced by the odds service's
+      // correlation pricer, never the product of its legs.
       const prices = legs.map((l) => l.price)
-      const potentialReturn = legs.length > 1 ? parlayReturn(value, prices) : returnFor(value, prices[0])
+      const games = new Set(legs.map((l) => l.eventId)).size
+      const betType: BetType | null = legs.length === 1 ? 'single' : games === legs.length ? 'parlay' : games === 1 ? 'same_game_parlay' : null
+      if (!betType) throw new Bet365Error('NOT_PRICED_BY_PROVIDER', 'The legs kept include two or more from one game alongside others, which this edit cannot price.')
+      let combined: Price
+      if (betType === 'same_game_parlay') {
+        const resolved = kept.map((l) => current.get(l.selectionId)!)
+        if (resolved.some((r) => r.market.sameGameParlayEligible === false)) throw new Bet365Error('INVALID_COMBINATION', 'A leg kept is not available in same game parlays.')
+        if (!this.odds.priceSameGameParlay) throw new Bet365Error('NOT_PRICED_BY_PROVIDER', 'The legs kept are from one game, and the connected odds service cannot price a same game parlay.')
+        combined = await this.odds.priceSameGameParlay(resolved)
+      } else combined = betType === 'parlay' ? parlayPrice(prices) : prices[0]
+      // A parlay returns the product of its legs' true prices; a single or a same game parlay its price.
+      const potentialReturn = betType === 'parlay' ? parlayReturn(value, prices) : returnFor(value, combined)
       if (potentialReturn.minor < input.minReturn.minor) throw new Bet365Error('PRICE_CHANGED', `The edited bet would now return ${potentialReturn.display}, less than the ${input.minReturn.display} approved.`)
       const a = await loadAccount(c)
       const closed: LedgerBet = { ...bet, rev: (bet.rev ?? 0) + 1, status: 'cashed_out', returned: addMoney(bet.returned ?? money(0, value.currency), value), settledAt: now(), cashOut: { available: false }, autoCashOutAt: undefined }
       const edited: LedgerBet = {
         betId: rid('B'),
         reference: rid('').slice(0, 10),
-        betType: legs.length > 1 ? 'parlay' : 'single',
+        betType,
         status: 'open',
         legs,
         stake: value,
-        price: legs.length > 1 ? parlayPrice(prices) : prices[0],
+        price: combined,
         potentialReturn,
         placedAt: now(),
         cashOut: { available: true },
