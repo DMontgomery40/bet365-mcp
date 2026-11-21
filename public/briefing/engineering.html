@@ -51,7 +51,11 @@ code { font-size: 0.86em; background: var(--code); padding: 1px 5px; border-radi
 code.path { background: transparent; border: 1px solid var(--line-strong); color: var(--ink); padding: 0 5px; }
 pre { position: relative; background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; overflow-x: auto; font-size: 13.5px; line-height: 1.5; margin: 12px 0; }
 pre code { background: transparent; padding: 0; font-size: inherit; overflow-wrap: normal; }
-.copy { position: absolute; top: 6px; right: 6px; font: 600 12px/1 var(--sans); padding: 6px 9px; border-radius: 5px; border: 1px solid var(--line-strong); background: var(--paper); color: var(--ink); cursor: pointer; }
+.code-box { position: relative; margin: 12px 0; }
+.code-box pre { margin: 0; padding: 38px 16px 14px; }
+.code-box .copy { position: absolute; top: 7px; right: 7px; z-index: 2; font: 600 12px/1 var(--sans); padding: 6px 10px; border-radius: 5px; border: 1px solid var(--line-strong); background: var(--paper); color: var(--ink); cursor: pointer; }
+.code-box .copy:hover { border-color: var(--green); color: var(--link); }
+#instructions-text { white-space: pre-wrap; overflow-wrap: break-word; }
 a.spec::before, a.host::before, a.rfc::before { display: inline-block; font: 700 10px/1 var(--sans); letter-spacing: .04em; padding: 2px 4px 2px; margin-right: 4px; border-radius: 3px; vertical-align: 1px; text-decoration: none; }
 a.spec::before { content: "SPEC"; color: var(--spec); border: 1px solid var(--spec); }
 a.host::before { content: "HOST"; color: var(--info); border: 1px solid var(--info); }
@@ -60,12 +64,12 @@ a.spec { color: var(--spec); }
 
 /* Top bar */
 .bar { position: sticky; top: 0; z-index: 20; background: var(--paper); border-bottom: 1px solid var(--line); }
-.bar-inner { display: flex; align-items: center; gap: 10px; padding: 8px 20px; min-height: 52px; }
+.bar-inner { max-width: 1240px; margin: 0 auto; display: flex; align-items: center; gap: 10px; padding: 8px 20px; min-height: 52px; }
 .bar-title { font-weight: 700; font-size: 15px; margin-right: auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar-title span { color: var(--muted); font-weight: 600; }
-.btn { font: 600 13px/1 var(--sans); padding: 9px 11px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--paper); color: var(--ink); cursor: pointer; white-space: nowrap; }
+.btn { display: inline-flex; align-items: center; gap: 6px; font: 600 13px/1 var(--sans); padding: 9px 11px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--paper); color: var(--ink); cursor: pointer; white-space: nowrap; }
 .btn:hover { border-color: var(--ink); }
-.btn svg { width: 14px; height: 14px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 2; }
+.btn svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #menu-btn { display: none; }
 
 /* Hero */
@@ -75,10 +79,11 @@ a.spec { color: var(--spec); }
 .hero h1 { font-size: clamp(28px, 4.2vw, 44px); line-height: 1.1; letter-spacing: -.03em; margin: 8px 0 12px; max-width: 900px; }
 .hero p { color: var(--hero-muted); max-width: 820px; margin: 0 0 10px; font-size: 17px; }
 .hero a { color: #ffffff; }
-.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0; margin-top: 22px; border-top: 1px solid rgba(255,255,255,.35); }
-.facts div { padding: 12px 12px 0 0; }
+.hero code { background: rgba(0, 0, 0, .26); color: #ffffff; }
+.facts { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0 12px; margin-top: 22px; border-top: 1px solid rgba(255,255,255,.35); }
+.facts div { padding: 12px 0 0; }
 .facts strong { display: block; font-size: 30px; line-height: 1; color: #9ff0d3; }
-.facts span { font-size: 13px; color: var(--hero-muted); }
+.facts span { display: block; margin-top: 4px; font-size: 13px; color: var(--hero-muted); }
 
 /* Layout */
 .layout { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 34px; padding: 0 20px; }
@@ -124,12 +129,17 @@ li { margin: 3px 0; }
 .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 10px 0 0; font-size: 13px; }
 
 /* Tiles */
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 14px 0; }
-.tile { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; min-width: 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px; margin: 14px 0; }
+.tiles-2 { display: grid; grid-template-columns: 1fr; gap: 14px; margin: 14px 0; }
+@media (min-width: 700px) { .tiles-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tile { display: flex; flex-direction: column; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; min-width: 0; }
 .tile h3, .tile h4 { margin: 0 0 6px; font-size: 16px; }
 .tile p { margin: 0 0 8px; font-size: 14.5px; }
 .tile p:last-child { margin-bottom: 0; }
-.tile .where { font-size: 13px; color: var(--muted); margin-top: 8px; }
+.tile .where { font-size: 13px; color: var(--muted); margin-top: auto; padding-top: 8px; }
+.tile .where + details.x { margin-top: 8px; }
+.tile > details.x:first-of-type { margin-top: auto; }
+.tile > .where + details.x:first-of-type { margin-top: 8px; }
 .tile .num { font-size: 32px; font-weight: 800; line-height: 1; color: var(--green); display: block; margin-bottom: 4px; }
 .tile.stat p { color: var(--muted); }
 
@@ -144,34 +154,52 @@ details.x > .body { padding: 0 16px 14px; border-top: 1px solid var(--line); }
 details.x > .body > :first-child { margin-top: 12px; }
 details.x .body h3 { font-size: 16.5px; margin: 16px 0 6px; }
 .tile details.x { margin: 8px 0 0; }
-.tile details.x > summary { padding: 7px 10px 7px 28px; font-size: 14px; }
+.tile details.x > summary { padding: 7px 10px 7px 28px; font-size: 13.5px; line-height: 1.35; }
 .tile details.x > summary::before { left: 10px; top: 13px; }
 .tile details.x[open] > summary::before { top: 11px; }
 .tile details.x > .body { padding: 0 10px 10px; font-size: 14px; }
 
 /* Tables */
-.tw { overflow-x: auto; border: 1px solid var(--line); background: var(--paper); border-radius: 6px; margin: 12px 0; }
+.tw { overflow-x: auto; border: 1px solid var(--line); background: var(--paper); border-radius: 6px; margin: 12px 0; -webkit-overflow-scrolling: touch; }
+.tw:focus-visible, .svg-scroll:focus-visible { outline-offset: 2px; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; vertical-align: top; padding: 9px 11px; border-bottom: 1px solid var(--line); }
-th { background: var(--paper); color: var(--muted); font-size: 12.5px; font-weight: 700; position: sticky; top: 0; }
-tbody tr:last-child td { border-bottom: 0; }
+thead th { background: var(--bg); color: var(--muted); font-size: 12.5px; font-weight: 700; }
+tbody th { background: var(--paper); color: var(--ink); font-size: 13px; font-weight: 700; }
+tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
 td code { white-space: nowrap; }
-td.wrap code, .wrap code { white-space: normal; }
-table.wide { min-width: 760px; }
-table.mid { min-width: 620px; }
+td.wrap code, .wrap code { white-space: normal; overflow-wrap: break-word; }
+table.wide { min-width: 720px; }
+table.mid { min-width: 560px; }
+table.compact { min-width: 0; }
+table.compact td code { white-space: normal; overflow-wrap: anywhere; }
+#profiles-table { min-width: 780px; }
+#profiles-table th[scope="row"] { width: 136px; }
+#config-table td:first-child { white-space: normal; }
+.tool-inputs { min-width: 520px; }
+.tool-inputs td:nth-child(2) { min-width: 170px; }
 tr.group td { background: var(--tint); font-weight: 700; color: var(--ink); }
 .yes { color: var(--ok); font-weight: 700; }
 .no { color: var(--muted); }
-.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 6px; }
-.filters label { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
-.filters input, .filters select { font: 14px var(--sans); padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--paper); color: var(--ink); min-width: 0; }
-.filters .grow { flex: 1 1 220px; }
-.count { font-size: 13px; color: var(--muted); margin: 4px 0; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 12px 0 6px; }
+.filters label { font-size: 12.5px; font-weight: 600; color: var(--muted); display: flex; flex-direction: column; gap: 3px; flex: 0 1 auto; }
+.filters input, .filters select { font: 13.5px var(--sans); padding: 7px 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--paper); color: var(--ink); min-width: 0; }
+.filters select { max-width: 140px; }
+.filters .grow { flex: 1 1 160px; }
+.count-bar { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+.count { font-size: 13px; color: var(--muted); margin: 0; }
+.btn-clear { font: 600 12px/1 var(--sans); padding: 4px 8px; border-radius: 4px; border: 1px solid var(--line-strong); background: var(--paper); color: var(--link); cursor: pointer; }
+.btn-clear[hidden] { display: none; }
+tr.empty-row td { text-align: center; color: var(--muted); padding: 18px 12px; }
+tr.empty-row[hidden] { display: none; }
 
 /* Tool catalogue */
-.tool-row button.expand { font: 700 13px var(--mono); background: none; border: 0; color: var(--link); cursor: pointer; padding: 0; text-align: left; text-decoration: underline; text-underline-offset: 2px; }
-.tool-row .t-title { display: block; color: var(--muted); font-size: 13px; }
-.ep { display: inline-block; min-width: 1.9em; text-align: center; font: 700 11px/1.6 var(--mono); border-radius: 3px; margin: 0 2px 2px 0; }
+.tool-row button.expand { display: inline-flex; align-items: center; gap: 5px; font: 700 13px var(--mono); background: none; border: 0; color: var(--link); cursor: pointer; padding: 0; text-align: left; text-decoration: underline; text-underline-offset: 2px; }
+.tool-row button.expand::before { content: ""; display: inline-block; width: 6px; height: 6px; border-right: 1.8px solid currentColor; border-bottom: 1.8px solid currentColor; transform: rotate(-45deg); transition: transform .12s; flex: none; margin-right: 2px; }
+.tool-row button.expand[aria-expanded="true"]::before { transform: rotate(45deg); }
+.tool-row .t-title { display: block; color: var(--muted); font-size: 13px; padding-left: 13px; }
+.tool-row td:nth-child(4), .tool-row td:nth-child(6) { white-space: nowrap; }
+.ep { display: inline-block; padding: 1px 4px; text-align: center; font: 700 10.5px/1.5 var(--mono); border-radius: 3px; margin: 0 2px 0 0; }
 .ep.on { background: var(--tint); color: var(--ok); border: 1px solid var(--ok); }
 .ep.off { color: var(--muted); border: 1px dashed var(--line-strong); text-decoration: line-through; }
 tr.tool-detail > td { background: var(--bg); padding: 12px 14px 16px; }
@@ -184,8 +212,9 @@ tr.tool-detail[hidden] { display: none; }
 
 /* Diagrams */
 figure.diagram { margin: 16px 0; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
-.svg-scroll { overflow-x: auto; padding: 10px; }
-figure.diagram svg { display: block; width: 100%; height: auto; min-width: 760px; }
+.scroll-hint { display: none; font-size: 12.5px; color: var(--muted); padding: 8px 14px 0; margin: 0; }
+.svg-scroll { overflow-x: auto; padding: 10px; -webkit-overflow-scrolling: touch; }
+figure.diagram svg { display: block; width: 100%; height: auto; min-width: 780px; }
 figure.diagram figcaption { font-size: 13.5px; color: var(--muted); padding: 8px 14px 12px; border-top: 1px solid var(--line); }
 svg .bx { fill: var(--paper); stroke: var(--line-strong); stroke-width: 1.2; }
 svg .bx-host { fill: var(--tint-info); stroke: var(--info); stroke-width: 1.2; }
@@ -202,6 +231,7 @@ svg .tm { fill: var(--ink); font: 11.5px var(--mono); }
 svg .twarn { fill: var(--warn); font: 700 11.5px var(--sans); }
 svg .tr { fill: var(--no); font: 600 12px var(--sans); }
 svg .tg { fill: var(--ok); font: 600 12px var(--sans); }
+svg .halo { paint-order: stroke; stroke: var(--paper); stroke-width: 5px; stroke-linejoin: round; }
 svg .ln { stroke: var(--muted); stroke-width: 1.4; fill: none; }
 svg .ln-g { stroke: var(--green); stroke-width: 1.6; fill: none; }
 svg .ln-r { stroke: var(--no); stroke-width: 1.3; fill: none; stroke-dasharray: 5 3; }
@@ -212,9 +242,11 @@ svg .ah-g { fill: var(--green); }
 svg .ah-r { fill: var(--no); }
 
 /* Repo map */
-.tree { font: 13.5px/1.7 var(--mono); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; overflow-x: auto; }
-.tree div { white-space: nowrap; }
-.tree .d { color: var(--muted); font-family: var(--sans); font-size: 13px; margin-left: 10px; }
+.tree { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 6px 14px; }
+.tree > div { display: grid; grid-template-columns: minmax(175px, 230px) minmax(0, 1fr); gap: 2px 14px; padding: 6px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+.tree > div:last-child { border-bottom: 0; }
+.tree .p { font: 600 13px/1.5 var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+.tree .d { color: var(--muted); font-family: var(--sans); font-size: 13.5px; line-height: 1.45; }
 
 /* Support matrix */
 table.matrix td { min-width: 200px; }
@@ -222,19 +254,27 @@ table.matrix td:first-child { min-width: 170px; font-weight: 700; }
 table.matrix .cell-note { display: block; font-size: 13px; margin-top: 4px; color: var(--ink); }
 table.matrix .src { display: block; font-size: 12.5px; margin-top: 4px; }
 
-.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
 .kbd-list li code { white-space: nowrap; }
 footer.foot { max-width: 1240px; margin: 0 auto; padding: 22px 20px 40px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); }
 
 @media (max-width: 960px) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 16px; }
-  #menu-btn { display: inline-block; }
+  #menu-btn { display: inline-flex; }
   nav.toc { display: none; position: fixed; top: 52px; left: 0; right: 0; bottom: 0; max-height: none; background: var(--paper); z-index: 30; padding: 14px 16px 40px; border-top: 1px solid var(--line); }
   nav.toc.open { display: block; }
   .bar-inner { padding: 8px 16px; }
   .hero-inner { padding: 24px 16px 20px; }
+  .facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .bar .btn.opt { display: none; }
   .toc-actions { display: flex; }
+}
+@media (max-width: 780px) {
+  .scroll-hint { display: block; }
+}
+@media (max-width: 600px) {
+  .tree > div { grid-template-columns: 1fr; gap: 2px; }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 520px) {
   .bar-title span { display: none; }
@@ -242,26 +282,44 @@ footer.foot { max-width: 1240px; margin: 0 auto; padding: 22px 20px 40px; color:
   .takeaway { font-size: 16.5px; }
   .kv { grid-template-columns: minmax(0, 1fr); }
   .kv dt { margin-top: 6px; }
+  table.compact thead { display: none; }
+  table.compact, table.compact tbody, table.compact tr, table.compact td { display: block; width: 100%; }
+  table.compact tr { padding: 9px 11px; border-bottom: 1px solid var(--line); }
+  table.compact tr:last-child { border-bottom: 0; }
+  table.compact td { padding: 2px 0; border: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  details.x > summary::before { transition: none; }
+  details.x > summary::before, .tool-row button.expand::before { transition: none; }
 }
 @media print {
-  .bar, nav.toc, .copy, .filters, .skip, #menu-btn { display: none !important; }
+  :root, :root[data-theme="dark"] {
+    --bg: #ffffff; --paper: #ffffff; --ink: #000000; --muted: #3d4a43; --line: #b9c7bf; --line-strong: #6b7d73;
+    --green: #0d5a42; --green-deep: #ffffff; --accent: #0d5a42; --link: #000000; --focus: #0d5a42;
+    --ok: #0f5e3e; --warn: #6e460c; --no: #8f2a22; --info: #1d4e7a; --spec: #452c7d;
+    --code: #f2f2f2; --tint: #eef5f1; --tint-warn: #fbf5ea; --tint-no: #fbeeed; --tint-spec: #f3effa; --tint-info: #eef4fa;
+    --hero-ink: #000000; --hero-muted: #333333;
+    color-scheme: light;
+  }
+  .bar, nav.toc, .copy, .filters, .count-bar, .skip, #menu-btn, .scroll-hint { display: none !important; }
   .layout { display: block; padding: 0; }
   body { background: #fff; color: #000; font-size: 11pt; }
   .hero { background: #fff; color: #000; border-bottom: 2px solid #000; }
   .hero p, .facts span, .eyebrow { color: #333; }
+  .hero code { background: #eee; color: #000; }
   .facts strong { color: #000; }
   a { color: #000; }
   section.s { break-inside: auto; }
+  .tile, .note, figure.diagram, .code-box { break-inside: avoid; }
   details.x > summary::before { display: none; }
+  details::details-content { content-visibility: visible; }
+  .code-box pre { padding: 12px 14px; }
   .tw, pre, figure.diagram { overflow: visible; }
   figure.diagram svg { min-width: 0; }
   tr[hidden], tr.tool-detail[hidden] { display: table-row !important; }
+  tr.empty-row[hidden] { display: none !important; }
   .toc-actions { display: none !important; }
-  table.wide, table.mid { min-width: 0; }
+  table.wide, table.mid, #profiles-table, .tool-inputs { min-width: 0; }
 }
 </style>
 </head>
@@ -274,7 +332,7 @@ footer.foot { max-width: 1240px; margin: 0 auto; padding: 22px 20px 40px; color:
     <div class="bar-title">bet365 MCP <span>engineering guide</span></div>
     <button class="btn opt" type="button" id="expand-all">Expand all</button>
     <button class="btn opt" type="button" id="collapse-all">Collapse all</button>
-    <button class="btn" type="button" id="theme-btn" aria-label="Switch colour theme"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg> <span id="theme-label">Theme</span></button>
+    <button class="btn" type="button" id="theme-btn" aria-label="Switch colour theme"><svg id="theme-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span id="theme-label">Dark</span></button>
   </div>
 </div>
 
@@ -283,7 +341,7 @@ footer.foot { max-width: 1240px; margin: 0 auto; padding: 22px 20px 40px; color:
     <div class="eyebrow">Internal prototype · synthetic accounts · checked against the working tree on 21 November 2026</div>
     <h1>The bet365 MCP server: an engineering guide</h1>
     <p>For the bet365 engineers who will take this repository over and connect it to bet365's own services. Ten minutes from the top gives the why, the shape and where your work goes; the expanders hold the detail. The product view for the wider business is in the <a href="overview.html">overview</a>.</p>
-    <p>Every statement here is true of the code in this repository or cited to an entry in <code style="background:rgba(255,255,255,.15);color:#fff">docs/research/</code>. Reference tables are generated from the code by <code style="background:rgba(255,255,255,.15);color:#fff">scripts/guide-data.mts</code>.</p>
+    <p>Every statement here is true of the code in this repository or cited to an entry in <code>docs/research/</code>. Reference tables are generated from the code by <code>scripts/guide-data.mts</code>.</p>
     <div class="facts" aria-label="The prototype in numbers">
       <div><strong data-n="tools">45</strong><span>MCP tools</span></div>
       <div><strong data-n="cards">8</strong><span>cards (MCP Apps)</span></div>
@@ -342,7 +400,7 @@ footer.foot { max-width: 1240px; margin: 0 auto; padding: 22px 20px 40px; color:
   <div class="tiles">
     <div class="tile"><h3>One integration, three hosts</h3>
       <p>Claude's directory takes a remote server as an MCP connector; a ChatGPT plugin's tools come from its MCP server; grok.com adds a custom connector by MCP server URL, and the Grok Bot marketplace form asks for an MCP server URL.</p>
-      <details class="x" id="why-hosts"><summary>Sources</summary><div class="body">
+      <details class="x" id="why-hosts"><summary>Host documentation quotes</summary><div class="body">
         <p>Claude: "If you have a remote MCP server, always submit it as an MCP connector, even when a plugin you're submitting already references it." <a class="host" href="https://claude.com/docs/directory/publish">Claude, publish</a></p>
         <p>ChatGPT: "A plugin can include skills that provide instructions and resources, an MCP server that exposes tools, or both." <a class="host" href="https://developers.openai.com/plugins/quickstart">OpenAI, plugins quickstart</a></p>
         <p>Grok: "you can bring your own Model Context Protocol (MCP) server." <a class="host" href="https://docs.x.ai/grok/connectors#custom-mcp-connectors">xAI, custom connectors</a>. The marketplace form at <a class="host" href="https://x.ai/bot/marketplace/submit-a-plugin">x.ai/bot/marketplace</a> asks for an "MCP Server URL or Public GitHub Repository" (<code class="path">docs/research/xai.md</code>).</p>
@@ -379,7 +437,7 @@ footer.foot { max-width: 1240px; margin: 0 auto; padding: 22px 20px 40px; color:
   <p>So the server is a Next.js route handler. The SDK's <code>createMcpHandler</code> builds a fresh <code>McpServer</code> for each HTTP request ("The factory runs once per HTTP request", <a class="spec" href="https://ts.sdk.modelcontextprotocol.io/v2/serving/http#understand-the-per-request-factory">SDK</a>), and anything that must outlive one call (a quote, an approval, an idempotency record) has its own id and lives in the store. Under the SDK's default <code>legacy: 'stateless'</code> posture the same handler also serves 2025-era clients that still open with <code>initialize</code>, without sessions (<a class="spec" href="https://ts.sdk.modelcontextprotocol.io/v2/serving/legacy-clients#choose-a-legacy-posture">legacy clients</a>). That matters: Claude's hosted apps document only the 2025 authorization specifications (<a class="host" href="https://claude.com/docs/connectors/building">Claude, building</a>).</p>
 
   <h3 id="why-limits">What the protocol does not give</h3>
-  <div class="cols">
+  <div class="tiles">
     <div class="tile"><h4>A server cannot speak first</h4>
       <p>Since 2026-07-28 a server no longer sends its own requests to the client; it answers "I need input" inside a response (<code>input_required</code>). <code>subscriptions/listen</code> carries only list-changed and resource-updated notifications the client asked for: "The server MUST NOT send notification types the client has not explicitly requested" (<a class="spec" href="https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions#opening-a-stream">subscriptions</a>). Nothing reaches the chat unprompted, which is why alerts go out through bet365's own app.</p>
     </div>
@@ -456,7 +514,7 @@ footer.foot { max-width: 1240px; margin: 0 auto; padding: 22px 20px 40px; color:
 
   <figure class="diagram" id="fig-architecture">
     <div class="svg-scroll">
-    <svg viewBox="0 0 1040 660" role="img" aria-labelledby="arch-t arch-d">
+    <svg viewBox="0 0 1152 676" role="img" aria-labelledby="arch-t arch-d">
       <title id="arch-t">Architecture of the bet365 MCP server</title>
       <desc id="arch-d">Claude, ChatGPT, Grok and any MCP host each call their own endpoint. Requests pass the host gate in proxy.ts and the HTTP layer in src/http/mcp.ts, which checks Origin and the bearer token and answers 401 or 403 before the SDK runs. The SDK builds a fresh McpServer per request, which runs the tools. Tools call seven provider interfaces: odds, account, betting, promotions, safer gambling, location and alerts. Today those are the development feed and the sandbox; bet365's internal services are stubs that throw NOT_WIRED. The store holds quotes, approvals, idempotency records, locks and rate-limit counters. Sign-in goes to the development authorization server; bet365's issuer is not wired. Approval happens on a development page in the customer's browser; bet365's approval surface is not built.</desc>
       <defs>
@@ -464,116 +522,115 @@ footer.foot { max-width: 1240px; margin: 0 auto; padding: 22px 20px 40px; color:
         <marker id="a-arch-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-g" d="M0,0 L10,5 L0,10 z"/></marker>
       </defs>
       <!-- column headings -->
-      <text class="ts" x="20" y="22">AI hosts</text>
-      <text class="ts" x="196" y="22">Endpoints</text>
-      <text class="ts" x="356" y="22">HTTP layer</text>
-      <text class="ts" x="586" y="22">Per request</text>
-      <text class="ts" x="840" y="22">Provider seams (src/providers/types.ts)</text>
+      <text class="ts" x="16" y="22">AI hosts</text>
+      <text class="ts" x="208" y="22">Endpoints</text>
+      <text class="ts" x="360" y="22">HTTP layer</text>
+      <text class="ts" x="628" y="22">Per request</text>
+      <text class="ts" x="880" y="22">Provider seams (src/providers/types.ts)</text>
       <!-- hosts -->
-      <rect class="bx-host" x="14" y="36" width="156" height="58" rx="6"/><text class="tb" x="26" y="60">Claude</text><text class="ts" x="26" y="80">web, Desktop, mobile, Code</text>
-      <rect class="bx-host" x="14" y="110" width="156" height="58" rx="6"/><text class="tb" x="26" y="134">ChatGPT</text><text class="ts" x="26" y="154">plugins, custom connector</text>
-      <rect class="bx-host" x="14" y="184" width="156" height="58" rx="6"/><text class="tb" x="26" y="208">Grok</text><text class="ts" x="26" y="228">grok.com, Grok Bot, API</text>
-      <rect class="bx-host" x="14" y="258" width="156" height="58" rx="6"/><text class="tb" x="26" y="282">Any MCP host</text><text class="ts" x="26" y="302">MCP Inspector, others</text>
+      <rect class="bx-host" x="14" y="36" width="174" height="58" rx="6"/><text class="tb" x="24" y="60">Claude</text><text class="ts" x="24" y="80">web, Desktop, mobile, Code</text>
+      <rect class="bx-host" x="14" y="110" width="174" height="58" rx="6"/><text class="tb" x="24" y="134">ChatGPT</text><text class="ts" x="24" y="154">plugins, custom connector</text>
+      <rect class="bx-host" x="14" y="184" width="174" height="58" rx="6"/><text class="tb" x="24" y="208">Grok</text><text class="ts" x="24" y="228">grok.com, Grok Bot, API</text>
+      <rect class="bx-host" x="14" y="258" width="174" height="58" rx="6"/><text class="tb" x="24" y="282">Any MCP host</text><text class="ts" x="24" y="302">MCP Inspector, others</text>
       <!-- endpoints -->
-      <rect class="bx" x="192" y="46" width="134" height="38" rx="5"/><text class="tm" x="204" y="70">/mcp/claude</text>
-      <rect class="bx" x="192" y="120" width="134" height="38" rx="5"/><text class="tm" x="204" y="144">/mcp/chatgpt</text>
-      <rect class="bx" x="192" y="194" width="134" height="38" rx="5"/><text class="tm" x="204" y="218">/mcp/grok</text>
-      <rect class="bx" x="192" y="268" width="134" height="38" rx="5"/><text class="tm" x="204" y="292">/mcp</text>
-      <path class="ln" d="M170 65 H190" marker-end="url(#a-arch)"/>
-      <path class="ln" d="M170 139 H190" marker-end="url(#a-arch)"/>
-      <path class="ln" d="M170 213 H190" marker-end="url(#a-arch)"/>
-      <path class="ln" d="M170 287 H190" marker-end="url(#a-arch)"/>
+      <rect class="bx" x="208" y="46" width="128" height="38" rx="5"/><text class="tm" x="220" y="70">/mcp/claude</text>
+      <rect class="bx" x="208" y="120" width="128" height="38" rx="5"/><text class="tm" x="220" y="144">/mcp/chatgpt</text>
+      <rect class="bx" x="208" y="194" width="128" height="38" rx="5"/><text class="tm" x="220" y="218">/mcp/grok</text>
+      <rect class="bx" x="208" y="268" width="128" height="38" rx="5"/><text class="tm" x="220" y="292">/mcp</text>
+      <path class="ln" d="M188 65 H206" marker-end="url(#a-arch)"/>
+      <path class="ln" d="M188 139 H206" marker-end="url(#a-arch)"/>
+      <path class="ln" d="M188 213 H206" marker-end="url(#a-arch)"/>
+      <path class="ln" d="M188 287 H206" marker-end="url(#a-arch)"/>
       <!-- http layer -->
-      <rect class="bx-ours" x="352" y="36" width="210" height="280" rx="8"/>
-      <text class="tm" x="366" y="62">proxy.ts</text>
-      <text class="ts" x="366" y="80">host gate in production (503)</text>
-      <line class="life" x1="366" y1="94" x2="548" y2="94"/>
-      <text class="tm" x="366" y="116">src/http/mcp.ts</text>
-      <text class="ts" x="366" y="134">Origin check, CORS</text>
-      <text class="ts" x="366" y="152">bearer token: src/auth/verify.ts</text>
-      <text class="ts" x="366" y="170">401 / 403 challenges, before</text>
-      <text class="ts" x="366" y="186">the SDK runs</text>
-      <line class="life" x1="366" y1="200" x2="548" y2="200"/>
-      <text class="tm" x="366" y="222">createMcpHandler</text>
-      <text class="ts" x="366" y="240">SDK v2, one per profile;</text>
-      <text class="ts" x="366" y="256">stateless; serves 2026-07-28</text>
-      <text class="ts" x="366" y="272">and 2025-era clients</text>
-      <path class="ln" d="M326 65 H350" marker-end="url(#a-arch)"/>
-      <path class="ln" d="M326 139 H350" marker-end="url(#a-arch)"/>
-      <path class="ln" d="M326 213 H350" marker-end="url(#a-arch)"/>
-      <path class="ln" d="M326 287 H350" marker-end="url(#a-arch)"/>
+      <rect class="bx-ours" x="360" y="36" width="244" height="280" rx="8"/>
+      <text class="tm" x="374" y="62">proxy.ts</text>
+      <text class="ts" x="374" y="80">host gate in production (503)</text>
+      <line class="life" x1="374" y1="94" x2="590" y2="94"/>
+      <text class="tm" x="374" y="116">src/http/mcp.ts</text>
+      <text class="ts" x="374" y="134">Origin check, CORS</text>
+      <text class="ts" x="374" y="152">bearer token: src/auth/verify.ts</text>
+      <text class="ts" x="374" y="170">401 / 403 challenges, before</text>
+      <text class="ts" x="374" y="186">the SDK runs</text>
+      <line class="life" x1="374" y1="200" x2="590" y2="200"/>
+      <text class="tm" x="374" y="222">createMcpHandler</text>
+      <text class="ts" x="374" y="240">SDK v2, one per profile;</text>
+      <text class="ts" x="374" y="256">stateless; serves 2026-07-28</text>
+      <text class="ts" x="374" y="272">and 2025-era clients</text>
+      <path class="ln" d="M336 65 H358" marker-end="url(#a-arch)"/>
+      <path class="ln" d="M336 139 H358" marker-end="url(#a-arch)"/>
+      <path class="ln" d="M336 213 H358" marker-end="url(#a-arch)"/>
+      <path class="ln" d="M336 287 H358" marker-end="url(#a-arch)"/>
       <!-- mcp server -->
-      <rect class="bx-ours" x="582" y="36" width="220" height="280" rx="8"/>
-      <text class="tb" x="596" y="62">McpServer</text>
-      <text class="tm" x="596" y="80">src/server.ts buildServer()</text>
-      <rect class="bx" x="596" y="94" width="192" height="58" rx="5"/>
-      <text class="t" x="608" y="116"><tspan data-n="tools">45</tspan> tools</text>
-      <text class="ts" x="608" y="136">src/tools/*.ts, fixed order</text>
-      <rect class="bx" x="596" y="162" width="192" height="58" rx="5"/>
-      <text class="t" x="608" y="184"><tspan data-n="cards">8</tspan> card resources</text>
-      <text class="ts" x="608" y="204">ui://bet365/*.html</text>
-      <text class="ts" x="596" y="244">rate limit · size check ·</text>
-      <text class="ts" x="596" y="262">odds-format _meta · errors</text>
-      <text class="ts" x="596" y="280">as isError results</text>
-      <path class="ln-g" d="M562 176 H580" marker-end="url(#a-arch-g)"/>
+      <rect class="bx-ours" x="628" y="36" width="224" height="280" rx="8"/>
+      <text class="tb" x="642" y="62">McpServer</text>
+      <text class="tm" x="642" y="80">src/server.ts buildServer()</text>
+      <rect class="bx" x="642" y="94" width="196" height="58" rx="5"/>
+      <text class="t" x="654" y="116"><tspan data-n="tools">45</tspan> tools</text>
+      <text class="ts" x="654" y="136">src/tools/*.ts, fixed order</text>
+      <rect class="bx" x="642" y="162" width="196" height="58" rx="5"/>
+      <text class="t" x="654" y="184"><tspan data-n="cards">8</tspan> card resources</text>
+      <text class="ts" x="654" y="204">ui://bet365/*.html</text>
+      <text class="ts" x="642" y="244">rate limit · size check ·</text>
+      <text class="ts" x="642" y="262">odds-format _meta · errors</text>
+      <text class="ts" x="642" y="280">as isError results</text>
+      <path class="ln-g" d="M604 176 H626" marker-end="url(#a-arch-g)"/>
       <!-- providers -->
       <g>
-        <rect class="bx" x="832" y="36" width="196" height="32" rx="5"/><text class="t" x="844" y="57">OddsProvider</text>
-        <rect class="bx" x="832" y="76" width="196" height="32" rx="5"/><text class="t" x="844" y="97">AccountProvider</text>
-        <rect class="bx" x="832" y="116" width="196" height="32" rx="5"/><text class="t" x="844" y="137">BettingProvider</text>
-        <rect class="bx" x="832" y="156" width="196" height="32" rx="5"/><text class="t" x="844" y="177">PromotionsProvider</text>
-        <rect class="bx" x="832" y="196" width="196" height="32" rx="5"/><text class="t" x="844" y="217">SaferGamblingProvider</text>
-        <rect class="bx" x="832" y="236" width="196" height="32" rx="5"/><text class="t" x="844" y="257">LocationProvider</text>
-        <rect class="bx" x="832" y="276" width="196" height="32" rx="5"/><text class="t" x="844" y="297">AlertsProvider</text>
+        <rect class="bx" x="880" y="36" width="240" height="32" rx="5"/><text class="t" x="892" y="57">OddsProvider</text>
+        <rect class="bx" x="880" y="76" width="240" height="32" rx="5"/><text class="t" x="892" y="97">AccountProvider</text>
+        <rect class="bx" x="880" y="116" width="240" height="32" rx="5"/><text class="t" x="892" y="137">BettingProvider</text>
+        <rect class="bx" x="880" y="156" width="240" height="32" rx="5"/><text class="t" x="892" y="177">PromotionsProvider</text>
+        <rect class="bx" x="880" y="196" width="240" height="32" rx="5"/><text class="t" x="892" y="217">SaferGamblingProvider</text>
+        <rect class="bx" x="880" y="236" width="240" height="32" rx="5"/><text class="t" x="892" y="257">LocationProvider</text>
+        <rect class="bx" x="880" y="276" width="240" height="32" rx="5"/><text class="t" x="892" y="297">AlertsProvider</text>
       </g>
-      <path class="ln-g" d="M802 176 H830" marker-end="url(#a-arch-g)"/>
+      <path class="ln-g" d="M852 176 H878" marker-end="url(#a-arch-g)"/>
       <!-- below: implementations -->
-      <rect class="bx-dev" x="832" y="356" width="196" height="112" rx="6"/>
-      <text class="tb" x="844" y="380">Development stand-ins</text>
-      <text class="tm" x="844" y="402">dev-feed</text><text class="ts" x="912" y="402">odds (ODDS_FEED_URL)</text>
-      <text class="tm" x="844" y="422">sandbox</text><text class="ts" x="912" y="422">synthetic accounts,</text>
-      <text class="ts" x="912" y="438">ledger, alerts,</text>
-      <text class="ts" x="912" y="454">a season of history</text>
-      <rect class="bx-stub" x="832" y="486" width="196" height="96" rx="6"/>
-      <text class="tb" x="844" y="510">bet365 services</text>
-      <text class="twarn" x="844" y="530">NOT YET WIRED</text>
-      <text class="tm" x="844" y="552">src/providers/internal</text>
-      <text class="ts" x="844" y="570">every method throws NOT_WIRED</text>
-      <path class="ln" d="M930 308 V354" marker-end="url(#a-arch)"/>
-      <path class="ln-d" d="M1020 308 C 1036 380, 1036 470, 1020 520" marker-end="url(#a-arch)"/>
-      <text class="ts" x="904" y="341">today</text>
+      <rect class="bx-dev" x="880" y="364" width="240" height="114" rx="6"/>
+      <text class="tb" x="892" y="388">Development stand-ins</text>
+      <text class="tm" x="892" y="408">dev-feed</text><text class="ts" x="960" y="408">odds (ODDS_FEED_URL)</text>
+      <text class="tm" x="892" y="428">sandbox</text><text class="ts" x="960" y="428">synthetic accounts,</text>
+      <text class="ts" x="960" y="444">ledger, alerts,</text>
+      <text class="ts" x="960" y="460">a season of history</text>
+      <rect class="bx-stub" x="880" y="502" width="240" height="96" rx="6"/>
+      <text class="tb" x="892" y="526">bet365 services</text>
+      <text class="twarn" x="892" y="546">NOT YET WIRED</text>
+      <text class="tm" x="892" y="568">src/providers/internal</text>
+      <text class="ts" x="892" y="586">every method throws NOT_WIRED</text>
+      <path class="ln" d="M1000 308 V362" marker-end="url(#a-arch)"/>
+      <text class="ts" x="960" y="342">today</text>
+      <path class="ln-d" d="M1120 292 H1138 V550 H1122" marker-end="url(#a-arch)"/>
       <!-- store -->
-      <rect class="bx-store" x="582" y="356" width="220" height="112" rx="6"/>
-      <text class="tb" x="596" y="380">Store</text>
-      <text class="tm" x="596" y="400">src/store/index.ts</text>
-      <text class="ts" x="596" y="420">Redis over REST, or memory</text>
-      <text class="ts" x="596" y="438">quotes, approvals, idempotency,</text>
-      <text class="ts" x="596" y="456">locks, rate limits, audit</text>
-      <path class="ln" d="M692 316 V354" marker-end="url(#a-arch)"/>
+      <rect class="bx-store" x="628" y="364" width="224" height="114" rx="6"/>
+      <text class="tb" x="642" y="388">Store</text>
+      <text class="tm" x="642" y="408">src/store/index.ts</text>
+      <text class="ts" x="642" y="428">Redis over REST, or memory</text>
+      <text class="ts" x="642" y="446">quotes, approvals, idempotency,</text>
+      <text class="ts" x="642" y="464">locks, rate limits, audit</text>
+      <path class="ln" d="M740 316 V362" marker-end="url(#a-arch)"/>
       <!-- auth -->
-      <rect class="bx-dev" x="352" y="356" width="210" height="96" rx="6"/>
-      <text class="tb" x="366" y="380">Development sign-in</text>
-      <text class="tm" x="366" y="400">src/auth/devServer.ts</text>
-      <text class="ts" x="366" y="420">/.well-known/*, /oauth/*</text>
-      <text class="ts" x="366" y="438">synthetic accounts, no password</text>
-      <rect class="bx-stub" x="352" y="470" width="210" height="80" rx="6"/>
-      <text class="tb" x="366" y="494">bet365 issuer</text>
-      <text class="twarn" x="366" y="514">VERIFIER NOT WRITTEN</text>
-      <text class="ts" x="366" y="534">AUTH_ISSUER set: every token refused</text>
-      <path class="ln-d" d="M92 316 V404 H350" marker-end="url(#a-arch)"/>
-      <text class="ts" x="110" y="398">OAuth sign-in (browser)</text>
+      <rect class="bx-dev" x="360" y="364" width="244" height="96" rx="6"/>
+      <text class="tb" x="374" y="388">Development sign-in</text>
+      <text class="tm" x="374" y="408">src/auth/devServer.ts</text>
+      <text class="ts" x="374" y="428">/.well-known/*, /oauth/*</text>
+      <text class="ts" x="374" y="446">synthetic accounts, no password</text>
+      <rect class="bx-stub" x="360" y="480" width="244" height="82" rx="6"/>
+      <text class="tb" x="374" y="504">bet365 issuer</text>
+      <text class="twarn" x="374" y="524">VERIFIER NOT WRITTEN</text>
+      <text class="ts" x="374" y="544">AUTH_ISSUER set: every token refused</text>
+      <path class="ln-d" d="M101 316 V412 H358" marker-end="url(#a-arch)"/>
+      <text class="ts" x="116" y="404">OAuth sign-in (browser)</text>
       <!-- approval -->
-      <rect class="bx-dev" x="14" y="470" width="312" height="80" rx="6"/>
-      <text class="tb" x="26" y="494">Development approval page</text>
-      <text class="tm" x="26" y="514">/confirm/{id} · src/betting/confirmPage.ts</text>
-      <text class="ts" x="26" y="534">the customer's own browser; never acts on GET</text>
-      <rect class="bx-stub" x="14" y="566" width="312" height="74" rx="6"/>
-      <text class="tb" x="26" y="590">bet365 approval surface</text>
-      <text class="twarn" x="26" y="610">NOT BUILT</text>
-      <text class="ts" x="26" y="628">step-up sign-in and certified location in bet365</text>
-      <path class="ln-d" d="M326 510 H470 V470" marker-end="url(#a-arch)"/>
-      <path class="ln-d" d="M326 508 C 470 600, 560 600, 640 468" marker-end="url(#a-arch)"/>
-      <text class="ts" x="452" y="598">approve: re-check, place, record</text>
+      <rect class="bx-dev" x="14" y="480" width="322" height="82" rx="6"/>
+      <text class="tb" x="26" y="504">Development approval page</text>
+      <text class="tm" x="26" y="524">/confirm/{id} · src/betting/confirmPage.ts</text>
+      <text class="ts" x="26" y="544">the customer's own browser; never acts on GET</text>
+      <rect class="bx-stub" x="14" y="582" width="322" height="78" rx="6"/>
+      <text class="tb" x="26" y="606">bet365 approval surface</text>
+      <text class="twarn" x="26" y="626">NOT BUILT</text>
+      <text class="ts" x="26" y="644">step-up sign-in and certified location in bet365</text>
+      <path class="ln-d" d="M336 550 H348 V598 H740 V480" marker-end="url(#a-arch)"/>
+      <text class="ts" x="454" y="590">approve: re-check, place, record</text>
     </svg>
     </div>
     <figcaption>Solid boxes are built; dotted boxes are development stand-ins; dashed amber boxes are bet365's to provide. Numbers come from the embedded data.</figcaption>
@@ -590,24 +647,24 @@ footer.foot { max-width: 1240px; margin: 0 auto; padding: 22px 20px 40px; color:
 
   <h3 id="repo-map">Repository map</h3>
   <div class="tree" role="list" aria-label="Repository map">
-    <div role="listitem">app/<span class="d">Next.js routes: <code>mcp/route.ts</code> (<code>/mcp</code>), <code>mcp/[platform]/route.ts</code>, <code>oauth/{authorize,token,register}</code>, <code>.well-known/*</code>, <code>confirm/[quoteId]</code>, <code>api/health</code>, <code>join/[key]</code>, and the internal site</span></div>
-    <div role="listitem">proxy.ts<span class="d">request gate: production host allow-list, invite cookie for the site</span></div>
-    <div role="listitem">src/http/mcp.ts<span class="d">Origin, CORS, token check, 401 and 403 before the SDK, the SDK handler</span></div>
-    <div role="listitem">src/server.ts<span class="d"><code>buildServer()</code>: tools, card resources, instructions, rate limit, size check</span></div>
-    <div role="listitem">src/tools/<span class="d">the tools; <code>define.ts</code> holds the contract and <code>ok</code> / <code>fail</code>; <code>index.ts</code> the order</span></div>
-    <div role="listitem">src/betting/<span class="d">quote, approval, placement, cash out, Edit Bet, the development approval page</span></div>
-    <div role="listitem">src/auth/<span class="d">token verification, development authorization server, scopes, signing</span></div>
-    <div role="listitem">src/platforms/<span class="d">one profile per endpoint; tool sets in <code>tools.ts</code></span></div>
-    <div role="listitem">src/providers/<span class="d"><code>types.ts</code> (the seven seams), <code>internal/</code> (stubs), <code>sandbox/</code>, <code>dev-feed/</code></span></div>
-    <div role="listitem">src/canonical/<span class="d">Zod schemas, exact price arithmetic, error codes, field table, <code>mapFrom</code></span></div>
-    <div role="listitem">src/jurisdiction/<span class="d">research matrix (generated), availability, reviewed-override gate</span></div>
-    <div role="listitem">src/store/<span class="d">key-value store (memory or Redis REST) and <code>withLock</code></span></div>
-    <div role="listitem">src/suggestions.ts, src/oddsFormat.ts<span class="d">the occasional offers; the customer's odds format</span></div>
-    <div role="listitem">src/widgets/, widgets/<span class="d">card registry and generated bundle; card source and the hand-written bridge</span></div>
-    <div role="listitem">skills/, platform-packages/<span class="d">five <code>SKILL.md</code> files; the generated Claude, ChatGPT and Grok packages</span></div>
-    <div role="listitem">scripts/<span class="d">card and package builders, research generators, this guide's data</span></div>
-    <div role="listitem">test/<span class="d">node:test suites, most through a real MCP client against the HTTP handler</span></div>
-    <div role="listitem">docs/<span class="d"><code>wiring-guide.md</code>, <code>plugins.md</code>, <code>deployment/corporate-dev.md</code>, <code>research/</code></span></div>
+    <div role="listitem"><span class="p">app/</span><span class="d">Next.js routes: <code>mcp/route.ts</code> (<code>/mcp</code>), <code>mcp/[platform]/route.ts</code>, <code>oauth/{authorize,token,register}</code>, <code>.well-known/*</code>, <code>confirm/[quoteId]</code>, <code>api/health</code>, <code>join/[key]</code>, and the internal site</span></div>
+    <div role="listitem"><span class="p">proxy.ts</span><span class="d">request gate: production host allow-list, invite cookie for the site</span></div>
+    <div role="listitem"><span class="p">src/http/mcp.ts</span><span class="d">Origin, CORS, token check, 401 and 403 before the SDK, the SDK handler</span></div>
+    <div role="listitem"><span class="p">src/server.ts</span><span class="d"><code>buildServer()</code>: tools, card resources, instructions, rate limit, size check</span></div>
+    <div role="listitem"><span class="p">src/tools/</span><span class="d">the tools; <code>define.ts</code> holds the contract and <code>ok</code> / <code>fail</code>; <code>index.ts</code> the order</span></div>
+    <div role="listitem"><span class="p">src/betting/</span><span class="d">quote, approval, placement, cash out, Edit Bet, the development approval page</span></div>
+    <div role="listitem"><span class="p">src/auth/</span><span class="d">token verification, development authorization server, scopes, signing</span></div>
+    <div role="listitem"><span class="p">src/platforms/</span><span class="d">one profile per endpoint; tool sets in <code>tools.ts</code></span></div>
+    <div role="listitem"><span class="p">src/providers/</span><span class="d"><code>types.ts</code> (the seven seams), <code>internal/</code> (stubs), <code>sandbox/</code>, <code>dev-feed/</code></span></div>
+    <div role="listitem"><span class="p">src/canonical/</span><span class="d">Zod schemas, exact price arithmetic, error codes, field table, <code>mapFrom</code></span></div>
+    <div role="listitem"><span class="p">src/jurisdiction/</span><span class="d">research matrix (generated), availability, reviewed-override gate</span></div>
+    <div role="listitem"><span class="p">src/store/</span><span class="d">key-value store (memory or Redis REST) and <code>withLock</code></span></div>
+    <div role="listitem"><span class="p">src/suggestions.ts, src/oddsFormat.ts</span><span class="d">the occasional offers; the customer's odds format</span></div>
+    <div role="listitem"><span class="p">src/widgets/, widgets/</span><span class="d">card registry and generated bundle; card source and the hand-written bridge</span></div>
+    <div role="listitem"><span class="p">skills/, platform-packages/</span><span class="d">five <code>SKILL.md</code> files; the generated Claude, ChatGPT and Grok packages</span></div>
+    <div role="listitem"><span class="p">scripts/</span><span class="d">card and package builders, research generators, this guide's data</span></div>
+    <div role="listitem"><span class="p">test/</span><span class="d">node:test suites, most through a real MCP client against the HTTP handler</span></div>
+    <div role="listitem"><span class="p">docs/</span><span class="d"><code>wiring-guide.md</code>, <code>plugins.md</code>, <code>deployment/corporate-dev.md</code>, <code>research/</code></span></div>
   </div>
 </section>
 
@@ -620,14 +677,14 @@ footer.foot { max-width: 1240px; margin: 0 auto; padding: 22px 20px 40px; color:
     <div class="tile" id="mcp-roles"><h3>Host, client, server</h3>
       <p>The <b>host</b> is the AI app (Claude, ChatGPT, Grok). The <b>client</b> is the connector inside it. The <b>server</b> is this repository.</p>
       <p class="where"><a class="spec" href="https://modelcontextprotocol.io/docs/2026-07-28/learn/architecture#participants">Architecture</a></p>
-      <details class="x" id="mcp-roles-more"><summary>More</summary><div class="body">
+      <details class="x" id="mcp-roles-more"><summary>What the host owns</summary><div class="body">
         <p>"MCP Host: The AI application that coordinates and manages one or multiple MCP clients." The host decides what the model sees, renders cards, and runs sign-in. The server never talks to the model directly; it answers the client.</p>
       </div></details>
     </div>
     <div class="tile" id="mcp-tools"><h3><code>tools/list</code> and <code>tools/call</code></h3>
       <p>The list comes back in a fixed order and may differ per endpoint. A call names a tool and its arguments.</p>
       <p class="where"><code class="path">src/tools/index.ts</code> · <a class="spec" href="https://modelcontextprotocol.io/specification/2026-07-28/server/tools#capabilities">Tools</a></p>
-      <details class="x" id="mcp-tools-more"><summary>More</summary><div class="body">
+      <details class="x" id="mcp-tools-more"><summary>Deterministic order and registration</summary><div class="body">
         <p>"Servers SHOULD return tools in a deterministic order" so hosts can cache the list; <code>TOOLS</code> is a fixed array for that reason. The list "MAY vary by the authorization presented on the request"; here it varies by endpoint profile (<code>PlatformProfile.tools</code>), not by token.</p>
         <p>Registration is <code>server.registerTool(name, {title, description, inputSchema, outputSchema, annotations, _meta}, handler)</code> in <code class="path">src/server.ts</code>; the Zod schemas in each tool become the advertised JSON Schema (<a class="spec" href="https://ts.sdk.modelcontextprotocol.io/v2/servers/tools#add-a-tool">SDK: add a tool</a>).</p>
       </div></details>
@@ -635,7 +692,7 @@ footer.foot { max-width: 1240px; margin: 0 auto; padding: 22px 20px 40px; color:
     <div class="tile" id="mcp-content"><h3><code>content</code>, <code>structuredContent</code>, <code>outputSchema</code></h3>
       <p><code>content</code> is prose the model reads, with ids in <code>[brackets]</code>; <code>structuredContent</code> is typed data for cards, which "MUST" match <code>outputSchema</code>.</p>
       <p class="where"><code class="path">ok()</code> in <code class="path">src/tools/define.ts</code> · <a class="spec" href="https://modelcontextprotocol.io/specification/2026-07-28/server/tools#structured-content">Structured content</a></p>
-      <details class="x" id="mcp-content-more"><summary>More <span class="chip c-differs">Differs from spec on purpose</span></summary><div class="body">
+      <details class="x" id="mcp-content-more"><summary>Why content is prose, not JSON <span class="chip c-differs">Differs from spec on purpose</span></summary><div class="body">
         <p>The spec: "For backwards compatibility, a tool that returns structured content SHOULD also return the serialized JSON in a TextContent block." This server does not. It writes a short prose summary instead, because text-only hosts and the model work from <code>content</code>, and a host that passes only text must still be able to price, place and check a bet from it (test: <i>a host that passes only the text of results can price, place and check a parlay</i>). The reason is in the comment on <code>ok()</code>.</p>
         <p>The SDK "validates <code>structuredContent</code> against <code>outputSchema</code> at runtime before the result leaves your server" (<a class="spec" href="https://ts.sdk.modelcontextprotocol.io/v2/servers/tools#return-structured-output">SDK</a>).</p>
       </div></details>
@@ -643,7 +700,7 @@ footer.foot { max-width: 1240px; margin: 0 auto; padding: 22px 20px 40px; color:
     <div class="tile" id="mcp-errors"><h3>Tool errors, protocol errors</h3>
       <p>A business failure is an HTTP 200 result with <code>isError: true</code> the model can read and act on. JSON-RPC errors are for malformed requests and unknown tools.</p>
       <p class="where"><code class="path">fail()</code> in <code class="path">src/tools/define.ts</code> · <a class="spec" href="https://modelcontextprotocol.io/specification/2026-07-28/server/tools#error-handling">Error handling</a></p>
-      <details class="x" id="mcp-errors-more"><summary>More</summary><div class="body">
+      <details class="x" id="mcp-errors-more"><summary>Bet365Error, fail() and skipped schema checks</summary><div class="body">
         <p>Every tool throws a <code>Bet365Error</code> with one of the <a href="#error-codes">error codes</a>; <code>fail()</code> turns it into <code>content: "CODE: message"</code> and <code>_meta["com.bet365/error"]</code>. Anything else becomes <code>UPSTREAM_UNAVAILABLE</code>: "Something went wrong on our side. Nothing was changed. Try again shortly."</p>
         <p>An error result carries no <code>structuredContent</code>: a partial object would not match <code>outputSchema</code>, and "The SDK skips <code>outputSchema</code> validation on any <code>isError</code> result" (<a class="spec" href="https://ts.sdk.modelcontextprotocol.io/v2/servers/errors#let-a-thrown-exception-become-a-tool-error">SDK errors</a>). Because "A tool handler produces only tool errors", a handler can never answer HTTP 401 or 403; see <a href="#request-why-pre-sdk">why the challenges run first</a>.</p>
       </div></details>
@@ -651,29 +708,29 @@ footer.foot { max-width: 1240px; margin: 0 auto; padding: 22px 20px 40px; color:
     <div class="tile" id="mcp-annotations"><h3>Annotations</h3>
       <p><code>readOnlyHint</code>, <code>destructiveHint</code>, <code>idempotentHint</code> and <code>openWorldHint</code> are set explicitly on every tool, with a <code>title</code>.</p>
       <p class="where">each tool in <code class="path">src/tools/</code> · <a class="spec" href="https://modelcontextprotocol.io/specification/2026-07-28/schema#toolannotations">ToolAnnotations</a></p>
-      <details class="x" id="mcp-annotations-more"><summary>More</summary><div class="body">
+      <details class="x" id="mcp-annotations-more"><summary>Defaults, host retries and quote_bet_slip</summary><div class="body">
         <p>"NOTE: all properties in <code>ToolAnnotations</code> are hints." Defaults if omitted: <code>readOnlyHint</code> false, <code>destructiveHint</code> true, <code>idempotentHint</code> false, <code>openWorldHint</code> true. Claude uses them for per-call confirmation; OpenAI asks for explicit booleans; Claude Code may repeat a call marked idempotent or read-only after a dropped connection (<a class="host" href="https://code.claude.com/docs/en/mcp">Claude Code MCP</a>). The money tools rely on server-side idempotency, not on the hint.</p>
         <p><code>quote_bet_slip</code> is marked <code>readOnlyHint: true</code> although it stores a short-lived quote on this server, because nothing on the customer's account changes. OpenAI's guidelines advise <code>false</code> when "persisting artifacts"; the comment on the tool records the choice. <span class="chip c-differs">Differs from host guidance on purpose</span></p>
       </div></details>
     </div>
     <div class="tile" id="mcp-meta"><h3><code>_meta</code> and vendor keys</h3>
-      <p>Every request carries <code>io.modelcontextprotocol/protocolVersion</code> and <code>…/clientCapabilities</code> in <code>_meta</code>. Vendor keys use their own reverse-DNS prefix.</p>
+      <p>Every request carries <code>io.modelcontextprotocol/<wbr>protocolVersion</code> and <code>…/clientCapabilities</code> in <code>_meta</code>. Vendor keys use their own reverse-DNS prefix.</p>
       <p class="where"><a class="spec" href="https://modelcontextprotocol.io/specification/2026-07-28/basic#_meta">_meta</a></p>
-      <details class="x" id="mcp-meta-more"><summary>More</summary><div class="body">
+      <details class="x" id="mcp-meta-more"><summary>This server's keys and OpenAI keys</summary><div class="body">
         <p>"Implementations SHOULD use reverse DNS notation" and "Any prefix where the second label is <code>modelcontextprotocol</code> or <code>mcp</code> is reserved for MCP use." This server's own keys: <code>com.bet365/oddsFormat</code> (<code class="path">src/oddsFormat.ts</code>) and <code>com.bet365/error</code> (<code class="path">src/tools/define.ts</code>). On ChatGPT it also sends OpenAI's keys (<code>securitySchemes</code>, <code>openai/*</code>) and <code>mcp/www_authenticate</code>; see <a href="#endpoints">endpoints</a>.</p>
       </div></details>
     </div>
     <div class="tile" id="mcp-resources"><h3>Resources and <code>ui://</code> cards</h3>
       <p>A resource is data at a URI that the host reads. The only resources here are the eight card pages, declared only when cards are served.</p>
       <p class="where"><code class="path">src/server.ts</code> · <a class="spec" href="https://modelcontextprotocol.io/specification/2026-07-28/server/resources#capabilities">Resources</a></p>
-      <details class="x" id="mcp-resources-more"><summary>More</summary><div class="body">
+      <details class="x" id="mcp-resources-more"><summary>Resource URI, MIME type and registration</summary><div class="body">
         <p>A tool links to its card with <code>_meta.ui.resourceUri</code> on the tool definition; the host reads it with <code>resources/read</code>. "URI MUST start with <code>ui://</code> scheme" and "<code>mimeType</code> MUST be <code>text/html;profile=mcp-app</code>" (<a class="spec" href="https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L265-L270">MCP Apps spec</a>). The MIME type is set on both the registration and the read item, as the SDK asks. See <a href="#cards">Cards</a>.</p>
       </div></details>
     </div>
     <div class="tile" id="mcp-envelope"><h3>The per-request envelope</h3>
       <p>The client's capabilities arrive with each request; the server reads them to decide whether it may elicit and, on <code>/mcp</code>, whether to send cards.</p>
       <p class="where"><code class="path">src/server.ts</code>, <code class="path">src/http/mcp.ts</code> · <a class="spec" href="https://modelcontextprotocol.io/specification/2026-07-28/basic#_meta">per-request fields</a></p>
-      <details class="x" id="mcp-envelope-more"><summary>More</summary><div class="body">
+      <details class="x" id="mcp-envelope-more"><summary>Capability checks and the WeakMap bridge</summary><div class="body">
         <p>The SDK exposes the fields to a handler as <code>ctx.mcpReq.envelope</code>; <code>buildServer</code> copies <code>clientCapabilities</code> into <code>ToolContext</code>. "A server MUST NOT rely on capabilities the client has not declared": URL elicitation is used only when <code>elicitation.url</code> is declared, form only when <code>elicitation.form</code> or an empty <code>elicitation: {}</code> is.</p>
         <p>The SDK's factory context does not include the client's capabilities, so <code>src/http/mcp.ts</code> reads them from the POST body for the generic endpoint and passes the answer to the factory through a <code>WeakMap</code> keyed on the request. 2025-era requests carry none and get cards as before.</p>
       </div></details>
@@ -681,14 +738,14 @@ footer.foot { max-width: 1240px; margin: 0 auto; padding: 22px 20px 40px; color:
     <div class="tile" id="mcp-mrtr"><h3><code>input_required</code> and elicitation</h3>
       <p>A tool can answer "I need this first": a form or a URL for the host to show, plus an opaque <code>requestState</code>. The host repeats the same call with the answer.</p>
       <p class="where"><code>toSdkInputRequired</code> in <code class="path">src/server.ts</code> · <a class="spec" href="https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr#server-requirements-basic-workflow">MRTR</a></p>
-      <details class="x" id="mcp-mrtr-more"><summary>More</summary><div class="body">
+      <details class="x" id="mcp-mrtr-more"><summary>Signed requestState and capability guards</summary><div class="body">
         <p>"Servers MUST treat <code>requestState</code> as an attacker-controlled input." Here it is an HS256-signed token naming the user, the tool and the request, with an expiry (<code class="path">src/auth/tokens.ts</code>). Used for bet, cash out, Edit Bet and Auto Cash Out approval (URL mode) and for promotion opt-in (form mode, allowed because no credentials or payment details are asked for). The SDK rejects an embedded request the client did not declare with <code>-32021</code> (<a class="spec" href="https://ts.sdk.modelcontextprotocol.io/v2/servers/input-required#return-input-required-instead-of-pushing-a-request">SDK</a>).</p>
       </div></details>
     </div>
     <div class="tile" id="mcp-instructions"><h3>Server <code>instructions</code></h3>
       <p>Seven lines of guidance for the model, sent in <code>server/discover</code> (or <code>initialize</code> for older clients). The safety rules come first.</p>
       <p class="where"><code>SERVER_INSTRUCTIONS</code> in <code class="path">src/server.ts</code> · <a class="spec" href="https://modelcontextprotocol.io/specification/2026-07-28/server/discover#discoverresult">discover</a></p>
-      <details class="x" id="mcp-instructions-more"><summary>The text</summary><div class="body">
+      <details class="x" id="mcp-instructions-more"><summary>Show the seven instruction lines</summary><div class="body">
         <pre><code id="instructions-text">(filled from the data)</code></pre>
         <p class="small muted"><span id="instructions-len"></span> characters. OpenAI: "Keep the most important details in the first 512 characters"; a test holds the order (<i>server instructions: what protects the customer comes inside the first 512 characters</i>). Workflows live in skills instead (<a href="#extras-skills">skills</a>).</p>
       </div></details>
@@ -711,7 +768,7 @@ footer.foot { max-width: 1240px; margin: 0 auto; padding: 22px 20px 40px; color:
 
   <figure class="diagram" id="fig-request">
     <div class="svg-scroll">
-    <svg viewBox="0 0 1000 770" role="img" aria-labelledby="seq-t seq-d">
+    <svg viewBox="0 0 1040 770" role="img" aria-labelledby="seq-t seq-d">
       <title id="seq-t">Sequence of one tools/call request</title>
       <desc id="seq-d">The host posts one JSON-RPC message. proxy.ts refuses with 503 a host outside the production allow-list. src/http/mcp.ts refuses a disallowed Origin with 403, verifies any bearer token and answers 401 for a bad one, answers 401 with resource metadata when a protected tool is called without a token, and 403 insufficient_scope when step-up consent is on and the token lacks the scope. Otherwise the SDK handler builds a fresh McpServer, validates the arguments and calls the registered handler in src/server.ts, which applies the rate limit, runs the tool against providers and the store, then turns the outcome into an input_required result, a size-checked result with odds-format metadata, or an isError result. The SDK checks structuredContent against the output schema and returns HTTP 200.</desc>
       <defs>
@@ -720,55 +777,55 @@ footer.foot { max-width: 1240px; margin: 0 auto; padding: 22px 20px 40px; color:
         <marker id="a-seq-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-g" d="M0,0 L10,5 L0,10 z"/></marker>
       </defs>
       <rect class="bx-host" x="10" y="14" width="120" height="44" rx="6"/><text class="tb" x="24" y="41">Host</text>
-      <rect class="bx" x="160" y="14" width="120" height="44" rx="6"/><text class="tm" x="174" y="41">proxy.ts</text>
-      <rect class="bx-ours" x="310" y="14" width="160" height="44" rx="6"/><text class="tm" x="322" y="34">src/http/mcp.ts</text><text class="ts" x="322" y="50">+ src/auth/verify.ts</text>
-      <rect class="bx" x="500" y="14" width="140" height="44" rx="6"/><text class="t" x="512" y="34">SDK handler</text><text class="ts" x="512" y="50">createMcpHandler</text>
-      <rect class="bx-ours" x="670" y="14" width="150" height="44" rx="6"/><text class="tm" x="682" y="41">src/server.ts</text>
-      <rect class="bx" x="850" y="14" width="140" height="44" rx="6"/><text class="t" x="862" y="34">tool</text><text class="ts" x="862" y="50">providers, store</text>
-      <line class="life" x1="70" y1="58" x2="70" y2="760"/>
-      <line class="life" x1="220" y1="58" x2="220" y2="760"/>
-      <line class="life" x1="390" y1="58" x2="390" y2="760"/>
-      <line class="life" x1="570" y1="58" x2="570" y2="760"/>
-      <line class="life" x1="745" y1="58" x2="745" y2="760"/>
-      <line class="life" x1="920" y1="58" x2="920" y2="760"/>
+      <rect class="bx" x="162" y="14" width="120" height="44" rx="6"/><text class="tm" x="176" y="41">proxy.ts</text>
+      <rect class="bx-ours" x="314" y="14" width="160" height="44" rx="6"/><text class="tm" x="326" y="34">src/http/mcp.ts</text><text class="ts" x="326" y="50">+ src/auth/verify.ts</text>
+      <rect class="bx" x="506" y="14" width="144" height="44" rx="6"/><text class="t" x="518" y="34">SDK handler</text><text class="ts" x="518" y="50">createMcpHandler</text>
+      <rect class="bx-ours" x="682" y="14" width="150" height="44" rx="6"/><text class="tm" x="694" y="41">src/server.ts</text>
+      <rect class="bx" x="864" y="14" width="156" height="44" rx="6"/><text class="t" x="876" y="34">tool</text><text class="ts" x="876" y="50">providers, store</text>
+      <line class="life" x1="70" y1="58" x2="70" y2="758"/>
+      <line class="life" x1="222" y1="58" x2="222" y2="758"/>
+      <line class="life" x1="394" y1="58" x2="394" y2="758"/>
+      <line class="life" x1="578" y1="58" x2="578" y2="758"/>
+      <line class="life" x1="757" y1="58" x2="757" y2="758"/>
+      <line class="life" x1="942" y1="58" x2="942" y2="758"/>
 
-      <text class="ts" x="78" y="96">POST /mcp/claude: one JSON-RPC message; Bearer token optional</text>
-      <path class="ln" d="M70 104 H218" marker-end="url(#a-seq)"/>
-      <text class="tr" x="78" y="136">503: host not in CORPORATE_DEV_HOSTS (production)</text>
-      <path class="ln-r" d="M220 144 H72" marker-end="url(#a-seq-r)"/>
-      <text class="ts" x="228" y="176">allowed host</text>
-      <path class="ln" d="M220 184 H388" marker-end="url(#a-seq)"/>
-      <text class="tr" x="78" y="216">403: Origin header not this site or MCP_ALLOWED_ORIGINS</text>
-      <path class="ln-r" d="M390 224 H72" marker-end="url(#a-seq-r)"/>
-      <rect class="bx-note" x="300" y="240" width="180" height="40" rx="4"/>
-      <text class="ts" x="310" y="256">authenticate(): token checked</text>
-      <text class="ts" x="310" y="272">against this endpoint's URL</text>
-      <text class="tr" x="78" y="306">401 invalid_token: bad, expired, or another endpoint's token</text>
-      <path class="ln-r" d="M390 314 H72" marker-end="url(#a-seq-r)"/>
-      <text class="tr" x="78" y="346">401 + resource_metadata: no token and a protected tool (/mcp/grok: any request)</text>
-      <path class="ln-r" d="M390 354 H72" marker-end="url(#a-seq-r)"/>
-      <text class="tr" x="78" y="386">403 insufficient_scope: token lacks the tool's scope (step-up profiles only)</text>
-      <path class="ln-r" d="M390 394 H72" marker-end="url(#a-seq-r)"/>
-      <text class="ts" x="398" y="426">handler.fetch(request, { authInfo })</text>
-      <path class="ln" d="M390 434 H568" marker-end="url(#a-seq)"/>
-      <text class="ts" x="578" y="466">factory: buildServer(profile, authInfo)</text>
-      <path class="ln" d="M570 474 H743" marker-end="url(#a-seq)"/>
-      <rect class="bx-note" x="500" y="488" width="140" height="40" rx="4"/>
-      <text class="ts" x="508" y="504">validate arguments</text>
-      <text class="ts" x="508" y="520">against inputSchema</text>
-      <text class="ts" x="578" y="550">call the registered handler</text>
-      <path class="ln" d="M570 558 H743" marker-end="url(#a-seq)"/>
-      <text class="ts" x="752" y="582">rate limit, then def.run(args, ctx)</text>
-      <path class="ln" d="M745 590 H918" marker-end="url(#a-seq)"/>
-      <text class="ts" x="752" y="616">result, input_required, or a throw</text>
-      <path class="ln-d" d="M920 624 H747" marker-end="url(#a-seq)"/>
-      <rect class="bx-note" x="664" y="636" width="250" height="56" rx="4"/>
-      <text class="ts" x="672" y="652">input_required → SDK InputRequiredResult</text>
-      <text class="ts" x="672" y="668">size check · com.bet365/oddsFormat</text>
-      <text class="ts" x="672" y="684">thrown → fail(): isError, no structured data</text>
-      <path class="ln-d" d="M745 702 H572" marker-end="url(#a-seq)"/>
-      <text class="tg" x="78" y="732">HTTP 200: JSON-RPC result; structuredContent checked against outputSchema</text>
-      <path class="ln-g" d="M570 742 H72" marker-end="url(#a-seq-g)"/>
+      <text class="ts halo" x="78" y="96">POST /mcp/claude: one JSON-RPC message; Bearer token optional</text>
+      <path class="ln" d="M70 104 H220" marker-end="url(#a-seq)"/>
+      <text class="tr halo" x="78" y="136">503: host not in CORPORATE_DEV_HOSTS (production)</text>
+      <path class="ln-r" d="M222 144 H72" marker-end="url(#a-seq-r)"/>
+      <text class="ts halo" x="230" y="176">allowed host</text>
+      <path class="ln" d="M222 184 H392" marker-end="url(#a-seq)"/>
+      <text class="tr halo" x="78" y="216">403: Origin header not this site or MCP_ALLOWED_ORIGINS</text>
+      <path class="ln-r" d="M394 224 H72" marker-end="url(#a-seq-r)"/>
+      <rect class="bx-note" x="304" y="240" width="180" height="40" rx="4"/>
+      <text class="ts" x="314" y="256">authenticate(): token checked</text>
+      <text class="ts" x="314" y="272">against this endpoint's URL</text>
+      <text class="tr halo" x="78" y="306">401 invalid_token: bad, expired, or another endpoint's token</text>
+      <path class="ln-r" d="M394 314 H72" marker-end="url(#a-seq-r)"/>
+      <text class="tr halo" x="78" y="346">401 + resource_metadata: no token and a protected tool (/mcp/grok: any request)</text>
+      <path class="ln-r" d="M394 354 H72" marker-end="url(#a-seq-r)"/>
+      <text class="tr halo" x="78" y="386">403 insufficient_scope: token lacks the tool's scope (step-up profiles only)</text>
+      <path class="ln-r" d="M394 394 H72" marker-end="url(#a-seq-r)"/>
+      <text class="ts halo" x="402" y="426">handler.fetch(request, { authInfo })</text>
+      <path class="ln" d="M394 434 H576" marker-end="url(#a-seq)"/>
+      <text class="ts halo" x="586" y="466">factory: buildServer(profile, authInfo)</text>
+      <path class="ln" d="M578 474 H755" marker-end="url(#a-seq)"/>
+      <rect class="bx-note" x="508" y="488" width="140" height="40" rx="4"/>
+      <text class="ts" x="516" y="504">validate arguments</text>
+      <text class="ts" x="516" y="520">against inputSchema</text>
+      <text class="ts halo" x="586" y="550">call the registered handler</text>
+      <path class="ln" d="M578 558 H755" marker-end="url(#a-seq)"/>
+      <text class="ts halo" x="765" y="582">rate limit, then def.run(args, ctx)</text>
+      <path class="ln" d="M757 590 H940" marker-end="url(#a-seq)"/>
+      <text class="ts halo" x="765" y="616">result, input_required, or a throw</text>
+      <path class="ln-d" d="M942 624 H759" marker-end="url(#a-seq)"/>
+      <rect class="bx-note" x="676" y="636" width="250" height="56" rx="4"/>
+      <text class="ts" x="684" y="652">input_required → SDK InputRequiredResult</text>
+      <text class="ts" x="684" y="668">size check · com.bet365/oddsFormat</text>
+      <text class="ts" x="684" y="684">thrown → fail(): isError, no structured data</text>
+      <path class="ln-d" d="M757 702 H580" marker-end="url(#a-seq)"/>
+      <text class="tg halo" x="78" y="732">HTTP 200: JSON-RPC result; structuredContent checked against outputSchema</text>
+      <path class="ln-g" d="M578 742 H72" marker-end="url(#a-seq-g)"/>
     </svg>
     </div>
     <figcaption>Red: answered before the SDK runs. Green: the only way out once a tool is running. <code>OPTIONS</code> gets 204; a profile marked <code>disabled</code> gets 403 <code>platform_disabled</code> (none is); <code>GET</code> and <code>DELETE</code> get 405 from the SDK.</figcaption>
@@ -834,7 +891,7 @@ WWW-Authenticate: Bearer resource_metadata="https://&lt;host&gt;/.well-known/oau
 
   <figure class="diagram" id="fig-quote-states">
     <div class="svg-scroll">
-    <svg viewBox="0 0 1000 420" role="img" aria-labelledby="st-t st-d">
+    <svg viewBox="0 0 1060 444" role="img" aria-labelledby="st-t st-d">
       <title id="st-t">States of a quote</title>
       <desc id="st-d">A quote starts as quoted. place_bet moves it to pending approval. From pending approval: approval on bet365 with every re-check passing places it; a definite refusal at approval fails it for good; a fault or a location check leaves it pending and approvable; the customer declining on the page declines it; cancel_pending_bet cancels it, also from quoted; and when its expiry passes before approval it is expired, also from quoted. A bet whose answer was lost is found by its idempotency key and reported placed.</desc>
       <defs>
@@ -842,38 +899,38 @@ WWW-Authenticate: Bearer resource_metadata="https://&lt;host&gt;/.well-known/oau
         <marker id="a-st-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-g" d="M0,0 L10,5 L0,10 z"/></marker>
         <marker id="a-st-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-r" d="M0,0 L10,5 L0,10 z"/></marker>
       </defs>
-      <circle cx="30" cy="185" r="8" fill="var(--ink)"/>
-      <path class="ln" d="M38 185 H68" marker-end="url(#a-st)"/>
-      <text class="ts" x="20" y="166">quote_bet_slip</text>
-      <rect class="bx" x="70" y="160" width="140" height="50" rx="25"/><text class="tm" x="108" y="190">quoted</text>
-      <rect class="bx-ours" x="320" y="160" width="190" height="50" rx="25"/><text class="tm" x="345" y="190">pending_approval</text>
-      <rect class="bx-ours" x="700" y="36" width="160" height="50" rx="25"/><text class="tm" x="752" y="66">placed</text>
-      <rect class="bx-bad" x="700" y="160" width="160" height="50" rx="25"/><text class="tm" x="755" y="190">failed</text>
-      <rect class="bx" x="700" y="284" width="160" height="50" rx="25"/><text class="tm" x="747" y="314">declined</text>
-      <rect class="bx" x="320" y="330" width="190" height="50" rx="25"/><text class="tm" x="383" y="360">cancelled</text>
-      <rect class="bx" x="70" y="330" width="140" height="50" rx="25"/><text class="tm" x="112" y="360">expired</text>
-      <path class="ln-g" d="M210 185 H318" marker-end="url(#a-st-g)"/>
-      <text class="t" x="222" y="176">place_bet</text>
-      <path class="ln-g" d="M510 175 C 590 150, 610 70, 698 62" marker-end="url(#a-st-g)"/>
-      <text class="t" x="560" y="98">approved on bet365</text>
-      <text class="ts" x="560" y="114">re-checks pass; placeBet(key)</text>
-      <path class="ln-r" d="M510 185 H698" marker-end="url(#a-st-r)"/>
-      <text class="ts" x="540" y="178">definite refusal (final)</text>
-      <path class="ln" d="M510 195 C 590 220, 610 300, 698 308" marker-end="url(#a-st)"/>
-      <text class="ts" x="565" y="270">declined on the page</text>
-      <path class="ln" d="M370 160 C 360 100, 470 100, 460 158" marker-end="url(#a-st)"/>
-      <text class="ts" x="330" y="96">fault, location check, not wired:</text>
-      <text class="ts" x="330" y="110">still approvable, same key</text>
-      <path class="ln" d="M415 210 V328" marker-end="url(#a-st)"/>
-      <text class="ts" x="424" y="262">cancel_pending_bet</text>
-      <text class="ts" x="424" y="276">(also from quoted)</text>
-      <path class="ln" d="M330 205 C 270 240, 230 300, 200 336" marker-end="url(#a-st)"/>
-      <path class="ln" d="M140 210 V328" marker-end="url(#a-st)"/>
-      <text class="ts" x="150" y="262">expiresAt passes</text>
-      <text class="ts" x="150" y="276">before approval</text>
-      <text class="ts" x="700" y="110">a lost answer: found by its</text>
-      <text class="ts" x="700" y="124">idempotency key, reported placed</text>
-      <text class="ts" x="20" y="404">Quotes last <tspan data-d="quoteTtlSeconds.preMatch">120</tspan> s pre-match and <tspan data-d="quoteTtlSeconds.inPlay">20</tspan> s in-play (<tspan class="tm">config.quoteTtlSeconds</tspan>). States are <tspan class="tm">quoteState()</tspan> in src/betting/quote.ts.</text>
+      <circle cx="24" cy="195" r="8" fill="var(--ink)"/>
+      <path class="ln" d="M32 195 H110" marker-end="url(#a-st)"/>
+      <text class="ts" x="14" y="176">quote_bet_slip</text>
+      <rect class="bx" x="112" y="170" width="136" height="50" rx="25"/><text class="tm" x="180" y="199" text-anchor="middle">quoted</text>
+      <rect class="bx-ours" x="356" y="170" width="190" height="50" rx="25"/><text class="tm" x="451" y="199" text-anchor="middle">pending_approval</text>
+      <rect class="bx-ours" x="768" y="34" width="160" height="50" rx="25"/><text class="tm" x="848" y="63" text-anchor="middle">placed</text>
+      <rect class="bx-bad" x="768" y="170" width="160" height="50" rx="25"/><text class="tm" x="848" y="199" text-anchor="middle">failed</text>
+      <rect class="bx" x="768" y="302" width="160" height="50" rx="25"/><text class="tm" x="848" y="331" text-anchor="middle">declined</text>
+      <rect class="bx" x="356" y="342" width="190" height="50" rx="25"/><text class="tm" x="451" y="371" text-anchor="middle">cancelled</text>
+      <rect class="bx" x="112" y="342" width="136" height="50" rx="25"/><text class="tm" x="180" y="371" text-anchor="middle">expired</text>
+      <path class="ln-g" d="M248 195 H354" marker-end="url(#a-st-g)"/>
+      <text class="t" x="301" y="185" text-anchor="middle">place_bet</text>
+      <path class="ln-g" d="M546 184 C 632 168, 678 76, 766 60" marker-end="url(#a-st-g)"/>
+      <text class="t halo" x="546" y="42">approved on bet365</text>
+      <text class="ts halo" x="546" y="58">re-checks pass; placeBet(key)</text>
+      <path class="ln-r" d="M546 195 H766" marker-end="url(#a-st-r)"/>
+      <text class="ts halo" x="656" y="186" text-anchor="middle">definite refusal (final)</text>
+      <path class="ln" d="M546 206 C 632 224, 678 314, 766 326" marker-end="url(#a-st)"/>
+      <text class="ts halo" x="566" y="316">declined on the page</text>
+      <path class="ln" d="M408 170 C 398 112, 504 112, 494 168" marker-end="url(#a-st)"/>
+      <text class="ts" x="451" y="86" text-anchor="middle">fault, location check, not wired:</text>
+      <text class="ts" x="451" y="101" text-anchor="middle">still approvable, same key</text>
+      <path class="ln" d="M451 220 V340" marker-end="url(#a-st)"/>
+      <text class="ts" x="461" y="274">cancel_pending_bet</text>
+      <text class="ts" x="461" y="289">(also from quoted)</text>
+      <path class="ln" d="M368 216 C 306 250, 266 310, 236 346" marker-end="url(#a-st)"/>
+      <path class="ln" d="M180 220 V340" marker-end="url(#a-st)"/>
+      <text class="ts" x="190" y="274">expiresAt passes</text>
+      <text class="ts" x="190" y="289">before approval</text>
+      <text class="ts" x="768" y="108">a lost answer: found by its</text>
+      <text class="ts" x="768" y="123">idempotency key, reported placed</text>
+      <text class="ts" x="20" y="426">Quotes last <tspan data-d="quoteTtlSeconds.preMatch">120</tspan> s pre-match and <tspan data-d="quoteTtlSeconds.inPlay">20</tspan> s in-play (<tspan class="tm">config.quoteTtlSeconds</tspan>). States are <tspan class="tm">quoteState()</tspan> in src/betting/quote.ts.</text>
     </svg>
     </div>
     <figcaption>The first of execute, cancel or decline wins, atomically (<code>claimQuote</code>, a set-if-absent on <code>quote-claim:&lt;quoteId&gt;</code>), so a cancel cannot race a placement and a placed bet is never later reported as cancelled.</figcaption>
@@ -888,7 +945,7 @@ WWW-Authenticate: Bearer resource_metadata="https://&lt;host&gt;/.well-known/oau
 
   <figure class="diagram" id="fig-approval">
     <div class="svg-scroll">
-    <svg viewBox="0 0 1000 470" role="img" aria-labelledby="ap-t ap-d">
+    <svg viewBox="0 0 1000 472" role="img" aria-labelledby="ap-t ap-d">
       <title id="ap-t">The approval round trip</title>
       <desc id="ap-d">The host calls place_bet. The server records a pending approval in the store. If the client declared URL elicitation, the server answers input_required with an elicitation URL and a signed requestState. The host opens the URL in the customer's browser. The customer presses Approve; the page posts to the server, which claims the quote, re-checks it, places it with its idempotency key and records the bet. The host repeats place_bet with the customer's answer and the echoed requestState, and the server reports what its store says: placed. Without URL elicitation the result carries the approval link instead, and the receipt card polls get_bet_status.</desc>
       <defs><marker id="a-ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
@@ -896,30 +953,30 @@ WWW-Authenticate: Bearer resource_metadata="https://&lt;host&gt;/.well-known/oau
       <rect class="bx-ours" x="290" y="14" width="160" height="44" rx="6"/><text class="tb" x="304" y="41">MCP server</text>
       <rect class="bx-store" x="540" y="14" width="160" height="44" rx="6"/><text class="tb" x="554" y="41">Store</text>
       <rect class="bx-dev" x="790" y="14" width="190" height="44" rx="6"/><text class="t" x="802" y="34">Approval page</text><text class="ts" x="802" y="50">customer's browser</text>
-      <line class="life" x1="100" y1="58" x2="100" y2="460"/>
-      <line class="life" x1="370" y1="58" x2="370" y2="460"/>
-      <line class="life" x1="620" y1="58" x2="620" y2="460"/>
-      <line class="life" x1="885" y1="58" x2="885" y2="460"/>
-      <text class="ts" x="108" y="90">1 · tools/call place_bet { quoteId }</text>
+      <line class="life" x1="100" y1="58" x2="100" y2="428"/>
+      <line class="life" x1="370" y1="58" x2="370" y2="428"/>
+      <line class="life" x1="620" y1="58" x2="620" y2="428"/>
+      <line class="life" x1="885" y1="58" x2="885" y2="428"/>
+      <text class="ts halo" x="108" y="90">1 · tools/call place_bet { quoteId }</text>
       <path class="ln" d="M100 98 H368" marker-end="url(#a-ap)"/>
-      <text class="ts" x="378" y="126">2 · pending approval, key quote:&lt;quoteId&gt;</text>
+      <text class="ts halo" x="378" y="126">2 · pending approval, key quote:&lt;quoteId&gt;</text>
       <path class="ln" d="M370 134 H618" marker-end="url(#a-ap)"/>
-      <text class="ts" x="108" y="162">3 · input_required: elicitation/create, mode "url"</text>
-      <text class="ts" x="108" y="177">+ requestState signed {approval, id, user, tool}, 900 s</text>
+      <text class="ts halo" x="108" y="162">3 · input_required: elicitation/create, mode "url"</text>
+      <text class="ts halo" x="108" y="177">+ requestState signed {approval, id, user, tool}, 900 s</text>
       <path class="ln" d="M370 186 H102" marker-end="url(#a-ap)"/>
-      <text class="ts" x="108" y="214">4 · host asks the customer, opens the URL</text>
+      <text class="ts halo" x="108" y="214">4 · host asks the customer, opens the URL</text>
       <path class="ln" d="M100 222 H883" marker-end="url(#a-ap)"/>
-      <text class="ts" x="380" y="252">5 · POST Approve: same origin, signed-in browser, single-use link</text>
+      <text class="ts halo" x="380" y="252">5 · POST Approve: same origin, signed-in browser, single-use link</text>
       <path class="ln" d="M885 260 H372" marker-end="url(#a-ap)"/>
-      <text class="ts" x="378" y="290">6 · claim, re-check, placeBet(key), record betId</text>
+      <text class="ts halo" x="378" y="290">6 · claim, re-check, placeBet(key), record betId</text>
       <path class="ln" d="M370 298 H618" marker-end="url(#a-ap)"/>
-      <text class="ts" x="108" y="328">7 · place_bet again: inputResponses.approve + echoed requestState</text>
+      <text class="ts halo" x="108" y="328">7 · place_bet again: inputResponses.approve + echoed requestState</text>
       <path class="ln" d="M100 336 H368" marker-end="url(#a-ap)"/>
-      <text class="ts" x="378" y="364">8 · read the quote's record</text>
+      <text class="ts halo" x="378" y="364">8 · read the quote's record</text>
       <path class="ln" d="M370 372 H618" marker-end="url(#a-ap)"/>
-      <text class="ts" x="108" y="402">9 · status "placed", with the bet (from the store)</text>
+      <text class="ts halo" x="108" y="402">9 · status "placed", with the bet (from the store)</text>
       <path class="ln" d="M370 410 H102" marker-end="url(#a-ap)"/>
-      <text class="ts" x="20" y="452">Without URL elicitation, step 3 is a normal result: status "pending_approval" and approveUrl; the receipt card polls get_bet_status every 5 s for up to 3 minutes.</text>
+      <text class="ts" x="20" y="456">Without URL elicitation, step 3 is a normal result: status "pending_approval" and approveUrl; the receipt card polls get_bet_status every 5 s for up to 3 minutes.</text>
     </svg>
     </div>
     <figcaption>"The response with <code>action: "accept"</code> indicates that the user has consented to the interaction. It does not mean that the interaction is complete" (<a class="spec" href="https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation#url-mode-elicitation-requests">URL mode</a>). Step 9 is therefore read from the store, never inferred from step 7.</figcaption>
@@ -985,7 +1042,12 @@ WWW-Authenticate: Bearer resource_metadata="https://&lt;host&gt;/.well-known/oau
     <h3>Cash out</h3>
     <p><code>get_cash_out_offer</code> remembers each offer it showed the customer for 10 minutes. <code>cash_out</code> acts only on such an offer, for the full amount or a partial <code>amount</code>, and opens a request (id <code>C…</code>) that expires in 2 minutes. At approval the value is fetched again: below the approved value it stops with <code>PRICE_CHANGED</code> rather than pay less.</p>
     <h3>Edit Bet</h3>
-    <p><code>edit_bet</code> removes legs from an open bet. bet365 does it as one operation (<code>BettingProvider.editBet</code>): the bet is closed at its cash-out value and that whole value is staked on the remaining legs at today's prices, or nothing happens. The server never cashes out and re-stakes in two steps, because the first can succeed and the second fail. <code>checkEdit()</code> applies the checks of a new bet of that size when it is asked for and again at approval; it is the same money staked again, so it does not need room in the day's allowance (<code>newMoney: false</code>), which the wiring guide flags as a product decision for bet365. bet365 values the bet and prices the kept legs again as it edits, so the call carries what the customer approved: <code>keptLegs</code> at the prices and lines shown, <code>minValue</code> (the value approved), <code>minReturn</code> (the return shown) and <code>maxValue</code> (the assistant's per-slip ceilings, lowered to what is left of the customer's own wager limits). The provider refuses with <code>PRICE_CHANGED</code> or <code>STAKE_TOO_HIGH</code> rather than restake on worse terms. A kept leg whose game has kicked off by the clock, or whose line has moved or gone, stops the edit. Without <code>editBet</code> the tool says Edit Bet is unavailable.</p>
+    <p><code>edit_bet</code> removes legs from an open bet as one atomic operation (<code>BettingProvider.editBet</code>): the bet closes at its cash-out value and that whole value is staked on the remaining legs at today's prices, or nothing happens. The server never cashes out and re-stakes in two steps, because the first can succeed and the second fail. Without <code>editBet</code>, the tool says Edit Bet is unavailable.</p>
+    <ul>
+      <li><b>Allowance and limits:</b> <code>checkEdit()</code> applies the checks of a new bet of that size when asked for and again at approval. Because it restakes the same money, it does not use the day's allowance (<code>newMoney: false</code>), which the wiring guide flags as a product decision for bet365.</li>
+      <li><b>Bounds passed to bet365:</b> bet365 values the bet and prices the kept legs again as it edits, so the call carries what the customer approved: <code>keptLegs</code> (prices and lines shown), <code>minValue</code> (value approved), <code>minReturn</code> (return shown) and <code>maxValue</code> (the assistant's per-slip ceilings, lowered to what is left of the customer's own wager limits).</li>
+      <li><b>Refusal conditions:</b> the provider refuses with <code>PRICE_CHANGED</code> or <code>STAKE_TOO_HIGH</code> rather than restake on worse terms. A kept leg whose game has kicked off by the clock, or whose line has moved or gone, stops the edit.</li>
+    </ul>
     <h3>Auto Cash Out</h3>
     <p><code>set_auto_cash_out</code> asks for a rule (or its removal), approved on bet365 like any money action; bet365 then runs the rule. The sandbox records it and does not trigger it. The target must be below the bet's potential return.</p>
   </div></details>
@@ -1006,39 +1068,42 @@ WWW-Authenticate: Bearer resource_metadata="https://&lt;host&gt;/.well-known/oau
 
   <figure class="diagram" id="fig-oauth">
     <div class="svg-scroll">
-    <svg viewBox="0 0 1000 500" role="img" aria-labelledby="oa-t oa-d">
+    <svg viewBox="0 0 1000 506" role="img" aria-labelledby="oa-t oa-d">
       <title id="oa-t">How a host signs the customer in</title>
       <desc id="oa-d">The host calls a protected tool without a token and gets 401 with the protected resource metadata URL. It reads that document, which names the authorization server, then the authorization server's metadata. It registers with a client ID metadata document or dynamic registration. It sends the customer's browser to the authorize endpoint with PKCE S256, the resource and the scopes; the customer consents; the browser returns to the host with a code, the state and the issuer. The host exchanges the code with its verifier for an access token whose audience is the endpoint URL, then repeats the call with the token.</desc>
-      <defs><marker id="a-oa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+      <defs>
+        <marker id="a-oa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+        <marker id="a-oa-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-g" d="M0,0 L10,5 L0,10 z"/></marker>
+      </defs>
       <rect class="bx-host" x="20" y="14" width="150" height="44" rx="6"/><text class="tb" x="34" y="41">Host</text>
       <rect class="bx-ours" x="270" y="14" width="190" height="44" rx="6"/><text class="t" x="282" y="34">MCP endpoint</text><text class="ts" x="282" y="50">resource server</text>
       <rect class="bx-dev" x="560" y="14" width="190" height="44" rx="6"/><text class="t" x="572" y="34">Authorization server</text><text class="ts" x="572" y="50">dev today; bet365 later</text>
       <rect class="bx" x="830" y="14" width="150" height="44" rx="6"/><text class="t" x="842" y="34">Customer's</text><text class="ts" x="842" y="50">browser</text>
-      <line class="life" x1="95" y1="58" x2="95" y2="490"/><line class="life" x1="365" y1="58" x2="365" y2="490"/><line class="life" x1="655" y1="58" x2="655" y2="490"/><line class="life" x1="905" y1="58" x2="905" y2="490"/>
-      <text class="ts" x="104" y="88">tools/call get_balance, no token</text>
+      <line class="life" x1="95" y1="58" x2="95" y2="496"/><line class="life" x1="365" y1="58" x2="365" y2="496"/><line class="life" x1="655" y1="58" x2="655" y2="496"/><line class="life" x1="905" y1="58" x2="905" y2="496"/>
+      <text class="ts halo" x="104" y="88">tools/call get_balance, no token</text>
       <path class="ln" d="M95 96 H363" marker-end="url(#a-oa)"/>
-      <text class="ts" x="104" y="122">401 WWW-Authenticate: Bearer resource_metadata="…"</text>
+      <text class="ts halo" x="104" y="122">401 WWW-Authenticate: Bearer resource_metadata="…"</text>
       <path class="ln" d="M365 130 H97" marker-end="url(#a-oa)"/>
-      <text class="ts" x="104" y="158">GET /.well-known/oauth-protected-resource/mcp/claude</text>
+      <text class="ts halo" x="104" y="158">GET /.well-known/oauth-protected-resource/mcp/claude</text>
       <path class="ln" d="M95 166 H363" marker-end="url(#a-oa)"/>
-      <text class="ts" x="104" y="192">{ resource, authorization_servers: [issuer], scopes_supported }</text>
+      <text class="ts halo" x="104" y="192">{ resource, authorization_servers: [issuer], scopes_supported }</text>
       <path class="ln" d="M365 200 H97" marker-end="url(#a-oa)"/>
-      <text class="ts" x="104" y="228">GET /.well-known/oauth-authorization-server (RFC 8414)</text>
+      <text class="ts halo" x="104" y="228">GET /.well-known/oauth-authorization-server (RFC 8414)</text>
       <path class="ln" d="M95 236 H653" marker-end="url(#a-oa)"/>
-      <text class="ts" x="104" y="264">register: client_id is a URL (CIMD) or POST /oauth/register (DCR)</text>
+      <text class="ts halo" x="104" y="264">register: client_id is a URL (CIMD) or POST /oauth/register (DCR)</text>
       <path class="ln" d="M95 272 H653" marker-end="url(#a-oa)"/>
-      <text class="ts" x="104" y="300">open /oauth/authorize: code_challenge (S256), resource, scope, state</text>
+      <text class="ts halo" x="104" y="300">open /oauth/authorize: code_challenge (S256), resource, scope, state</text>
       <path class="ln" d="M95 308 H903" marker-end="url(#a-oa)"/>
-      <text class="ts" x="664" y="336">consent page, then Allow</text>
+      <text class="ts halo" x="664" y="336">consent page, then Allow</text>
       <path class="ln" d="M905 344 H657" marker-end="url(#a-oa)"/>
-      <text class="ts" x="104" y="372">302 to the host's redirect URI: code, state, iss (RFC 9207)</text>
+      <text class="ts halo" x="104" y="372">302 to the host's redirect URI: code, state, iss (RFC 9207)</text>
       <path class="ln" d="M655 380 H97" marker-end="url(#a-oa)"/>
-      <text class="ts" x="104" y="408">POST /oauth/token: code, code_verifier, resource → access token, aud = endpoint URL</text>
+      <text class="ts halo" x="104" y="408">POST /oauth/token: code, code_verifier, resource → access token, aud = endpoint URL</text>
       <path class="ln" d="M95 416 H653" marker-end="url(#a-oa)"/>
-      <text class="ts" x="104" y="446">tools/call get_balance, Authorization: Bearer …</text>
+      <text class="ts halo" x="104" y="446">tools/call get_balance, Authorization: Bearer …</text>
       <path class="ln" d="M95 454 H363" marker-end="url(#a-oa)"/>
-      <text class="tg" x="104" y="480">200</text>
-      <path class="ln-g" d="M365 476 H97"/>
+      <text class="tg halo" x="104" y="476">200</text>
+      <path class="ln-g" d="M365 484 H97" marker-end="url(#a-oa-g)"/>
     </svg>
     </div>
     <figcaption>On ChatGPT step 2 is an HTTP 200 error result carrying the same challenge in <code>_meta</code>. On <code>/mcp/grok</code> step 1 can be any request. Sources: <a class="spec" href="https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/authorization-server-discovery#protected-resource-metadata-discovery-requirements">discovery</a>, <a class="spec" href="https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#resource-parameter-implementation">resource parameter</a>.</figcaption>
@@ -1091,7 +1156,14 @@ WWW-Authenticate: Bearer resource_metadata="https://&lt;host&gt;/.well-known/oau
 
   <details class="x" id="auth-replace"><summary>What replaces it <span class="chip c-needs">Needs bet365</span></summary><div class="body">
     <p>bet365's issuer, named in <code>AUTH_ISSUER</code>, and verification in <code>verifyAccessToken()</code> in <code class="path">src/auth/verify.ts</code>: check the signature against the issuer's keys (or introspect), map <code>sub</code> to the customer and <code>scope</code> to scopes, and fill <code>resource</code> from <code>aud</code> so the SDK enforces the audience. Until then every token is refused. The wiring guide records that today's customer sign-in is session and cookie based, so this needs a scoped token exchange designed with the authentication owner.</p>
-    <p>What the hosts and the specification expect of that issuer: PKCE <code>S256</code>, advertised; the <code>resource</code> parameter copied into <code>aud</code> (<a class="host" href="https://developers.openai.com/plugins/build/auth#echo-the-resource-parameter-throughout-the-oauth-flow">OpenAI</a>); CIMD advertised with <code>"none"</code> client authentication if Claude is to use it, otherwise DCR; <code>iss</code> on the redirect, which also makes ChatGPT use its static callback; the redirect URIs in the profiles; short-lived access tokens; rotating refresh tokens for public clients (<a class="spec" href="https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations#token-theft">security considerations</a>).</p>
+    <p>What the hosts and the specification expect of that issuer:</p>
+    <ul>
+      <li>PKCE <code>S256</code>, advertised in authorization server metadata.</li>
+      <li>The <code>resource</code> parameter echoed into <code>aud</code> (<a class="host" href="https://developers.openai.com/plugins/build/auth#echo-the-resource-parameter-throughout-the-oauth-flow">OpenAI</a>).</li>
+      <li>CIMD advertised with <code>"none"</code> client authentication if Claude is to use it, otherwise DCR.</li>
+      <li><code>iss</code> on the redirect (which also makes ChatGPT use its static callback), and the redirect URIs in the profiles.</li>
+      <li>Short-lived access tokens and rotating refresh tokens for public clients (<a class="spec" href="https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations#token-theft">security considerations</a>).</li>
+    </ul>
   </div></details>
 </section>
 
@@ -1225,7 +1297,7 @@ WWW-Authenticate: Bearer resource_metadata="https://&lt;host&gt;/.well-known/oau
     <p><b>To check bet365's implementation</b>, copy the commented template at the bottom of <code class="path">test/contract/internal.test.ts</code> into a file of its own: your providers, a fresh funded test customer per call, open selections on two or more quiet test events, and hooks into your test tools to settle a bet, move or suspend a price, start an event, withdraw consent, self-exclude and end an exclusion or time-out. A clause whose hook is missing is skipped. Run it only against a test environment: it places, cashes out, edits and settles bets.</p>
     <p class="small">Left out on purpose and tested with the server instead: scopes, jurisdiction rules, the allowance and channel ceilings at approval, the re-check of every leg before <code>placeBet</code>, and the alert cap and duplicate check. Outside what it can check: bet365's approval surface, certified geolocation, real settlement, app notifications, and the alert cap across channels; those need system tests against approved development services.</p>
     <h4 id="contract-gaps">Clauses the sandbox does not keep yet</h4>
-    <div class="tw"><table class="mid" id="contract-gaps-table"><thead><tr><th>Clause</th><th>What is wrong, per <code>knownGaps</code></th></tr></thead><tbody><tr><td colspan="2" class="muted">Filled from the embedded data.</td></tr></tbody></table></div>
+    <div class="tw"><table class="compact" id="contract-gaps-table"><thead><tr><th>Clause</th><th>What is wrong, per <code>knownGaps</code></th></tr></thead><tbody><tr><td colspan="2" class="muted">Filled from the embedded data.</td></tr></tbody></table></div>
     <details class="x" id="contract-clauses"><summary>Every clause</summary><div class="body">
       <div class="tw"><table class="wide" id="contract-table"><thead><tr><th>Group</th><th>Clause</th><th>Needs hooks</th></tr></thead><tbody><tr><td colspan="3" class="muted">Filled from the embedded data.</td></tr></tbody></table></div>
     </div></details>
@@ -1256,7 +1328,10 @@ WWW-Authenticate: Bearer resource_metadata="https://&lt;host&gt;/.well-known/oau
     <label>Card<select id="tool-card"><option value="">All</option><option value="-">No card</option></select></label>
     <label>Endpoint<select id="tool-endpoint"><option value="">All</option></select></label>
   </div>
-  <p class="count" id="tool-count" aria-live="polite"></p>
+  <div class="count-bar">
+    <p class="count" id="tool-count" aria-live="polite"></p>
+    <button type="button" class="btn-clear" id="tool-clear" hidden>Reset filters</button>
+  </div>
   <div class="tw"><table class="wide" id="tool-table">
     <thead><tr><th scope="col">Tool</th><th scope="col">Group</th><th scope="col">Scope</th><th scope="col">Hints</th><th scope="col">Card</th><th scope="col">Listed on</th></tr></thead>
     <tbody><tr><td colspan="6" class="muted">Filled from the embedded data.</td></tr></tbody>
@@ -1328,7 +1403,7 @@ WWW-Authenticate: Bearer resource_metadata="https://&lt;host&gt;/.well-known/oau
   <h2 id="extras-h"><span class="num">11</span>Alerts, offers, skills and plugin packages</h2>
   <p class="takeaway">Alerts are three ordinary tools with bet365's own app doing the telling; offers are rare, decided by the server and only on text-only hosts; skills and packages carry the workflow guidance the server cannot enforce.</p>
 
-  <div class="tiles">
+  <div class="tiles-2">
     <div class="tile" id="extras-alerts"><h3>Alerts</h3>
       <p><code>create_alert</code>, <code>list_alerts</code>, <code>delete_alert</code>. Kinds: <code>bet_settled</code>, <code>cash_out_value</code>, <code>event_start</code>, <code>price</code>. bet365 watches and sends one notification through its app; nothing is posted in the chat.</p>
       <details class="x" id="extras-alerts-more"><summary>How it works</summary><div class="body">
@@ -1386,7 +1461,10 @@ WWW-Authenticate: Bearer resource_metadata="https://&lt;host&gt;/.well-known/oau
   <div class="filters" role="search" aria-label="Filter settings">
     <label class="grow">Filter settings<input type="search" id="config-q" placeholder="name or words" autocomplete="off"></label>
   </div>
-  <p class="count" id="config-count" aria-live="polite"></p>
+  <div class="count-bar">
+    <p class="count" id="config-count" aria-live="polite"></p>
+    <button type="button" class="btn-clear" id="config-clear" hidden>Clear</button>
+  </div>
   <div class="tw"><table class="wide" id="config-table">
     <thead><tr><th scope="col">Variable</th><th scope="col">Default</th><th scope="col">What it does, and what breaks if it is wrong</th><th scope="col">If wrong</th></tr></thead>
     <tbody>
@@ -1436,7 +1514,7 @@ WWW-Authenticate: Bearer resource_metadata="https://&lt;host&gt;/.well-known/oau
 
   <h3 id="error-codes">Error codes</h3>
   <p>One vocabulary for every provider (<code class="path">src/canonical/errors.ts</code>). A tool error's text is <code>CODE: message</code>; cards read <code>_meta["com.bet365/error"]</code>. Providers should throw these, not their own.</p>
-  <div class="tw"><table class="mid" id="errors-table">
+  <div class="tw"><table class="compact" id="errors-table">
     <thead><tr><th>Code</th><th>Default message</th></tr></thead>
     <tbody><tr><td colspan="2" class="muted">Filled from the embedded data.</td></tr></tbody>
   </table></div>
@@ -1630,6 +1708,7 @@ node --import tsx scripts/guide-data.mts --write   # refresh this page's data</c
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)) }
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] }) }
   var code = function (s) { return '<code>' + esc(s) + '</code>' }
+  var codePath = function (s) { return '<code>' + esc(s).replace(/\//g, '/<wbr>').replace(/_/g, '_<wbr>') + '</code>' }
   var get = function (o, path) { return path.split('.').reduce(function (a, k) { return a == null ? a : a[k] }, o) }
   var store = {
     get: function (k) { try { return localStorage.getItem(k) } catch (e) { return null } },
@@ -1662,10 +1741,10 @@ node --import tsx scripts/guide-data.mts --write   # refresh this page's data</c
   if (data.platforms) {
     var P = data.platforms
     var row = function (label, f) { return '<tr><th scope="row">' + label + '</th>' + P.map(function (p) { return '<td class="wrap">' + f(p) + '</td>' }).join('') + '</tr>' }
-    var list = function (a) { return a && a.length ? a.map(code).join('<br>') : '<span class="muted">none</span>' }
-    var authText = { 'http-401-per-tool': 'HTTP 401 per protected tool; public tools signed out', 'result-challenge': 'challenge in an error result (<code>mcp/www_authenticate</code>); public tools signed out', 'required': 'HTTP 401 for any request without a token' }
+    var list = function (a) { return a && a.length ? a.map(codePath).join('<br>') : '<span class="muted">none</span>' }
+    var authText = { 'http-401-per-tool': 'HTTP 401 per protected tool; public tools signed out', 'result-challenge': 'challenge in an error result (<code>mcp/<wbr>www_authenticate</code>); public tools signed out', 'required': 'HTTP 401 for any request without a token' }
     $('#profiles-table tbody').innerHTML =
-      row('Profile', function (p) { return esc(p.name) + ' · ' + code('src/platforms/' + p.id + '.ts') }) +
+      row('Profile', function (p) { return esc(p.name) + ' · ' + codePath('src/platforms/' + p.id + '.ts') }) +
       row('Sign-in starts', function (p) { return code(p.auth) + '<br><span class="small muted">' + (authText[p.auth] || '') + '</span>' }) +
       row('Consent', function (p) { return code(p.consent) }) +
       row('Cards', function (p) { return code(p.cards) }) +
@@ -1748,7 +1827,7 @@ node --import tsx scripts/guide-data.mts --write   # refresh this page's data</c
   var tbody = $('#tool-table tbody')
   function hintBadges(a) { return ['readOnlyHint:R', 'destructiveHint:D', 'idempotentHint:I', 'openWorldHint:O'].map(function (p) { var k = p.split(':'); return a[k[0]] ? k[1] : '-' }).join(' ') }
   function detail(t) {
-    var inputs = t.input.length ? '<div class="tw"><table><thead><tr><th>Input</th><th>Type</th><th>Required</th><th>Description</th></tr></thead><tbody>' + t.input.map(function (f) {
+    var inputs = t.input.length ? '<div class="tw"><table class="tool-inputs"><thead><tr><th>Input</th><th>Type</th><th>Required</th><th>Description</th></tr></thead><tbody>' + t.input.map(function (f) {
       return '<tr><td>' + code(f.name) + '</td><td class="wrap"><code>' + esc(f.type) + '</code>' + (f.bounds ? '<br><span class="small muted">' + esc(f.bounds) + '</span>' : '') + '</td><td>' + (f.required ? '<span class="yes">yes</span>' : '<span class="no">no</span>') + '</td><td class="small">' + esc(f.description || '') + '</td></tr>'
     }).join('') + '</tbody></table></div>' : '<p class="small muted">No inputs.</p>'
     var hints = ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint'].map(function (k) { return '<span class="hint ' + (t.annotations[k] ? 'true' : '') + '">' + k + ': ' + t.annotations[k] + '</span>' }).join('')
@@ -1776,7 +1855,7 @@ node --import tsx scripts/guide-data.mts --write   # refresh this page's data</c
         '<td>' + (t.card ? esc(t.card) : '<span class="muted">none</span>') + '</td>' +
         '<td>' + endpoints.map(function (e) { var on = t.endpoints.indexOf(e) >= 0; return '<span class="ep ' + (on ? 'on' : 'off') + '" title="' + esc(e) + (on ? '' : ': not listed') + '">' + esc(e === '/mcp' ? 'any' : e.replace('/mcp/', '')) + '</span>' }).join('') + '</td></tr>' +
         '<tr class="tool-detail" id="tool-d-' + esc(t.name) + '" hidden><td colspan="6">' + detail(t) + '</td></tr>'
-    }).join('')
+    }).join('') + '<tr class="empty-row" id="tool-empty" hidden><td colspan="6">No tools match these filters.</td></tr>'
     // filter options
     var uniq = function (arr) { return arr.filter(function (v, i) { return arr.indexOf(v) === i }) }
     uniq(tools.map(function (t) { return t.group })).forEach(function (g) { $('#tool-group').insertAdjacentHTML('beforeend', '<option>' + esc(g) + '</option>') })
@@ -1796,27 +1875,38 @@ node --import tsx scripts/guide-data.mts --write   # refresh this page's data</c
     var b = e.target.closest && e.target.closest('button.expand')
     if (b) toggleTool(b.closest('tr').getAttribute('data-name'))
   })
+  var toolFilterIds = ['#tool-q', '#tool-group', '#tool-scope', '#tool-kind', '#tool-card', '#tool-endpoint']
+  function resetToolFilters() {
+    toolFilterIds.forEach(function (s) { $(s).value = '' })
+    filterTools()
+  }
   function filterTools() {
     var q = $('#tool-q').value.trim().toLowerCase(), g = $('#tool-group').value, s = $('#tool-scope').value, k = $('#tool-kind').value, c = $('#tool-card').value, ep = $('#tool-endpoint').value
+    var active = !!(q || g || s || k || c || ep)
     var shown = 0
     $$('#tool-table tr.tool-row').forEach(function (r) {
       var ok = (!q || r.getAttribute('data-text').indexOf(q) >= 0) && (!g || r.getAttribute('data-group') === g) && (!s || r.getAttribute('data-scope') === s) &&
         (!k || (k === 'destructive' ? r.getAttribute('data-destructive') === '1' : r.getAttribute('data-kind') === k)) && (!c || r.getAttribute('data-card') === c) &&
         (!ep || (' ' + r.getAttribute('data-endpoints') + ' ').indexOf(' ' + ep + ' ') >= 0)
       r.hidden = !ok
-      var d = document.getElementById('tool-d-' + r.getAttribute('data-name'))
-      if (!ok && d) d.hidden = true
+      if (!ok) toggleTool(r.getAttribute('data-name'), false)
       if (ok) shown++
     })
     $('#tool-count').textContent = shown + ' of ' + tools.length + ' tools'
+    $('#tool-clear').hidden = !active
+    var empty = $('#tool-empty')
+    if (empty) empty.hidden = shown > 0
   }
-  ;['#tool-q', '#tool-group', '#tool-scope', '#tool-kind', '#tool-card', '#tool-endpoint'].forEach(function (s) { var el = $(s); el.addEventListener('input', filterTools); el.addEventListener('change', filterTools) })
+  toolFilterIds.forEach(function (s) { var el = $(s); el.addEventListener('input', filterTools); el.addEventListener('change', filterTools) })
+  $('#tool-clear').addEventListener('click', resetToolFilters)
   if (tools.length) filterTools()
 
   // ── Config filter ──
+  var cfgBody = $('#config-table tbody')
+  cfgBody.insertAdjacentHTML('beforeend', '<tr class="empty-row" id="config-empty" hidden><td colspan="4">No settings match that filter.</td></tr>')
   function filterConfig() {
     var q = $('#config-q').value.trim().toLowerCase(), shown = 0, total = 0, group = null, groupHas = false
-    var rows = $$('#config-table tbody tr')
+    var rows = $$('#config-table tbody tr:not(.empty-row)')
     rows.forEach(function (r) {
       if (r.classList.contains('group')) { if (group) group.hidden = !groupHas; group = r; groupHas = false; return }
       total++
@@ -1826,8 +1916,11 @@ node --import tsx scripts/guide-data.mts --write   # refresh this page's data</c
     })
     if (group) group.hidden = !groupHas
     $('#config-count').textContent = shown + ' of ' + total + ' rows'
+    $('#config-clear').hidden = !q
+    $('#config-empty').hidden = shown > 0
   }
   $('#config-q').addEventListener('input', filterConfig)
+  $('#config-clear').addEventListener('click', function () { $('#config-q').value = ''; filterConfig(); $('#config-q').focus() })
   filterConfig()
 
   // ── Deep links: open the target expander (and its parents) or tool row ──
@@ -1836,7 +1929,7 @@ node --import tsx scripts/guide-data.mts --write   # refresh this page's data</c
     var el = document.getElementById(id)
     if (!el) return
     if (id.indexOf('tool-') === 0 && el.classList.contains('tool-row')) {
-      el.hidden = false
+      if (el.hidden) resetToolFilters()
       toggleTool(el.getAttribute('data-name'), true)
     }
     for (var n = el; n; n = n.parentElement) if (n.tagName === 'DETAILS') n.open = true
@@ -1863,7 +1956,24 @@ node --import tsx scripts/guide-data.mts --write   # refresh this page's data</c
   window.addEventListener('afterprint', function () { $$('main details').forEach(function (d) { d.open = wasOpen.indexOf(d) >= 0 }) })
 
   // ── Copy buttons ──
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    var ok = false
+    try { ok = document.execCommand('copy') } catch (e) { ok = false }
+    document.body.removeChild(ta)
+    return ok
+  }
   $$('pre').forEach(function (pre) {
+    var wrap = document.createElement('div')
+    wrap.className = 'code-box'
+    pre.parentNode.insertBefore(wrap, pre)
+    wrap.appendChild(pre)
     var b = document.createElement('button')
     b.type = 'button'; b.className = 'copy'; b.textContent = 'Copy'
     b.setAttribute('aria-label', 'Copy this code')
@@ -1871,34 +1981,64 @@ node --import tsx scripts/guide-data.mts --write   # refresh this page's data</c
       var text = pre.querySelector('code') ? pre.querySelector('code').textContent : pre.textContent
       var done = function (ok) { b.textContent = ok ? 'Copied' : 'Select and copy'; setTimeout(function () { b.textContent = 'Copy' }, 1600) }
       try {
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done(true) }, function () { done(false) })
-        else done(false)
-      } catch (e) { done(false) }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () { done(true) }, function () { done(fallbackCopy(text)) })
+        } else {
+          done(fallbackCopy(text))
+        }
+      } catch (e) { done(fallbackCopy(text)) }
     })
-    pre.appendChild(b)
+    wrap.appendChild(b)
   })
 
   // ── Theme ──
   var root = document.documentElement
+  var SUN_SVG = '<circle cx="12" cy="12" r="5"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>'
+  var MOON_SVG = '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'
   function effective() { var t = root.getAttribute('data-theme'); if (t) return t; return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' }
-  function label() { var t = effective(); $('#theme-label').textContent = t === 'dark' ? 'Light' : 'Dark'; $('#theme-btn').setAttribute('aria-label', 'Switch to the ' + (t === 'dark' ? 'light' : 'dark') + ' theme') }
+  function label() {
+    var dark = effective() === 'dark'
+    $('#theme-label').textContent = dark ? 'Light' : 'Dark'
+    $('#theme-btn').setAttribute('aria-label', 'Switch to the ' + (dark ? 'light' : 'dark') + ' theme')
+    $('#theme-icon').innerHTML = dark ? SUN_SVG : MOON_SVG
+  }
   $('#theme-btn').addEventListener('click', function () { var next = effective() === 'dark' ? 'light' : 'dark'; root.setAttribute('data-theme', next); store.set('b365-guide-theme', next); label() })
   try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', label) } catch (e) {}
   label()
+
+  // ── Keyboard scrolling and narrow-screen diagram hints ──
+  $$('.tw, .svg-scroll').forEach(function (el) {
+    if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0')
+    if (!el.hasAttribute('role')) el.setAttribute('role', 'region')
+    if (!el.hasAttribute('aria-label')) {
+      var title = el.querySelector('svg title')
+      var sec = el.closest('section[id], details[id]')
+      var heading = sec && sec.querySelector('h2, h3, summary')
+      el.setAttribute('aria-label', (title ? title.textContent : heading ? heading.textContent : 'Scrollable table').trim())
+    }
+  })
+  $$('figure.diagram').forEach(function (fig) {
+    var hint = document.createElement('p')
+    hint.className = 'scroll-hint'
+    hint.textContent = 'Scroll sideways to view the full diagram.'
+    fig.insertBefore(hint, fig.firstChild)
+  })
 
   // ── Navigation: mobile menu and the current section ──
   var toc = $('#toc'), menu = $('#menu-btn')
   function closeMenu() { if (toc.classList.contains('open')) { toc.classList.remove('open'); menu.setAttribute('aria-expanded', 'false') } }
   menu.addEventListener('click', function () { var open = !toc.classList.contains('open'); toc.classList.toggle('open', open); menu.setAttribute('aria-expanded', String(open)) })
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeMenu() })
-  var links = $$('nav.toc a[href^="#"]'), sections = links.map(function (a) { return document.getElementById(a.getAttribute('href').slice(1)) }).filter(Boolean)
+  var links = $$('nav.toc ol a[href^="#"]'), sections = links.map(function (a) { return document.getElementById(a.getAttribute('href').slice(1)) }).filter(Boolean)
   function mark() {
-    var y = 90, current = sections[0]
+    var y = 100, current = sections[0]
     sections.forEach(function (s) { if (s.getBoundingClientRect().top <= y) current = s })
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) current = sections[sections.length - 1]
     links.forEach(function (a) { var on = a.getAttribute('href') === '#' + current.id; a.classList.toggle('active', on); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current') })
   }
   var ticking = false
   window.addEventListener('scroll', function () { if (!ticking) { ticking = true; requestAnimationFrame(function () { mark(); ticking = false }) } }, { passive: true })
+  window.addEventListener('resize', mark)
   mark()
 })()
 </script>
