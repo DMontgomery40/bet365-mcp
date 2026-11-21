@@ -751,6 +751,9 @@ export class SandboxPromotions implements PromotionsProvider {
     if (boostId.startsWith('BOOST-')) {
       const selectionId = boostId.slice(6)
       if (quote.betType !== 'single' || quote.legs.length !== 1 || quote.legs[0].selectionId !== selectionId) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'A Bet Boost applies to a single on its own selection.')
+      // Only a boost listBoosts offers, which lasts until its event starts.
+      const offered = (await this.listBoosts(c, { eventId: quote.legs[0].eventId })).find((b) => b.id === boostId)
+      if (!offered || quote.legs[0].inPlay || !(offered.expiresAt && Date.parse(offered.expiresAt) > Date.now())) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'That Bet Boost is not on offer.')
       if (quote.totalStake.minor > 5_000) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', `Bet Boost max stake is ${money(5_000, quote.totalStake.currency).display}.`)
       const boostedPrice = boostOf(quote.legs[0].price.decimal)
       const slip = { betType: quote.betType, prices: [quote.legs[0].price], stake: quote.totalStake, stakeReturned: true }
@@ -760,6 +763,7 @@ export class SandboxPromotions implements PromotionsProvider {
     }
     if (boostId !== PARLAY_BOOST) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'That boost does not apply to this slip.')
     if (quote.betType !== 'parlay' || quote.legs.length < 2 || !quote.combinedPrice) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'Parlay Boost needs a parlay of 2 or more legs.')
+    if (quote.legs.some((l) => l.inPlay)) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'Parlay Boost is for pre-match parlays.')
     const prices = quote.legs.map((l) => l.price)
     const rate = parlayBoostRate(prices)
     if (!rate) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', `Parlay Boost needs 2 or more legs at ${showPrice(mkPrice(1.1), (await new SandboxAccounts().getAccount(c)).oddsFormat)} or longer.`)

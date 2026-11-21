@@ -5,7 +5,7 @@ import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { money, price } from '../src/canonical/price'
 import type { Caller, PlaceBetInput } from '../src/providers/types'
-import { approveLink, call, connect, customer, odds, providers, quoteAndRequest, reset, sandbox, tokenFor } from './helpers'
+import { approveLink, call, connect, customer, install, odds, providers, quoteAndRequest, reset, sandbox, tokenFor } from './helpers'
 
 const realResolve = odds.resolveSelections.bind(odds)
 const events = structuredClone(odds.events)
@@ -188,4 +188,32 @@ test("a new monthly wager limit counts the month's stakes the statement shows, s
   assert.equal(limit.used?.minor, staked)
   assert.equal(limit.remaining?.minor, Math.max(0, 2_000 - staked))
   assert.equal((await providers.account.getAssistantAllowance(c)).usedToday.minor, 0)
+})
+
+// ── 7. A boost is applied only as offered ───────────────────────────────────────────────────────
+
+const inPlay = (eventId: string) => Object.assign(odds.events.find((e) => e.id === eventId)!, { status: 'in_play', startsAt: new Date(Date.now() - 60_000).toISOString() })
+async function quoteWith(id: string, args: Record<string, unknown>) {
+  const r = await call(await connect({ token: tokenFor(id) }), 'quote_bet_slip', args)
+  return r.isError ? r.content[0].text : 'quoted'
+}
+
+test('a Bet Boost applies only to the selection listBoosts offers, and only before its event starts', async () => {
+  install({ promotions: new sandbox.SandboxPromotions(odds) })
+  await customer('b1')
+  const offered = await providers.promotions.listBoosts!(caller('b1'), { eventId: 'E1' })
+  assert.deepEqual(offered.map((b) => b.id), ['BOOST-E1|ml|home'])
+  const single = (selectionId: string) => ({ betType: 'single', legs: [{ selectionId }], stake: 10, boostId: `BOOST-${selectionId}` })
+  assert.equal(await quoteWith('b1', single('E1|ml|home')), 'quoted')
+  assert.match(await quoteWith('b1', single('E1|ml|away')), /^PROMOTION_NOT_ELIGIBLE/)
+  inPlay('E1')
+  assert.match(await quoteWith('b1', single('E1|ml|home')), /^PROMOTION_NOT_ELIGIBLE/)
+})
+
+test('Parlay Boost, for pre-match parlays, is refused on a parlay with an in-play leg', async () => {
+  await customer('b2')
+  const parlay = { betType: 'parlay', legs: [{ selectionId: 'E1|ml|away' }, { selectionId: 'E2|ml|home' }], stake: 10, boostId: 'PROMO-PARLAY-BOOST' }
+  assert.equal(await quoteWith('b2', parlay), 'quoted')
+  inPlay('E1')
+  assert.match(await quoteWith('b2', parlay), /^PROMOTION_NOT_ELIGIBLE/)
 })

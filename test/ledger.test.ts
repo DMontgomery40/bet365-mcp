@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { money } from '../src/canonical/price'
 import type { Quote } from '../src/canonical/schemas'
 import type { Caller } from '../src/providers/types'
-import { approveLink, call, connect, customer, getStore, odds, placed, providers, reset, sandbox, tokenFor } from './helpers'
+import { approveLink, call, connect, customer, getStore, install, odds, placed, providers, reset, sandbox, tokenFor } from './helpers'
 
 const PRICES = { ...odds.prices }
 const EVENTS = odds.events.map((e) => ({ ...e }))
@@ -298,6 +298,8 @@ test('the daily allowance and wager limits count every stake in their period, ho
 // ── 5. The receipt pays what was approved ────────────────────────────────────────────────────────
 
 test('the placed bet returns what the quote said: Parlay Boost, Bet Boost and bonus bets', async () => {
+  // Promotions that read the odds feed, so the Bet Boost below is one listBoosts offers.
+  install({ promotions: new sandbox.SandboxPromotions(odds) })
   await customer('b1')
   const c = await connect({ token: tokenFor('b1') })
   const approveQuote = async (args: Record<string, unknown>) => {

@@ -250,7 +250,12 @@ export interface PromotionsProvider {
   optIn(c: Caller, promotionId: string): Promise<Promotion>
   /** Boosted prices on specific selections (Bet Boost). */
   listBoosts?(c: Caller | null, q: { sport?: Sport; eventId?: string }): Promise<Boost[]>
-  /** Apply a boost to a priced slip: the boosted price and extra return, or throw PROMOTION_NOT_ELIGIBLE. */
+  /**
+   * Apply a boost to a priced slip: the boosted price and extra return, or throw
+   * PROMOTION_NOT_ELIGIBLE. Only a boost on offer to this customer (as listBoosts or listPromotions
+   * gives it), on the selection offered, within its terms: a pre-match boost refuses an in-play
+   * leg, and none applies after it expires.
+   */
   applyBoost?(c: Caller, boostId: string, quote: Quote): Promise<NonNullable<Quote['boost']>>
 }
 
