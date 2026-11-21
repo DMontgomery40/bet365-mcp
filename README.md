@@ -65,6 +65,8 @@ Logo sizes and the approved-asset access gap are recorded in [docs/brand-assets.
 All of it is in `docs/research/`, with sources, checked 20 November 2026:
 
 - `openai.md`, `anthropic.md`, `xai.md`: platform rules, widget runtimes and auth.
+- `mcp-protocol.md` (checked 21 November 2026): the parts of the MCP specification, its extensions and the SDK that this server uses, each with the exact quote and link. The code comments point at the same pages. Start here if MCP is new to you.
+- `plugin-formats.md` (checked 21 November 2026): the plugin and skill package format of each host.
 - `legal.md` and `jurisdictions.json`: where an assistant may do what. This is not legal advice.
 - `bet365-public.md` and `bet365-fields.json`: public field research; the curated table in `src/canonical/fieldRows.ts` supersedes guesses where internal evidence exists.
 - `operators-and-agent-wallets.md`: other operators' AI connectors, and agent-wallet designs such as Robinhood's.
