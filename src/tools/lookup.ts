@@ -22,7 +22,7 @@
 // There is never a promotion, a boost or a bonus bet on this card.
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
-import { EventStatus, Helpline, Market, type Event, type OddsFormat } from '../canonical/schemas'
+import { EventStatus, Helpline, Market, type Event, type MarketType, type OddsFormat } from '../canonical/schemas'
 import { sportFromText, sportName } from '../canonical/sports'
 import { helplineFor, timeZoneFor } from '../jurisdiction'
 import { norm, teamMatches } from '../lib/names'
@@ -66,9 +66,9 @@ const MarketsShown = z.object({
   shownOn: z.enum(['card', 'text', 'none']).describe("Where bet365's markets for this answer are shown: on bet365's card, in this result's text (where no card is known to be shown), or nowhere"),
   count: z.number().int().describe('How many markets are shown there'),
   reason: z
-    .enum(['account_status', 'support_period', 'turned_off', 'not_offered_here', 'check_failed', 'no_in_play_prices', 'none_listed'])
+    .enum(['account_status', 'support_period', 'turned_off', 'not_offered_here', 'check_failed', 'no_in_play_prices', 'none_listed', 'unavailable'])
     .optional()
-    .describe("Why none are shown. not_offered_here: the law where the customer is forbids showing odds through an assistant; check_failed: bet365 could not check this customer's settings"),
+    .describe("Why none are shown. not_offered_here: the law where the customer is forbids showing odds through an assistant; check_failed: bet365 could not check this customer's settings; unavailable: bet365's prices could not be read just now"),
 })
 
 const Output = z.object({
@@ -279,20 +279,29 @@ async function gate(ctx: ToolContext): Promise<Gate> {
 }
 
 /** The markets that go with the answer, by event id, as shown: open or suspended, never alternates. */
-async function marketsFor(found: Found, ctx: ToolContext): Promise<{ byEvent: Record<string, z.infer<typeof Market>[]>; noInPlay: boolean }> {
+async function marketsFor(found: Found, ctx: ToolContext): Promise<{ byEvent: Record<string, z.infer<typeof Market>[]>; noInPlay: boolean; unread: boolean }> {
   const { odds } = ctx.providers
   const priced = (e: Event) => e.status === 'pre_match' || (e.status === 'in_play' && odds.capabilities.inPlayPrices)
+  // The markets go beside the answer; they are not the answer. A game whose markets can't be read
+  // just now is shown without them, and the sports question is still answered.
+  let unread = false
+  const marketsOf = (id: string, types: readonly MarketType[]) =>
+    odds.getMarkets(id, { types: [...types] }).catch((e) => {
+      console.error(`[bet365-mcp] sports_lookup: markets for ${id} not read`, e)
+      unread = true
+      return []
+    })
   const byEvent: Record<string, z.infer<typeof Market>[]> = {}
   const main = found.event
   if (main && priced(main)) {
-    const markets = found.matched?.kind === 'player' ? (found.playerMarkets ?? []) : await odds.getMarkets(main.id, { types: [...MAIN] })
+    const markets = found.matched?.kind === 'player' ? (found.playerMarkets ?? []) : await marketsOf(main.id, MAIN)
     const shown = markets.filter((m) => m.eventId === main.id && (m.type === 'player_prop' || m.isMainLine !== false)).map(cardMarket)
     if (shown.length) byEvent[main.id] = shown
   }
-  const listed = await Promise.all(found.list.filter(priced).map(async (e) => [e.id, (await odds.getMarkets(e.id, { types: [...HEADLINE] })).filter((m) => m.isMainLine !== false).slice(0, 1).map(cardMarket)] as const))
+  const listed = await Promise.all(found.list.filter(priced).map(async (e) => [e.id, (await marketsOf(e.id, HEADLINE)).filter((m) => m.isMainLine !== false).slice(0, 1).map(cardMarket)] as const))
   for (const [id, ms] of listed) if (ms.length) byEvent[id] = ms
   const noInPlay = !!main && main.status === 'in_play' && !odds.capabilities.inPlayPrices
-  return { byEvent, noInPlay }
+  return { byEvent, noInPlay, unread }
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -375,7 +384,7 @@ export const sportsLookup = defineTool({
     const cardShown = cards && !ctx.cardsByDefault
 
     // Prices are read only when they may be shown.
-    const { byEvent, noInPlay } = g.show ? await marketsFor(found, ctx) : { byEvent: {}, noInPlay: false }
+    const { byEvent, noInPlay, unread } = g.show ? await marketsFor(found, ctx) : { byEvent: {}, noInPlay: false, unread: false }
     const total = Object.values(byEvent).reduce((n, ms) => n + ms.length, 0)
     const facts = factsText(found, fixture, list, others, args)
     let text = facts
@@ -384,7 +393,7 @@ export const sportsLookup = defineTool({
     let asText: Pick<z.infer<typeof Output>, 'mainLines' | 'pricesNote' | 'accountNotes' | 'stopNotice'> | null = null
     const meta: Record<string, unknown> = {}
     if (!g.show) shown = { shownOn: 'none', count: 0, reason: g.reason }
-    else if (!total) shown = { shownOn: 'none', count: 0, reason: noInPlay ? 'no_in_play_prices' : 'none_listed' }
+    else if (!total) shown = { shownOn: 'none', count: 0, reason: noInPlay ? 'no_in_play_prices' : unread ? 'unavailable' : 'none_listed' }
     else if (cardShown) {
       shown = { shownOn: 'card', count: total }
       const what =

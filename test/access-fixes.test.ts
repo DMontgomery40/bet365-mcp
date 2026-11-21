@@ -195,6 +195,20 @@ test('an extras-feed outage is reported as the feed being unavailable, never as 
   assert.match((await call(await connect(), 'get_player_props', { player: 'Bo Nix' })).content[0].text, /^UPSTREAM_UNAVAILABLE/)
 })
 
+test('during an extras-feed outage a sports question is still answered, with the markets that could be read', async () => {
+  install({ odds: devFeed(false) })
+  const error = console.error
+  console.error = () => {}
+  try {
+    const r = await call(await connect(), 'sports_lookup', { teamName: 'broncos' })
+    assert.equal(r.isError, undefined, r.content[0].text)
+    assert.match(r.content[0].text, /Broncos/)
+    assert.deepEqual(r.structuredContent!.markets, { shownOn: 'none', count: 0, reason: 'unavailable' })
+  } finally {
+    console.error = error
+  }
+})
+
 /** Viewing odds graded "no" in Great Britain while it lasts; the account stays viewable. */
 async function oddsBannedInGB(fn: () => Promise<void>) {
   process.env.JURISDICTION_OVERRIDES = JSON.stringify({ GB: { view_odds: 'no' } })
@@ -369,7 +383,7 @@ test('a client that never says whether it shows cards still gets the lines from 
 
 test('a boosts card where promotions are off through an assistant gives that reason, not "No boosts right now"', async () => {
   install({ promotions: new sandbox.SandboxPromotions(odds) })
-  await customer('card3', 'AT') // odds shown, promotions off
+  await customer('card3', 'US-TX') // odds shown, promotions graded "no"
   const r = await call(await connect({ platform: PLATFORMS.chatgpt, token: tokenFor('card3', 'chatgpt', EVERYTHING) }), 'get_bet_boosts')
   assert.match(r.content[0].text, /^Boosts are not available through an assistant here/)
   const html = cardHtml('promos', r)
