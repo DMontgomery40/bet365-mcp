@@ -4,7 +4,7 @@ import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { PLATFORMS, call, connect, customer, getStore, handleMcp, odds, providers, reset, sandbox, tokenFor, type Profile, type Result } from './helpers'
+import { PLATFORMS, call, connect as connectAny, customer, getStore, handleMcp, odds, providers, reset, sandbox, tokenFor, type Profile, type Result } from './helpers'
 import { CARD_META_KEY, sportsLookup, stopSportsCards } from '../src/tools/lookup'
 import { allowSportsCardsAgain, quietSportsCards, sportsCardsHeld } from '../src/sportsCards'
 import { allowSuggestionsAgain } from '../src/suggestions'
@@ -26,6 +26,16 @@ beforeEach(() => {
   odds.getMarkets = realGetMarkets
 })
 
+/**
+ * A client as the hosted Claude apps are: one that declares MCP Apps on /mcp and /mcp/claude, so it
+ * is served the card and told so (one that says nothing about cards gets the lines as well:
+ * test/access-fixes.test.ts). Other endpoints, and options this doesn't take, get the helper's client.
+ */
+const APPS = { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } }
+const connect = (opts: Parameters<typeof connectAny>[0] = {}) => {
+  const platform = opts.platform ?? PLATFORMS.generic
+  return (platform.id === 'generic' || platform.id === 'claude') && !opts.elicitation && !opts.onElicit ? clientWith(platform, APPS, opts.token) : connectAny(opts)
+}
 const lookup = (c: Awaited<ReturnType<typeof connect>>, args: Record<string, unknown>) => call(c, 'sports_lookup', args)
 const card = (r: Result) => r._meta?.[CARD_META_KEY] as { markets: Record<string, any[]>; priceRegion: string; inPlayPrices: boolean; notes: string[]; helpline?: { name: string } } | undefined
 const caller = (id: string): Caller => ({ userId: id, scopes: [] })

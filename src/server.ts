@@ -167,6 +167,7 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
           caller,
           platform,
           cards: widgets,
+          cardsByDefault: widgets && platform.cardMode === 'negotiate' && served.clientShowsApps === undefined,
           providers: getProviders(),
           // MCP 2026-07-28 sends client capabilities per request in `_meta["io.modelcontextprotocol/clientCapabilities"]`,
           // exposed by the SDK on `mcpReq.envelope` (https://modelcontextprotocol.io/specification/2026-07-28/basic#_meta).

@@ -29,6 +29,13 @@ export interface ToolContext {
    * the server (tests); `cardsOf` then falls back to the profile's default.
    */
   cards?: boolean
+  /**
+   * True when this request is served cards only as the profile's default: the endpoint negotiates
+   * (`cardMode: 'negotiate'`) and the request said nothing about MCP Apps, as 2025-era clients
+   * don't. Such a client may not show cards, so what the customer must see goes in the text too.
+   * Set by `src/server.ts`.
+   */
+  cardsByDefault?: boolean
   /** Per-request client capabilities from `_meta["io.modelcontextprotocol/clientCapabilities"]` (2026-07-28). */
   clientCapabilities?: { elicitation?: { form?: object; url?: object } } & Record<string, unknown>
   /** Untrusted client answers from an earlier `input_required` round trip, plus the echoed `requestState`. */

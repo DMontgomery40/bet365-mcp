@@ -4,7 +4,8 @@ import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { WIDGET_JS } from '../src/widgets/generated'
-import { EVERYTHING, FixtureOdds, PLATFORMS, call, configProblems, connect, customer, install, odds, providers, reset, sandbox, setProviders, tokenFor } from './helpers'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { EVERYTHING, FixtureOdds, PLATFORMS, call, configProblems, connect, customer, handleMcp, install, odds, providers, reset, sandbox, setProviders, tokenFor, type Profile, type Result } from './helpers'
 import { price } from '../src/canonical/price'
 import { DevFeedOdds } from '../src/providers/dev-feed/odds'
 import type { Race } from '../src/canonical/schemas'
@@ -321,4 +322,47 @@ test('get_alternate_lines has no card that would drop its alternates', async () 
   assert.equal(await boundCard('get_alternate_lines'), undefined)
   const t = (await (await connect({ platform: PLATFORMS.chatgpt })).listTools()).tools.find((x) => x.name === 'get_alternate_lines')!
   assert.equal((t._meta as any)['openai/outputTemplate'], undefined)
+})
+
+/** A 2026-07-28 client that sends these capabilities with every request. */
+async function declaring(platform: Profile, capabilities: Record<string, unknown>, token?: string) {
+  const path = platform.id === 'generic' ? '/mcp' : `/mcp/${platform.id}`
+  const fetchImpl = async (input: string | URL | Request, init?: RequestInit) => {
+    const req = new Request(input, init)
+    if (token) req.headers.set('authorization', `Bearer ${token}`)
+    return handleMcp(req, platform)
+  }
+  const c = new Client({ name: 'test', version: '1.0.0' }, { capabilities, versionNegotiation: { mode: 'auto' } } as never)
+  await c.connect(new StreamableHTTPClientTransport(new URL(`https://mcp.test${path}`), { fetch: fetchImpl as never }))
+  return c
+}
+
+test('a client that never says whether it shows cards still gets the lines from sports_lookup, and is never told a card is shown', async () => {
+  const CARD_CLAIM = /card for .* is shown/
+  const lines = (r: Result, label: string) => {
+    assert.equal(r.isError, undefined, label)
+    assert.equal(r.structuredContent!.markets.shownOn, 'text', label)
+    assert.doesNotMatch(r.content[0].text, CARD_CLAIM, label)
+    assert.match(r.content[0].text, /bet365's main lines:\nMoney Line: Raiders .* \[E1\|ml\|away\]/, label)
+    assert.match(r.structuredContent!.mainLines[0], /^Money Line: Raiders .* \[E1\|ml\|away\]/, label)
+    assert.ok(r._meta?.['com.bet365/card'], `${label}: the card still has its data, for a host that does show it`)
+  }
+  const card = (r: Result, label: string) => {
+    assert.equal(r.structuredContent!.markets.shownOn, 'card', label)
+    assert.match(r.content[0].text, CARD_CLAIM, label)
+    assert.equal(r.structuredContent!.mainLines, undefined, label)
+  }
+  // 2025-era clients (no capabilities with each request) on the endpoints that negotiate cards.
+  lines(await call(await connect({ platform: PLATFORMS.claude }), 'sports_lookup', { teamName: 'Broncos' }), 'claude, 2025-era')
+  lines(await call(await connect({ platform: PLATFORMS.generic }), 'sports_lookup', { teamName: 'Broncos' }), '/mcp, 2025-era')
+  // Unchanged: a client that declares MCP Apps gets the card; ChatGPT always does.
+  const APPS = { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } }
+  card(await call(await declaring(PLATFORMS.claude, APPS), 'sports_lookup', { teamName: 'Broncos' }), 'claude, declares MCP Apps')
+  card(await call(await declaring(PLATFORMS.generic, APPS), 'sports_lookup', { teamName: 'Broncos' }), '/mcp, declares MCP Apps')
+  card(await call(await connect({ platform: PLATFORMS.chatgpt }), 'sports_lookup', { teamName: 'Broncos' }), 'chatgpt, 2025-era')
+  // Grok: text by default, as before, and no card data.
+  await customer('cd1', 'GB')
+  const grok = await call(await connect({ platform: PLATFORMS.grok, token: tokenFor('cd1', 'grok') }), 'sports_lookup', { teamName: 'Broncos' })
+  assert.equal(grok.structuredContent!.markets.shownOn, 'text')
+  assert.equal(grok._meta?.['com.bet365/card'], undefined)
 })

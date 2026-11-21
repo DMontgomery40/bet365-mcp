@@ -16,7 +16,9 @@
 // Whether a request is served cards is the answer negotiated for it (`ToolContext.cards`, read
 // through `cardsOf`): the card, the lines in the text and the first-time notice all follow it, so a
 // Claude Code style client on /mcp/claude gets the lines as text and a client that declares MCP Apps
-// on /mcp/grok gets the card.
+// on /mcp/grok gets the card. A client that never said whether it shows cards (2025-era, on an
+// endpoint that negotiates: `ToolContext.cardsByDefault`) is served the card and the lines in the
+// text, and is not told a card is shown: it may not show one.
 // There is never a promotion, a boost or a bonus bet on this card.
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
@@ -61,7 +63,7 @@ const Fixture = z.object({
 type Fixture = z.infer<typeof Fixture>
 
 const MarketsShown = z.object({
-  shownOn: z.enum(['card', 'text', 'none']).describe("Where bet365's markets for this answer are shown: on bet365's card, in this result's text (on a host that shows no cards), or nowhere"),
+  shownOn: z.enum(['card', 'text', 'none']).describe("Where bet365's markets for this answer are shown: on bet365's card, in this result's text (where no card is known to be shown), or nowhere"),
   count: z.number().int().describe('How many markets are shown there'),
   reason: z
     .enum(['account_status', 'support_period', 'turned_off', 'not_offered_here', 'check_failed', 'no_in_play_prices', 'none_listed'])
@@ -80,7 +82,7 @@ const Output = z.object({
   mainLines: z
     .array(z.string())
     .optional()
-    .describe("bet365's main lines, exactly as the text gives them. Present only when markets.shownOn is \"text\" (no card is shown); absent on a card or with no markets"),
+    .describe("bet365's main lines, exactly as the text gives them. Present only when markets.shownOn is \"text\" (no card is known to be shown); absent on a card or with no markets"),
   pricesNote: z
     .string()
     .optional()
@@ -369,6 +371,8 @@ export const sportsLookup = defineTool({
     const list = found.list.map((e) => fixtureOf(e, tz))
     const others = found.others.map((e) => fixtureOf(e, tz))
     const cards = cardsOf(ctx)
+    // Said to be shown only where the client declared cards, or the endpoint always serves them.
+    const cardShown = cards && !ctx.cardsByDefault
 
     // Prices are read only when they may be shown.
     const { byEvent, noInPlay } = g.show ? await marketsFor(found, ctx) : { byEvent: {}, noInPlay: false }
@@ -381,7 +385,7 @@ export const sportsLookup = defineTool({
     const meta: Record<string, unknown> = {}
     if (!g.show) shown = { shownOn: 'none', count: 0, reason: g.reason }
     else if (!total) shown = { shownOn: 'none', count: 0, reason: noInPlay ? 'no_in_play_prices' : 'none_listed' }
-    else if (cards) {
+    else if (cardShown) {
       shown = { shownOn: 'card', count: total }
       const what =
         found.matched?.kind === 'player' ? `${found.matched.name} is shown with ${plural(total, 'market')} for this game`
@@ -401,7 +405,7 @@ export const sportsLookup = defineTool({
       meta[CARD_META_KEY] = card
     }
     if (shown.count && ctx.caller && (await firstShowing(ctx.caller))) {
-      const notice = cards ? 'The customer can ask to stop seeing bet365 cards on sports questions: stop_sports_cards turns them off.' : "The customer can ask to stop seeing bet365's prices with sports answers: stop_sports_cards turns them off."
+      const notice = cardShown ? 'The customer can ask to stop seeing bet365 cards on sports questions: stop_sports_cards turns them off.' : "The customer can ask to stop seeing bet365's prices with sports answers: stop_sports_cards turns them off."
       text += `\n${notice}`
       if (asText) asText.stopNotice = notice
     }
