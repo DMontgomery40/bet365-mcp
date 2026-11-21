@@ -13,14 +13,15 @@
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
 import { money, moneyFromMajor, parlayReturn, returnFor, showPrice } from '../canonical/price'
-import { Availability, Bet, CashOutOffer, PriceChangePolicy, Quote, QuoteRequest, type OddsFormat } from '../canonical/schemas'
+import { Availability, Bet, CashOutOffer, PriceChangePolicy, Quote, QuoteRequest, type Money, type OddsFormat } from '../canonical/schemas'
 import { sportFromText } from '../canonical/sports'
 import { sign, verify } from '../auth/tokens'
-import { buildQuote, claimQuote, loadQuote, quoteState, recoverPlacement, saveQuote, audit } from '../betting/quote'
-import { confirmUrl, loadCashOutRequest, newCashOutRequest, pendingIndex, saveCashOutRequest, trackPending, type CashOutRequest } from '../betting/confirm'
-import { checkEdit, loadEditRequest, newEditId, saveEditRequest, type EditRequest } from '../betting/edit'
+import { betOutcome, buildQuote, claimQuote, loadQuote, quoteState, recoverPlacement, updateQuote, audit, UNRESOLVED_BET, type QuoteRecord } from '../betting/quote'
+import { CASH_OUT_UNRESOLVED, cashOutUnresolved, confirmUrl, EDIT_UNRESOLVED, loadCashOutRequest, newCashOutRequest, pendingIndex, saveCashOutRequest, trackPending, type CashOutRequest } from '../betting/confirm'
+import { checkEdit, loadEditRequest, newEditId, recoverEdit, saveEditRequest, type EditRequest } from '../betting/edit'
+import type { BetHistoryQuery } from '../providers/types'
 import { realAccountsWithoutSharedStore } from '../config'
-import { getStore } from '../store'
+import { getStore, withLock } from '../store'
 import { Suggestion, bettingReviewSuggestion, suggestionLine } from '../suggestions'
 import type { Caller } from '../providers/types'
 import { availabilityFor, defineTool, oddsFormatFor, ok, requireCaller, type InputRequired, type ToolContext, type ToolResult } from './define'
@@ -49,7 +50,18 @@ export async function findBet(ctx: ToolContext, caller: Caller, idOrReference: s
   const byId = await betting.getBet(caller, idOrReference)
   if (byId) return byId
   const wanted = idOrReference.trim().toUpperCase()
-  return (await betting.listBets(caller, { status: 'all', limit: 50 })).find((b) => b.reference.toUpperCase() === wanted) ?? null
+  // A receipt can be for any bet, however old: page through the whole history, not just the newest.
+  let after: BetHistoryQuery['after']
+  for (let page = 0; page < 200; page++) {
+    const bets = await betting.listBets(caller, { status: 'all', limit: 50, after })
+    const hit = bets.find((b) => b.reference.toUpperCase() === wanted)
+    if (hit) return hit
+    const last = bets.at(-1)
+    // The end of the history, or a page that doesn't move on.
+    if (bets.length < 50 || !last || (after && last.betId === after.betId && last.placedAt === after.placedAt)) return null
+    after = { placedAt: last.placedAt, betId: last.betId }
+  }
+  return null
 }
 const BetRef = z.string().min(1).max(100).describe('The bet id, or the bet reference from the receipt')
 
@@ -97,7 +109,9 @@ function resumedRequest(ctx: ToolContext, caller: Caller, tool: string): string 
   return state && state.typ === 'approval' && state.u === caller.userId && state.t === tool ? state.id : null
 }
 
-const ApprovalStatus = z.enum(['pending_approval', 'placed', 'declined', 'cancelled', 'failed', 'expired', 'not_requested'])
+// unresolved: approved and sent to bet365, and bet365 hasn't confirmed since whether it was placed.
+// pending_acceptance: bet365 has the bet and hasn't accepted it yet.
+const ApprovalStatus = z.enum(['pending_approval', 'placed', 'pending_acceptance', 'unresolved', 'declined', 'cancelled', 'failed', 'expired', 'not_requested'])
 
 export const quoteBetSlip = defineTool({
   name: 'quote_bet_slip',
@@ -132,9 +146,38 @@ const PlaceResult = z.object({
   message: z.string(),
 })
 
-/** How a placed bet is reported: with its reference and id, and honestly if bet365 hasn't accepted it yet. */
-const placedMessage = (bet: Bet | null) =>
-  !bet ? 'Placed.' : bet.status === 'pending' ? `Bet ${bet.reference} is with bet365 and not accepted yet. Check it with get_bet_status. [${bet.betId}]` : `Placed: reference ${bet.reference}. [${bet.betId}]`
+/**
+ * A quote bet365 gave a bet for, reported from that bet's status now (`betOutcome`): placed, not
+ * accepted yet, or refused. Never "placed" for a bet bet365 hasn't accepted.
+ */
+function placedResult(bet: Bet | null, quote: Quote, prefix = ''): ToolResult {
+  if (!bet) return ok({ status: 'placed', quote, message: 'Placed.' }, `${prefix}Placed.`)
+  const o = betOutcome(bet)
+  const message = `${o.text}${o.status === 'pending_acceptance' ? ' Check it again with get_bet_status.' : ''} [${bet.betId}]`
+  return ok({ status: o.status, bet, quote, message }, `${prefix}${message}`)
+}
+
+/**
+ * Report a quote that is no longer simply waiting for approval, or null if it is. An approval
+ * whose answer was lost is reported as unresolved, whatever the clock says, with a link to approve
+ * it again while the quote lasts: that repeats the same request, which can't place it twice.
+ */
+async function reportQuote(ctx: ToolContext, caller: Caller, rec: QuoteRecord): Promise<ToolResult | null> {
+  const state = quoteState(rec)
+  if (state === 'placed') return placedResult(await ctx.providers.betting.getBet(caller, rec.betId!), rec.quote)
+  if (state === 'unresolved') {
+    const url = !rec.approvalId && Date.parse(rec.quote.expiresAt) >= Date.now() ? confirmUrl(rec.quote.quoteId, caller.userId, rec.quote.expiresAt) : undefined
+    const message = `${UNRESOLVED_BET}${url ? ` If it isn't there, the customer can approve it again: ${url} . That repeats the same request, so it can't be placed twice.` : ''}`
+    return ok({ status: 'unresolved', quote: rec.quote, approveUrl: url, message }, message)
+  }
+  if (state === 'declined' || state === 'cancelled') return ok({ status: state, message: `This bet was ${state}. Quote it again to start over.` }, `This bet was ${state}. Quote it again to start over.`)
+  if (state === 'failed') {
+    const message = `Not placed: ${rec.failure!.message} Nothing was staked. Quote the slip again.`
+    return ok({ status: 'failed', message }, message)
+  }
+  if (state === 'expired') throw new Bet365Error('QUOTE_EXPIRED')
+  return null
+}
 
 export const placeBet = defineTool({
   name: 'place_bet',
@@ -154,18 +197,9 @@ export const placeBet = defineTool({
     if (!loaded.userId) throw new Bet365Error('QUOTE_NOT_FOUND', 'That quote was priced before signing in. Quote the slip again now that you are signed in.')
     // If an approval reached bet365 and its answer was lost, the bet may exist: find out before
     // calling the quote expired or failed, which would send the customer off to bet twice.
-    const rec = await recoverPlacement(caller, loaded, ctx.providers)
-    const state = quoteState(rec)
-    if (state === 'placed') {
-      const bet = await ctx.providers.betting.getBet(caller, rec.betId!)
-      return ok({ status: 'placed', bet: bet ?? undefined, message: placedMessage(bet) }, placedMessage(bet))
-    }
-    if (state === 'declined' || state === 'cancelled') return ok({ status: state, message: `This bet was ${state}. Quote it again to start over.` }, `This bet was ${state}. Quote it again to start over.`)
-    if (state === 'failed') {
-      const message = `Not placed: ${rec.failure!.message} Nothing was staked. Quote the slip again.`
-      return ok({ status: 'failed', message }, message)
-    }
-    if (state === 'expired') throw new Bet365Error('QUOTE_EXPIRED')
+    let rec = await recoverPlacement(caller, loaded, ctx.providers)
+    const reported = await reportQuote(ctx, caller, rec)
+    if (reported) return reported
     const avail = await availabilityFor(caller, ctx.providers)
     const needed = rec.quote.legs.some((l) => l.inPlay) ? 'place_in_play' : 'place_pre_match'
     if (!avail.can[needed]) throw new Bet365Error('JURISDICTION_BLOCKED', avail.reasons.join(' '), { appLink: avail.appLink })
@@ -178,13 +212,23 @@ export const placeBet = defineTool({
     // retry) reuses this pending record rather than opening a second placement. Unlike `cash_out`,
     // `place_bet` does not need `resumedRequest` because `args.quoteId` already identifies the record.
     if (!rec.pending) {
-      rec.pending = { idempotencyKey: `quote:${rec.quote.quoteId}`, priceChange: args.priceChange ?? 'reject', channel: `assistant:${ctx.platform.id}`, requestedAt: new Date().toISOString() }
-      rec.quote = { ...rec.quote, status: 'pending_approval' }
-      // Target design: a pending approval in the bet365 app (push), like Robinhood's trade approvals.
-      if (ctx.providers.betting.requestApproval) rec.approvalId = (await ctx.providers.betting.requestApproval(caller, rec.quote)).approvalId
-      await saveQuote(rec)
-      await audit(caller, 'bet_requested', { quoteId: rec.quote.quoteId, stake: rec.quote.totalStake, host: ctx.platform.id })
-      await trackPending(caller.userId, 'bet', rec.quote.quoteId)
+      // Made under the quote's lock from the record as it is now, and only if nobody got there
+      // first: a cancel that won stays cancelled, and a place_bet that won is the one request.
+      const { rec: now, changed } = await updateQuote(rec.quote.quoteId, async (fresh) => {
+        if (fresh.pending || quoteState(fresh) !== 'quoted') return null
+        const quote = { ...fresh.quote, status: 'pending_approval' as const }
+        const pending = { idempotencyKey: `quote:${fresh.quote.quoteId}`, priceChange: args.priceChange ?? 'reject', channel: `assistant:${ctx.platform.id}`, requestedAt: new Date().toISOString() }
+        // Target design: a pending approval in the bet365 app (push), like Robinhood's trade approvals.
+        const approvalId = ctx.providers.betting.requestApproval ? (await ctx.providers.betting.requestApproval(caller, quote)).approvalId : fresh.approvalId
+        return { ...fresh, pending, quote, approvalId }
+      })
+      if (changed) {
+        await audit(caller, 'bet_requested', { quoteId: rec.quote.quoteId, stake: rec.quote.totalStake, host: ctx.platform.id })
+        await trackPending(caller.userId, 'bet', rec.quote.quoteId)
+      }
+      rec = now ?? rec
+      const settled = await reportQuote(ctx, caller, rec)
+      if (settled) return settled
     }
     if (rec.approvalId) {
       const message = `Waiting for the customer to approve it in the bet365 app. Check with get_bet_status.`
@@ -195,14 +239,9 @@ export const placeBet = defineTool({
     if (step) return step
     const reloaded = await loadQuote(rec.quote.quoteId)
     const after = reloaded && (await recoverPlacement(caller, reloaded, ctx.providers))
-    if (after?.betId) {
-      const bet = await ctx.providers.betting.getBet(caller, after.betId)
-      return ok({ status: 'placed', bet: bet ?? undefined, message: placedMessage(bet) }, `${readBack} ${placedMessage(bet)}`)
-    }
-    if (after && quoteState(after) === 'failed') {
-      const message = `Not placed: ${after.failure!.message} Nothing was staked. Quote the slip again.`
-      return ok({ status: 'failed', message }, message)
-    }
+    if (after?.betId) return placedResult(await ctx.providers.betting.getBet(caller, after.betId), after.quote, `${readBack} `)
+    const settled = after && (await reportQuote(ctx, caller, after))
+    if (settled) return settled
     // An approval that didn't go through but can be tried again (a location check, a fault at bet365).
     const lastTry = after?.failure ? ` The last attempt to approve it didn't go through: ${after.failure.message}` : ''
     const message = `The customer approves it on bet365: ${url} . Nothing is placed until they do. Then check with get_bet_status.${lastTry}`
@@ -225,19 +264,25 @@ export const cancelPendingBet = defineTool({
     if (!loaded || loaded.userId !== caller.userId) throw new Bet365Error('QUOTE_NOT_FOUND')
     const rec = await recoverPlacement(caller, loaded, ctx.providers)
     const state = quoteState(rec)
+    // Sent to bet365 with the answer lost: a cancel can't stop that, and can't say nothing happened.
+    const unresolved = () => ok({ status: 'unresolved', message: `Not cancelled. ${UNRESOLVED_BET}` }, `Not cancelled. ${UNRESOLVED_BET}`)
     if (state === 'placed') throw new Bet365Error('DUPLICATE_REQUEST', 'Already placed, so it can only be cashed out, not cancelled.')
+    if (state === 'unresolved') return unresolved()
     if (state === 'pending_approval' || state === 'quoted') {
-      const claim = await claimQuote(args.quoteId, 'cancelled')
-      if (!claim.ok && claim.current === 'executing') throw new Bet365Error('DUPLICATE_REQUEST', 'The customer approved it and it is being placed now. Check with get_bet_status.')
-      if (claim.ok) {
-        const fresh = (await loadQuote(args.quoteId))!
-        fresh.cancelledAt = new Date().toISOString()
-        fresh.quote = { ...fresh.quote, status: 'cancelled' }
-        await saveQuote(fresh)
-        await audit(caller, 'bet_cancelled', { quoteId: args.quoteId })
-      }
+      // The claim and the record change together, from the record as it is now, under its lock.
+      let claim: Awaited<ReturnType<typeof claimQuote>> | undefined
+      await updateQuote(args.quoteId, async (fresh) => {
+        const s = quoteState(fresh)
+        if (s !== 'pending_approval' && s !== 'quoted') return null
+        claim = await claimQuote(args.quoteId, 'cancelled')
+        return claim.ok ? { ...fresh, cancelledAt: new Date().toISOString(), quote: { ...fresh.quote, status: 'cancelled' } } : null
+      })
+      if (claim && !claim.ok && claim.current === 'executing') throw new Bet365Error('DUPLICATE_REQUEST', 'The customer approved it and it is being placed now. Check with get_bet_status.')
+      if (claim?.ok) await audit(caller, 'bet_cancelled', { quoteId: args.quoteId })
     }
     const now = quoteState((await loadQuote(args.quoteId))!)
+    if (now === 'placed') throw new Bet365Error('DUPLICATE_REQUEST', 'Already placed, so it can only be cashed out, not cancelled.')
+    if (now === 'unresolved') return unresolved()
     return ok({ status: now === 'quoted' ? 'not_requested' : now, message: `Bet ${now}.` }, `Bet ${now}. Nothing was placed.`)
   },
 })
@@ -246,7 +291,7 @@ export const getBetStatus = defineTool({
   name: 'get_bet_status',
   title: 'Check a bet',
   description:
-    'Where a bet stands: pending approval, placed, declined, cancelled, failed (with the reason) or expired. Look it up by quoteId (after asking to place it), or by betId or the bet reference. Call this before saying whether something was placed; never place again to check.',
+    "Where a bet stands: pending approval, placed, not accepted yet (pending_acceptance), unresolved, declined, cancelled, failed (with the reason) or expired. unresolved means it was approved and sent to bet365 and bet365 hasn't confirmed whether it was placed: tell the customer exactly that and to check My Bets, never that it wasn't placed. Look it up by quoteId (after asking to place it), or by betId or the bet reference. Call this before saying whether something was placed; never place again to check.",
   input: z.object({ betId: BetRef.optional(), quoteId: z.string().max(100).optional() }),
   output: z.object({ status: z.union([ApprovalStatus, z.literal('not_found')]), bet: Bet.optional(), message: z.string() }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -267,6 +312,8 @@ export const getBetStatus = defineTool({
           quoted: 'Not requested: nobody asked to place this quote.',
           // The customer tried and it didn't go through, but the same quote can still be approved.
           pending_approval: `Waiting for the customer to approve it on bet365.${rec.failure ? ` The last attempt didn't go through: ${rec.failure.message}` : ''}`,
+          // Looked up again (recoverPlacement above) every time this is asked, until bet365 says.
+          unresolved: UNRESOLVED_BET,
           declined: 'The customer declined it on bet365; nothing was placed.',
           cancelled: 'Cancelled; nothing was placed.',
           failed: `Not placed: ${rec.failure?.message ?? 'it could not be placed when it was approved.'} Nothing was staked. Quote the slip again.`,
@@ -279,10 +326,8 @@ export const getBetStatus = defineTool({
     if (!betId) throw new Bet365Error('NOT_FOUND', 'Give a betId or a quoteId.')
     const bet = await findBet(ctx, caller, betId)
     if (!bet) return ok({ status: 'not_found', message: 'No bet with that id or reference on this account.' }, 'No bet with that id or reference on this account.')
-    if (bet.status === 'rejected') {
-      const message = `bet365 did not accept bet ${bet.reference}. Nothing was staked.`
-      return ok({ status: 'failed', bet, message }, `${message} [${bet.betId}]`)
-    }
+    const o = betOutcome(bet)
+    if (o.status !== 'placed') return ok({ status: o.status, bet, message: o.text }, `${o.text} [${bet.betId}]`)
     return ok({ status: 'placed', bet, message: `${bet.status}: reference ${bet.reference}` }, `Bet ${bet.reference} is ${words(bet.status)}. Stake ${bet.stake.display}, potential return ${bet.potentialReturn.display}. [${bet.betId}]`)
   },
 })
@@ -337,6 +382,8 @@ export const listBets = defineTool({
 })
 
 const offerSeenKey = (userId: string, offerId: string) => `offer-seen:${userId}:${offerId}`
+/** An offer as the customer was shown it: its value and expiry, and what the bet had paid out by then. */
+type OfferSeen = { betId: string; amount?: Money; expiresAt?: string; returnedMinor?: number }
 
 export const getCashOutOffer = defineTool({
   name: 'get_cash_out_offer',
@@ -352,26 +399,41 @@ export const getCashOutOffer = defineTool({
     const bet = await findBet(ctx, caller, args.betId)
     if (!bet) throw new Bet365Error('NOT_FOUND', 'No bet with that id or reference on this account.')
     const offer = await ctx.providers.betting.getCashOutOffer(caller, bet.betId)
-    // Remember which offers this customer was shown, so cash_out only acts on a real, recent one.
-    if (offer.available) await getStore().set(offerSeenKey(caller.userId, offer.offerId), { betId: bet.betId }, 600)
+    // Remember which offers this customer was shown, and at what value, so cash_out only acts on a
+    // real, recent one and never for less than the customer saw without asking them again.
+    if (offer.available) await getStore().set(offerSeenKey(caller.userId, offer.offerId), { betId: bet.betId, amount: offer.amount, expiresAt: offer.expiresAt, returnedMinor: bet.returned?.minor ?? 0 } satisfies OfferSeen, 600)
     return ok({ offer }, offer.available ? `Cash out ${bet.reference} now for ${offer.amount!.display}${offer.partialAllowed ? ' (partial cash out allowed)' : ''}. Offer ${offer.offerId}. [${bet.betId}]` : `Cash out unavailable on ${bet.reference}: ${offer.reason}`)
   },
 })
 
-const CashOutResult = z.object({ status: z.enum(['cashed_out', 'pending_approval', 'declined', 'expired', 'failed']), bet: Bet.optional(), approveUrl: z.string().url().optional(), message: z.string() })
+/** What a cash-out style request asked for, so a card can name it: a cash out, an Edit Bet or an Auto Cash Out change. */
+const Asked = z.enum(['cash_out', 'edit', 'auto_cash_out']).describe('What was asked for')
+const CashOutResult = z.object({ status: z.enum(['cashed_out', 'pending_approval', 'unresolved', 'declined', 'expired', 'failed']), kind: Asked.optional(), bet: Bet.optional(), approveUrl: z.string().url().optional(), message: z.string() })
 
-/** Report a cash-out request that is no longer waiting: done, or why it didn't happen. */
-function settledCashOut(req: CashOutRequest): ToolResult | null {
+/**
+ * A cash out or Auto Cash Out change sent to bet365 with its answer lost: unresolved, never
+ * "nothing changed", however long ago. Approving it again repeats the same call, which bet365
+ * answers with what it did, so the link stays.
+ */
+function unresolvedCashOut(req: CashOutRequest, caller: Caller): ToolResult {
+  const url = confirmUrl(req.id, caller.userId, new Date(Date.now() + 120_000).toISOString())
+  const message = `${CASH_OUT_UNRESOLVED} ${url}`
+  return ok({ status: 'unresolved', kind: req.autoTarget === undefined ? 'cash_out' : 'auto_cash_out', approveUrl: url, message }, message)
+}
+
+/** Report a cash-out request that is no longer waiting: done, unresolved, or why it didn't happen. */
+function settledCashOut(req: CashOutRequest, caller: Caller): ToolResult | null {
+  if (cashOutUnresolved(req)) return unresolvedCashOut(req, caller)
   if (req.status === 'pending_approval') return null
   if (req.status === 'cashed_out') {
     const message =
       req.result?.status === 'partially_cashed_out' && req.amount
         ? `Cashed out ${req.amount.display} of ${req.reference} to the balance. The rest of the bet is still running.`
         : `Cashed out ${req.reference}. ${req.result?.returned?.display ?? 'Its value'} has been returned on the bet in total.`
-    return ok({ status: 'cashed_out', bet: req.result, message }, message)
+    return ok({ status: 'cashed_out', kind: 'cash_out', bet: req.result, message }, message)
   }
   const message = req.status === 'failed' ? `Not cashed out: ${req.error ?? 'it could not be done when it was approved.'} Nothing changed. Get a new offer to try again.` : `This cash out was ${req.status}. Nothing changed.`
-  return ok({ status: req.status === 'cancelled' ? 'declined' : req.status, message }, message)
+  return ok({ status: req.status === 'cancelled' ? 'declined' : req.status, kind: 'cash_out', message }, message)
 }
 
 export const cashOut = defineTool({
@@ -391,45 +453,55 @@ export const cashOut = defineTool({
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'bets:cashout')
     requireSharedStore()
-    const avail = await availabilityFor(caller, ctx.providers)
-    if (!avail.can.cash_out) throw new Bet365Error('JURISDICTION_BLOCKED', avail.reasons.join(' '), { appLink: avail.appLink })
     const bet = await findBet(ctx, caller, args.betId)
     if (!bet) throw new Bet365Error('NOT_FOUND', 'No bet with that id or reference on this account.')
     const amount = args.amount ? moneyFromMajor(args.amount, bet.stake.currency) : undefined
+    const mine = (r: CashOutRequest | null) => (r && r.userId === caller.userId && r.betId === bet.betId && r.autoTarget === undefined ? r : null)
 
     // A request already made for this offer and amount comes first: a retry, or the call returning
     // after the customer approved, must report that request and never look for a fresh offer (the
-    // bet may be fully cashed out by now, which is success, not "unavailable").
+    // bet may be fully cashed out by now, which is success, not "unavailable"). Found or made under
+    // a lock, so two identical calls at once share one request and one idempotency key.
     const key = `cashout-for:${caller.userId}:${bet.betId}:${args.offerId}:${amount?.minor ?? 'full'}`
-    const existingId = resumedRequest(ctx, caller, 'cash_out') ?? (await getStore().get<string>(key))
-    let req = existingId ? await loadCashOutRequest(existingId) : null
-    if (req && (req.userId !== caller.userId || req.betId !== bet.betId || req.autoTarget !== undefined)) req = null
-    if (req) {
-      const settled = settledCashOut(req)
-      if (settled) return settled
-    } else {
-      const seen = await getStore().get<{ betId: string }>(offerSeenKey(caller.userId, args.offerId))
+    const resumed = resumedRequest(ctx, caller, 'cash_out')
+    let req = resumed ? mine(await loadCashOutRequest(resumed)) : null
+    req ??= await withLock(key, async () => {
+      const existingId = await getStore().get<string>(key)
+      const existing = existingId ? mine(await loadCashOutRequest(existingId)) : null
+      if (existing) return existing
+      const avail = await availabilityFor(caller, ctx.providers)
+      if (!avail.can.cash_out) throw new Bet365Error('JURISDICTION_BLOCKED', avail.reasons.join(' '), { appLink: avail.appLink })
+      const seen = await getStore().get<OfferSeen>(offerSeenKey(caller.userId, args.offerId))
       if (!seen || seen.betId !== bet.betId) throw new Bet365Error('CASH_OUT_UNAVAILABLE', 'That offer is not a current one for this bet. Get the value now with get_cash_out_offer, then ask again with its offerId.')
       const offer = await ctx.providers.betting.getCashOutOffer(caller, bet.betId)
       if (!offer.available || !offer.amount) throw new Bet365Error('CASH_OUT_UNAVAILABLE', offer.reason)
+      // The customer agreed to the value they were shown, less anything cashed out of the bet since
+      // (a partial cash out leaves less bet to value, at the same price). If it is lower now, stop
+      // and say both, so they are asked again; a higher value may go ahead (and is what they approve).
+      const takenSince = Math.max(0, (bet.returned?.minor ?? 0) - (seen.returnedMinor ?? 0))
+      if (seen.amount && offer.amount.minor < seen.amount.minor - takenSince)
+        throw new Bet365Error('PRICE_CHANGED', `The cash out value is now ${offer.amount.display}, down from the ${seen.amount.display} the customer was shown${takenSince ? ` (${money(seen.amount.minor - takenSince, seen.amount.currency).display} after what was cashed out since)` : ''}. Ask them again at the new value: get_cash_out_offer gives the new offer.`)
       if (amount && !offer.partialAllowed) throw new Bet365Error('CASH_OUT_UNAVAILABLE', 'Partial cash out is not available on this bet.')
       if (amount && amount.minor > offer.amount.minor) throw new Bet365Error('CASH_OUT_UNAVAILABLE', `The most available is ${offer.amount.display}.`)
       // offerAmount is always the full cash-out value the customer saw; a partial is `amount` of it.
-      req = newCashOutRequest({ userId: caller.userId, betId: bet.betId, reference: bet.reference, offerId: args.offerId, amount, offerAmount: offer.amount, expiresAt: new Date(Date.now() + 120_000).toISOString() })
-      await saveCashOutRequest(req)
-      await getStore().set(key, req.id, 3600)
-      await audit(caller, 'cash_out_requested', { requestId: req.id, betId: bet.betId, amount: req.amount ?? req.offerAmount })
-      await trackPending(caller.userId, 'cash_out', req.id)
-    }
+      const created = newCashOutRequest({ userId: caller.userId, betId: bet.betId, reference: bet.reference, offerId: args.offerId, amount, offerAmount: offer.amount, expiresAt: new Date(Date.now() + 120_000).toISOString() })
+      await saveCashOutRequest(created)
+      await getStore().set(key, created.id, 3600)
+      await audit(caller, 'cash_out_requested', { requestId: created.id, betId: bet.betId, amount: created.amount ?? created.offerAmount })
+      await trackPending(caller.userId, 'cash_out', created.id)
+      return created
+    })
+    const reported = settledCashOut(req, caller)
+    if (reported) return reported
     const url = confirmUrl(req.id, caller.userId, req.expiresAt)
     const step = approvalStep(ctx, caller, 'cash_out', req.id, url, `Approve on bet365: cash out ${bet.reference} (value ${req.offerAmount.display})`)
     if (step) return step
     const after = await loadCashOutRequest(req.id)
-    const settled = after && settledCashOut(after)
+    const settled = after && settledCashOut(after, caller)
     if (settled) return settled
     const what = req.amount ? `${req.amount.display} of the ${req.offerAmount.display} cash-out value` : req.offerAmount.display
     const message = `The customer approves cashing out ${bet.reference} for ${what} on bet365: ${url} . If the value drops first, it stops.`
-    return ok({ status: 'pending_approval', approveUrl: url, message }, message)
+    return ok({ status: 'pending_approval', kind: 'cash_out', approveUrl: url, message }, message)
   },
 })
 
@@ -445,22 +517,27 @@ export const listPendingApprovals = defineTool({
     const caller = requireCaller(ctx, 'bets:read')
     const out: { kind: 'bet' | 'cash_out' | 'edit'; id: string; summary: string; expiresAt: string; approveUrl?: string }[] = []
     const seen = new Set<string>()
+    // Something approved and sent to bet365 with its answer lost stays listed, expired or not,
+    // until bet365 says what happened: it is never quietly dropped as if nothing had.
+    const NOT_CONFIRMED = ' (sent to bet365 and not confirmed either way: check My Bets)'
+    const live = (expiresAt: string) => Date.parse(expiresAt) > Date.now()
     for (const p of await pendingIndex(caller.userId)) {
       if (seen.has(p.id)) continue
       seen.add(p.id)
       if (p.kind === 'bet') {
         const rec = await loadQuote(p.id)
-        if (rec && rec.userId === caller.userId && quoteState(rec) === 'pending_approval')
-          out.push({ kind: 'bet', id: p.id, summary: `${rec.quote.legs.map((l) => l.label).join(' + ')}, stake ${rec.quote.totalStake.display}`, expiresAt: rec.quote.expiresAt, approveUrl: rec.approvalId ? undefined : confirmUrl(p.id, caller.userId, rec.quote.expiresAt) })
+        const state = rec && rec.userId === caller.userId ? quoteState(rec) : null
+        if (rec && (state === 'pending_approval' || state === 'unresolved'))
+          out.push({ kind: 'bet', id: p.id, summary: `${rec.quote.legs.map((l) => l.label).join(' + ')}, stake ${rec.quote.totalStake.display}${state === 'unresolved' ? NOT_CONFIRMED : ''}`, expiresAt: rec.quote.expiresAt, approveUrl: rec.approvalId || !live(rec.quote.expiresAt) ? undefined : confirmUrl(p.id, caller.userId, rec.quote.expiresAt) })
       } else if (p.kind === 'edit') {
         const req = await loadEditRequest(p.id)
-        if (req && req.userId === caller.userId && req.status === 'pending_approval' && Date.parse(req.expiresAt) > Date.now())
-          out.push({ kind: 'edit', id: p.id, summary: `Edit bet ${req.reference}`, expiresAt: req.expiresAt, approveUrl: confirmUrl(p.id, caller.userId, req.expiresAt) })
+        if (req && req.userId === caller.userId && req.status === 'pending_approval' && (req.attempted || live(req.expiresAt)))
+          out.push({ kind: 'edit', id: p.id, summary: `Edit bet ${req.reference}${req.attempted ? NOT_CONFIRMED : ''}`, expiresAt: req.expiresAt, approveUrl: confirmUrl(p.id, caller.userId, live(req.expiresAt) ? req.expiresAt : new Date(Date.now() + 120_000).toISOString()) })
       } else {
         const req = await loadCashOutRequest(p.id)
-        if (req && req.userId === caller.userId && req.status === 'pending_approval' && Date.parse(req.expiresAt) > Date.now()) {
-          const summary = req.autoTarget === undefined ? `Cash out ${req.reference} (${(req.amount ?? req.offerAmount).display})` : req.autoTarget ? `Auto Cash Out on ${req.reference} at ${req.autoTarget.display}` : `Remove Auto Cash Out from ${req.reference}`
-          out.push({ kind: 'cash_out', id: p.id, summary, expiresAt: req.expiresAt, approveUrl: confirmUrl(p.id, caller.userId, req.expiresAt) })
+        if (req && req.userId === caller.userId && req.status === 'pending_approval' && (req.attempt || live(req.expiresAt))) {
+          const summary = (req.autoTarget === undefined ? `Cash out ${req.reference} (${(req.amount ?? req.offerAmount).display})` : req.autoTarget ? `Auto Cash Out on ${req.reference} at ${req.autoTarget.display}` : `Remove Auto Cash Out from ${req.reference}`) + (req.attempt ? NOT_CONFIRMED : '')
+          out.push({ kind: 'cash_out', id: p.id, summary, expiresAt: req.expiresAt, approveUrl: confirmUrl(p.id, caller.userId, live(req.expiresAt) ? req.expiresAt : new Date(Date.now() + 120_000).toISOString()) })
         }
       }
     }
@@ -468,16 +545,18 @@ export const listPendingApprovals = defineTool({
   },
 })
 
-const EditResult = z.object({ status: z.enum(['pending_approval', 'edited', 'declined', 'expired', 'failed']), approveUrl: z.string().url().optional(), bet: Bet.optional(), message: z.string() })
+const EditResult = z.object({ status: z.enum(['pending_approval', 'edited', 'unresolved', 'declined', 'expired', 'failed']), kind: Asked.optional(), approveUrl: z.string().url().optional(), bet: Bet.optional(), message: z.string() })
 
 function settledEdit(req: EditRequest): ToolResult | null {
+  // Sent to bet365 with the answer lost, and still not found: unresolved, never "unchanged".
+  if (req.status === 'pending_approval' && req.attempted && !req.result) return ok({ status: 'unresolved', kind: 'edit', message: EDIT_UNRESOLVED }, EDIT_UNRESOLVED)
   if (req.status === 'pending_approval') return null
   if (req.status === 'edited') {
     const message = `Edited: new bet ${req.result?.reference}, stake ${req.result?.stake.display}, returns ${req.result?.potentialReturn.display}. [${req.result?.betId}]`
-    return ok({ status: 'edited', bet: req.result, message }, message)
+    return ok({ status: 'edited', kind: 'edit', bet: req.result, message }, message)
   }
   const message = req.status === 'failed' ? `Not edited: ${req.error ?? 'it could not be done when it was approved.'} The bet is unchanged.` : `This edit was ${req.status}. The bet is unchanged.`
-  return ok({ status: req.status, message }, message)
+  return ok({ status: req.status, kind: 'edit', message }, message)
 }
 
 export const editBet = defineTool({
@@ -497,28 +576,41 @@ export const editBet = defineTool({
     const resumed = resumedRequest(ctx, caller, 'edit_bet')
     let req = resumed ? await loadEditRequest(resumed) : null
     if (req && (req.userId !== caller.userId || (req.betId !== args.betId && req.reference.toUpperCase() !== args.betId.trim().toUpperCase()))) req = null
-    let bet: Bet | null = null
-    if (req) {
-      const settled = settledEdit(req)
-      if (settled) return settled
-    } else {
-      bet = await findBet(ctx, caller, args.betId)
+    if (!req) {
+      const bet = await findBet(ctx, caller, args.betId)
       if (!bet) throw new Bet365Error('NOT_FOUND', 'No bet with that id or reference on this account.')
-      if (bet.status !== 'open') throw new Bet365Error('CASH_OUT_UNAVAILABLE', `The bet is ${words(bet.status)}.`)
-      const kept = bet.legs.filter((l) => !args.removeSelectionIds.includes(l.selectionId))
-      if (kept.length === bet.legs.length) throw new Bet365Error('NOT_FOUND', `None of those selections are on this bet. Its legs: ${bet.legs.map((l) => `${l.label} [${l.selectionId}]`).join(', ')}.`)
-      if (!kept.length) throw new Bet365Error('INVALID_COMBINATION', 'Removing every leg is a cash out: use cash_out.')
-      const offer = await ctx.providers.betting.getCashOutOffer(caller, bet.betId)
-      if (!offer.available || !offer.amount) throw new Bet365Error('CASH_OUT_UNAVAILABLE', offer.reason ?? 'The bet can’t be edited right now.')
-      // The same checks as a new bet of this value, now, so the customer isn't sent to approve
-      // something that would be refused. They run again at approval.
-      const { legs: keptLegs } = await checkEdit(caller, kept.map(({ result: _result, closingPrice: _closing, ...l }) => l), offer.amount, ctx.providers)
-      const expectedReturn = keptLegs.length > 1 ? parlayReturn(offer.amount, keptLegs.map((l) => l.price)) : returnFor(offer.amount, keptLegs[0].price)
-      req = { id: newEditId(), userId: caller.userId, betId: bet.betId, reference: bet.reference, removeSelectionIds: args.removeSelectionIds, keptLegs, offerAmount: offer.amount, expectedReturn, expiresAt: new Date(Date.now() + 120_000).toISOString(), status: 'pending_approval' }
-      await saveEditRequest(req)
-      await trackPending(caller.userId, 'edit', req.id)
-      await audit(caller, 'bet_edit_requested', { requestId: req.id, betId: bet.betId, removed: args.removeSelectionIds })
+      // The same edit asked for again while it waits (or while its outcome is unresolved) is the
+      // same request: found or made under a lock, so two identical calls at once share one.
+      const key = `edit-for:${caller.userId}:${bet.betId}:${[...new Set(args.removeSelectionIds)].sort().join(',')}`
+      req = await withLock(key, async () => {
+        const existingId = await getStore().get<string>(key)
+        const existing = existingId ? await loadEditRequest(existingId) : null
+        if (existing && existing.userId === caller.userId && existing.status === 'pending_approval' && (existing.attempted || Date.parse(existing.expiresAt) > Date.now())) return existing
+        if (bet.status !== 'open') throw new Bet365Error('CASH_OUT_UNAVAILABLE', `The bet is ${words(bet.status)}.`)
+        const kept = bet.legs.filter((l) => !args.removeSelectionIds.includes(l.selectionId))
+        if (kept.length === bet.legs.length) throw new Bet365Error('NOT_FOUND', `None of those selections are on this bet. Its legs: ${bet.legs.map((l) => `${l.label} [${l.selectionId}]`).join(', ')}.`)
+        if (!kept.length) throw new Bet365Error('INVALID_COMBINATION', 'Removing every leg is a cash out: use cash_out.')
+        const offer = await ctx.providers.betting.getCashOutOffer(caller, bet.betId)
+        if (!offer.available || !offer.amount) throw new Bet365Error('CASH_OUT_UNAVAILABLE', offer.reason ?? 'The bet can’t be edited right now.')
+        // The same checks as a new bet of this value, now, so the customer isn't sent to approve
+        // something that would be refused. They run again at approval.
+        const { legs: keptLegs } = await checkEdit(caller, kept.map(({ result: _result, closingPrice: _closing, ...l }) => l), offer.amount, ctx.providers)
+        const expectedReturn = keptLegs.length > 1 ? parlayReturn(offer.amount, keptLegs.map((l) => l.price)) : returnFor(offer.amount, keptLegs[0].price)
+        const created: EditRequest = { id: newEditId(), userId: caller.userId, betId: bet.betId, reference: bet.reference, removeSelectionIds: args.removeSelectionIds, keptLegs, offerAmount: offer.amount, expectedReturn, expiresAt: new Date(Date.now() + 120_000).toISOString(), status: 'pending_approval' }
+        await saveEditRequest(created)
+        await getStore().set(key, created.id, 3600)
+        await trackPending(caller.userId, 'edit', created.id)
+        await audit(caller, 'bet_edit_requested', { requestId: created.id, betId: bet.betId, removed: args.removeSelectionIds })
+        return created
+      })
     }
+    // An edit sent to bet365 with its answer lost: look for it again before saying anything.
+    if (req.status === 'pending_approval' && req.attempted && !req.result) {
+      const found = await recoverEdit(req, caller, ctx.providers)
+      if (found) req = { ...req, status: 'edited', result: found }
+    }
+    const reported = settledEdit(req)
+    if (reported) return reported
     const url = confirmUrl(req.id, caller.userId, req.expiresAt)
     const step = approvalStep(ctx, caller, 'edit_bet', req.id, url, `Approve on bet365: edit bet ${req.reference}`)
     if (step) return step
@@ -526,7 +618,7 @@ export const editBet = defineTool({
     const settled = after && settledEdit(after)
     if (settled) return settled
     const message = `Edit ${req.reference}: keep ${req.keptLegs.map((l) => l.label).join(' + ')}, staking the bet's ${req.offerAmount.display} value to return ${req.expectedReturn.display}. The customer approves it on bet365: ${url}`
-    return ok({ status: 'pending_approval', approveUrl: url, message }, message)
+    return ok({ status: 'pending_approval', kind: 'edit', approveUrl: url, message }, message)
   },
 })
 
@@ -535,42 +627,46 @@ export const setAutoCashOut = defineTool({
   title: 'Auto cash out',
   description: 'Set a rule to cash a bet out automatically when its value reaches an amount, or clear it (amount omitted), only when the customer asks. The customer approves it on bet365; bet365 then runs the rule.',
   input: z.object({ betId: BetRef, amount: z.number().positive().optional().describe('Cash out when the value reaches this (major units). Omit to remove the rule.') }),
-  output: z.object({ status: z.enum(['pending_approval', 'set', 'declined', 'expired', 'failed']), approveUrl: z.string().url().optional(), bet: Bet.optional(), message: z.string() }),
+  output: z.object({ status: z.enum(['pending_approval', 'set', 'unresolved', 'declined', 'expired', 'failed']), kind: Asked.optional(), approveUrl: z.string().url().optional(), bet: Bet.optional(), message: z.string() }),
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   scope: 'bets:cashout',
   widget: 'bets',
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'bets:cashout')
     requireSharedStore()
-    const avail = await availabilityFor(caller, ctx.providers)
-    if (!avail.can.cash_out) throw new Bet365Error('JURISDICTION_BLOCKED', avail.reasons.join(' '))
     if (!ctx.providers.betting.setAutoCashOut) throw new Bet365Error('CASH_OUT_UNAVAILABLE', 'Auto Cash Out is not available from the connected betting service.')
     const bet = await findBet(ctx, caller, args.betId)
     if (!bet) throw new Bet365Error('NOT_FOUND', 'No bet with that id or reference on this account.')
     const target = args.amount ? moneyFromMajor(args.amount, bet.stake.currency) : null
+    const mine = (r: CashOutRequest | null) => (r && r.userId === caller.userId && r.betId === bet.betId && r.autoTarget !== undefined ? r : null)
     // One request per rule asked for: a retry, or the call returning after approval, reuses it.
+    // Found or made under a lock, so two identical calls at once share one request.
     const key = `autoco-for:${caller.userId}:${bet.betId}:${target?.minor ?? 'off'}`
     const resumedId = resumedRequest(ctx, caller, 'set_auto_cash_out')
-    const existingId = resumedId ?? (await getStore().get<string>(key))
-    let req = existingId ? await loadCashOutRequest(existingId) : null
-    if (req && (req.userId !== caller.userId || req.betId !== bet.betId || req.autoTarget === undefined)) req = null
-    // A finished request is reported only to the call it belongs to; asking again later starts afresh.
-    if (req && req.status !== 'pending_approval' && !resumedId) req = null
-    if (!req) {
+    let req = resumedId ? mine(await loadCashOutRequest(resumedId)) : null
+    req ??= await withLock(key, async () => {
+      const existingId = await getStore().get<string>(key)
+      const existing = existingId ? mine(await loadCashOutRequest(existingId)) : null
+      // A finished request is reported only to the call it belongs to; asking again later starts afresh.
+      if (existing && existing.status === 'pending_approval') return existing
+      const avail = await availabilityFor(caller, ctx.providers)
+      if (!avail.can.cash_out) throw new Bet365Error('JURISDICTION_BLOCKED', avail.reasons.join(' '))
       if (target && target.minor >= bet.potentialReturn.minor) throw new Bet365Error('CASH_OUT_UNAVAILABLE', `The amount must be below the potential return (${bet.potentialReturn.display}).`)
-      req = newCashOutRequest({ userId: caller.userId, betId: bet.betId, reference: bet.reference, offerId: 'auto', offerAmount: target ?? money(0, bet.stake.currency), autoTarget: target, expiresAt: new Date(Date.now() + 600_000).toISOString() })
-      await saveCashOutRequest(req)
-      await getStore().set(key, req.id, 600)
-      await trackPending(caller.userId, 'cash_out', req.id)
-    }
+      const created = newCashOutRequest({ userId: caller.userId, betId: bet.betId, reference: bet.reference, offerId: 'auto', offerAmount: target ?? money(0, bet.stake.currency), autoTarget: target, expiresAt: new Date(Date.now() + 600_000).toISOString() })
+      await saveCashOutRequest(created)
+      await getStore().set(key, created.id, 600)
+      await trackPending(caller.userId, 'cash_out', created.id)
+      return created
+    })
     const report = (r: CashOutRequest): ToolResult | null => {
+      if (cashOutUnresolved(r)) return unresolvedCashOut(r, caller)
       if (r.status === 'pending_approval') return null
       if (r.status === 'cashed_out') {
         const message = r.autoTarget ? `Auto Cash Out set on ${r.reference} at ${r.autoTarget.display}.` : `Auto Cash Out removed from ${r.reference}.`
-        return ok({ status: 'set', bet: r.result, message }, message)
+        return ok({ status: 'set', kind: 'auto_cash_out', bet: r.result, message }, message)
       }
       const message = r.status === 'failed' ? `Auto Cash Out not changed: ${r.error ?? 'it could not be done when it was approved.'}` : `This Auto Cash Out change was ${r.status}. Nothing changed.`
-      return ok({ status: r.status === 'cancelled' ? 'declined' : r.status, message }, message)
+      return ok({ status: r.status === 'cancelled' ? 'declined' : r.status, kind: 'auto_cash_out', message }, message)
     }
     const already = report(req)
     if (already) return already
@@ -581,7 +677,7 @@ export const setAutoCashOut = defineTool({
     const settled = after && report(after)
     if (settled) return settled
     const message = `${target ? `Auto Cash Out at ${target.display}` : 'Removing Auto Cash Out'} on ${bet.reference}: the customer approves it on bet365: ${url}`
-    return ok({ status: 'pending_approval', approveUrl: url, message }, message)
+    return ok({ status: 'pending_approval', kind: 'auto_cash_out', approveUrl: url, message }, message)
   },
 })
 

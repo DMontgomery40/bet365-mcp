@@ -177,8 +177,8 @@ test('a fault that says nothing about the bet leaves the same quote approvable',
   assert.match(page.text, /couldn't confirm what happened/)
   providers.betting.placeBet = real
   const status = await call(c, 'get_bet_status', { quoteId: q.quoteId })
-  assert.equal(status.structuredContent!.status, 'pending_approval')
-  assert.match(status.content[0].text, /last attempt didn't go through/)
+  assert.equal(status.structuredContent!.status, 'unresolved')
+  assert.match(status.content[0].text, /hasn't confirmed whether this bet was placed/)
   const retry = await call(c, 'place_bet', { quoteId: q.quoteId })
   assert.equal((await approveLink(retry.structuredContent!.approveUrl)).bet.stake.minor, 1000)
 })
@@ -375,7 +375,7 @@ test('a cash out that went through with its answer lost is found on the next app
   // Declining now can't claim nothing happened.
   const { decline, link } = await import('./helpers')
   const again = await call(c, 'cash_out', args)
-  assert.equal(again.structuredContent!.status, 'pending_approval')
+  assert.equal(again.structuredContent!.status, 'unresolved')
   const d = link(again.structuredContent!.approveUrl)
   await assert.rejects(decline(d.id, d.token), /may already have gone through/)
   // Approving again repeats the same call: bet365 answers with what it already did.

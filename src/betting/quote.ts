@@ -1,7 +1,7 @@
 // Quoting and placing. A quote pins the exact legs, prices, stake and customer on the server;
 // placing only ever takes a quote id, so nothing the model says later can change what is bet.
 // Placement happens in one place, `executeQuote`, after the customer has confirmed.
-import { Bet365Error, isBet365Error, type ErrorCode } from '../canonical/errors'
+import { Bet365Error, ERROR_CODES, isBet365Error, type ErrorCode } from '../canonical/errors'
 import { decimalOf, money, moneyFromMajor, parlayDecimal, parlayPrice, parlayReturn, returnFor, samePrice, shorterThan, showPrice } from '../canonical/price'
 import type { Bet, BetType, Money, OddsFormat, Price, Quote, QuoteRequest, QuotedLeg } from '../canonical/schemas'
 import { config } from '../config'
@@ -35,6 +35,40 @@ const QUOTE_RECORD_TTL = 24 * 3600 // receipts stay findable by quote id for a d
 
 export const loadQuote = (quoteId: string) => getStore().get<QuoteRecord>(qkey(quoteId))
 export const saveQuote = (r: QuoteRecord) => getStore().set(qkey(r.quote.quoteId), r, QUOTE_RECORD_TTL)
+
+/**
+ * Change a quote record from its latest saved state, under its own lock, so two requests can't
+ * write over each other (a cancel and a place_bet, say). `change` sees the record as it is now and
+ * returns the new one, or null to leave it as it is. Never call this from inside `change`: the
+ * lock is not reentrant.
+ */
+export async function updateQuote(quoteId: string, change: (rec: QuoteRecord) => QuoteRecord | null | Promise<QuoteRecord | null>): Promise<{ rec: QuoteRecord | null; changed: boolean }> {
+  return withLock(qkey(quoteId), async () => {
+    const rec = await loadQuote(quoteId)
+    const next = rec && (await change(rec))
+    if (!next) return { rec, changed: false }
+    await saveQuote(next)
+    return { rec: next, changed: true }
+  })
+}
+
+/**
+ * Said whenever an approval reached bet365 and its answer was lost, and bet365 has not said since
+ * whether the bet exists. Nothing here may then say it wasn't placed: not expiry, not a cancel or a
+ * decline, not a check that fails later.
+ */
+export const UNRESOLVED_BET = "bet365 hasn't confirmed whether this bet was placed: it was approved and sent to bet365, and the answer was lost. Check My Bets in bet365 before betting again."
+
+/**
+ * What the customer is told about a bet from its status at bet365 now, in one place for tool
+ * results and the approval page. The cards can't import this: `betOutcome` in widgets/main.ts
+ * mirrors it, so change the two together.
+ */
+export function betOutcome(bet: Pick<Bet, 'status' | 'reference'>): { status: 'placed' | 'pending_acceptance' | 'failed'; title: string; text: string } {
+  if (bet.status === 'rejected') return { status: 'failed', title: 'Not placed', text: `bet365 did not accept bet ${bet.reference}. Nothing was staked.` }
+  if (bet.status === 'pending') return { status: 'pending_acceptance', title: 'Not accepted yet', text: `Bet ${bet.reference} is with bet365 and not accepted yet. It isn't placed until bet365 accepts it.` }
+  return { status: 'placed', title: 'Bet placed', text: `Placed: reference ${bet.reference}.` }
+}
 
 /** System bets: the parlay sizes each one is made of (and whether it includes singles). */
 export const SYSTEMS: Record<string, { legs: number; sizes: number[] }> = {
@@ -212,16 +246,20 @@ export async function buildQuote(caller: Caller | null, req: QuoteRequest, p: Pr
   if (!bonusBet && totalStake.minor > config.maxStakeMinor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Through an assistant the most per slip is ${money(config.maxStakeMinor, currency).display}.`)
   // The customer's assistant allowance: checked at quote time so the read-back is honest.
   if (caller) {
+    // Every check runs whatever this connection may see. An amount goes into what it is told only
+    // when it holds the scope that shows that amount: account:read for the balance and the
+    // allowance, safer_gambling:read for limits. Otherwise it hears what would stop the bet, not the figure.
+    const sees = (scope: string) => caller.scopes.includes(scope)
     const allowance = await p.account.getAssistantAllowance(caller)
     if (!allowance.enabled || allowance.paused)
       warnings.push(`Betting through assistants is ${allowance.paused ? 'paused' : 'off'} for this account; the customer can turn it on in bet365.`)
     else {
-      if (!bonusBet && totalStake.minor > allowance.perBet.minor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `The customer's assistant allowance is ${allowance.perBet.display} a slip.`)
+      if (!bonusBet && totalStake.minor > allowance.perBet.minor) throw new Bet365Error('ASSISTANT_STAKE_CAP', sees('account:read') ? `The customer's assistant allowance is ${allowance.perBet.display} a slip.` : "This is over the customer's assistant allowance for one slip.")
       if (!allowance.betTypes.includes(req.betType)) throw new Bet365Error('ASSISTANT_STAKE_CAP', `The customer's assistant allowance doesn't include ${req.betType.replace(/_/g, ' ')} bets.`)
       if (!allowance.inPlay && rs.some((r) => r.event.status === 'in_play')) throw new Bet365Error('ASSISTANT_STAKE_CAP', "The customer's assistant allowance doesn't include in-play bets.")
       // The daily budget is enforced at approval (it rolls); say now if it wouldn't fit.
       if (!bonusBet && totalStake.minor > allowance.remainingToday.minor)
-        warnings.push(`Over today's assistant allowance (${allowance.remainingToday.display} left of ${allowance.perDay.display}): it would be refused at approval.`)
+        warnings.push(sees('account:read') ? `Over today's assistant allowance (${allowance.remainingToday.display} left of ${allowance.perDay.display}): it would be refused at approval.` : "Over today's assistant allowance: it would be refused at approval.")
     }
     // The customer's own limits and balance are enforced at approval too; say now if they'd stop it.
     if (!bonusBet) {
@@ -229,10 +267,10 @@ export async function buildQuote(caller: Caller | null, req: QuoteRequest, p: Pr
         await p.saferGambling.assertCanBet(caller, totalStake)
       } catch (e) {
         if (!isBet365Error(e) || e.code !== 'LIMIT_REACHED') throw e
-        warnings.push(`${e.message} It would be refused at approval.`)
+        warnings.push(`${sees('safer_gambling:read') ? e.message : ERROR_CODES.LIMIT_REACHED} It would be refused at approval.`)
       }
       const balance = await p.account.getBalance(caller)
-      if (balance.total.minor < totalStake.minor) warnings.push(`The balance is ${balance.total.display}; this slip needs ${totalStake.display}.`)
+      if (balance.total.minor < totalStake.minor) warnings.push(sees('account:read') ? `The balance is ${balance.total.display}; this slip needs ${totalStake.display}.` : "The balance isn't enough for this slip: it would be refused at approval.")
     }
   }
   if (caller && p.betting.maxStake) {
@@ -258,8 +296,29 @@ export async function buildQuote(caller: Caller | null, req: QuoteRequest, p: Pr
     warnings,
   }
 
-  // bet365's bet slip service, when wired, is authoritative over everything computed above.
-  if (caller && p.betting.priceSlip) quote = { ...quote, ...(await p.betting.priceSlip(caller, req, rs)) }
+  // bet365's bet slip service, when wired, is authoritative over the prices and returns computed
+  // above. Only those fields are taken, and what comes back has to describe this slip: the same
+  // number of bets, so the stakes (never bet365's to change here) and the caps and warnings worked
+  // out above are still the final slip's; and a return in the slip's currency, above the stake
+  // unless a bonus bet's stake isn't returned. A price that doesn't add up is refused, not shown.
+  if (caller && p.betting.priceSlip) {
+    const priced = await p.betting.priceSlip(caller, req, rs)
+    quote = {
+      ...quote,
+      ...(priced.combinedPrice !== undefined ? { combinedPrice: priced.combinedPrice } : {}),
+      ...(priced.potentialReturn !== undefined ? { potentialReturn: priced.potentialReturn } : {}),
+      ...(priced.betCount !== undefined ? { betCount: priced.betCount } : {}),
+      // bet365's notes go with the server's own, never in place of them.
+      warnings: [...quote.warnings, ...(priced.warnings ?? [])],
+    }
+    const r = quote.potentialReturn
+    const why =
+      quote.betCount !== betCount ? `${quote.betCount} bets on a slip of ${betCount}`
+      : !r || r.currency !== currency || !Number.isInteger(r.minor) || r.minor <= 0 ? 'its return'
+      : (!bonusBet || bonusBet.stakeReturned) && r.minor <= totalStake.minor ? `a return of ${r.display} on ${totalStake.display} staked`
+      : null
+    if (why) throw new Bet365Error('NOT_PRICED_BY_PROVIDER', `bet365's price for this slip didn't add up (${why}), so it can't be quoted. Nothing was placed; try again.`)
+  }
   if (req.betType === 'same_game_parlay' && !quote.combinedPrice) throw new Bet365Error('NOT_PRICED_BY_PROVIDER', 'bet365 did not return a same game parlay price.')
   if (req.boostId) {
     if (!caller || !p.promotions.applyBoost) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'Sign in to apply a boost.')
@@ -310,9 +369,20 @@ const AGAIN = 'This bet could not be placed when it was approved. Quote it again
 export async function recoverPlacement(caller: Caller, rec: QuoteRecord, p: Providers): Promise<QuoteRecord> {
   if (rec.betId || !rec.pending || !rec.attempted) return rec
   const found = await p.betting.findByIdempotencyKey(caller, rec.pending.idempotencyKey).catch(() => null)
-  if (!found || found.status === 'rejected') return rec
+  if (!found) return rec
+  if (found.status === 'rejected') {
+    // bet365's own answer for this key: it refused the bet. That settles it, as not placed.
+    if (rec.failure?.final) return rec
+    const failure = { at: new Date().toISOString(), code: 'BET_REJECTED' as const, message: ERROR_CODES.BET_REJECTED, final: true }
+    const refused: QuoteRecord = { ...rec, failure, quote: { ...rec.quote, status: 'rejected' } }
+    await bookkeeping('record a rejected bet on its quote', async () => {
+      await updateQuote(rec.quote.quoteId, (fresh) => (fresh.betId ? null : { ...fresh, failure, quote: { ...fresh.quote, status: 'rejected' } }))
+      await getStore().setIfAbsent(claimKey(rec.quote.quoteId), 'failed' satisfies Claim, QUOTE_RECORD_TTL)
+    })
+    return refused
+  }
   const placed: QuoteRecord = { ...rec, betId: found.betId, failure: undefined, quote: { ...rec.quote, status: 'placed' } }
-  await bookkeeping('record a recovered bet on its quote', () => saveQuote(placed))
+  await bookkeeping('record a recovered bet on its quote', () => updateQuote(rec.quote.quoteId, (fresh) => ({ ...fresh, betId: found.betId, failure: undefined, quote: { ...fresh.quote, status: 'placed' } })))
   return placed
 }
 
@@ -340,16 +410,14 @@ export async function executeQuote(quoteId: string, caller: Caller, p: Providers
     // One placement at a time per customer, so two approvals can't both fit under one allowance.
     return await withLock(`place:${caller.userId}`, () => placeClaimed(quoteId, caller, p))
   } catch (e) {
-    // Nothing was placed. Keep the reason where get_bet_status can find it, and settle the quote:
-    // a definite refusal finishes it; a fault that says nothing about the bet leaves it approvable.
+    // Keep the reason where get_bet_status can find it, and settle the quote: a definite refusal
+    // finishes it; a fault that says nothing about the bet leaves it approvable (and, once the
+    // request has reached bet365, unresolved: see quoteState).
     const { final } = outcomeOf(e)
     await bookkeeping('record a failed approval', async () => {
-      const rec = await loadQuote(quoteId)
-      if (!rec || rec.betId) return
-      rec.failure = { at: new Date().toISOString(), code: isBet365Error(e) ? e.code : 'UPSTREAM_UNAVAILABLE', message: isBet365Error(e) ? e.message : 'bet365 did not answer.', final }
-      if (final) rec.quote = { ...rec.quote, status: 'rejected' }
-      await saveQuote(rec)
-      await audit(caller, 'bet_approval_failed', { quoteId, code: rec.failure.code, final })
+      const failure = { at: new Date().toISOString(), code: isBet365Error(e) ? e.code : ('UPSTREAM_UNAVAILABLE' as const), message: isBet365Error(e) ? e.message : 'bet365 did not answer.', final }
+      const { changed } = await updateQuote(quoteId, (rec) => (rec.betId ? null : { ...rec, failure, quote: final ? { ...rec.quote, status: 'rejected' } : rec.quote }))
+      if (changed) await audit(caller, 'bet_approval_failed', { quoteId, code: failure.code, final })
     })
     await bookkeeping('settle the claim', () => (final ? getStore().set(claimKey(quoteId), 'failed' satisfies Claim, QUOTE_RECORD_TTL) : releaseClaim(quoteId)))
     throw e
@@ -370,36 +438,44 @@ export async function bookkeeping(what: string, fn: () => Promise<unknown>) {
 
 async function placeClaimed(quoteId: string, caller: Caller, p: Providers): Promise<Bet> {
   const rec = (await loadQuote(quoteId))!
-  if (!rec.pending) throw new Bet365Error('CONFIRMATION_REQUIRED', 'Ask to place this bet first.')
-  if (rec.declinedAt || rec.cancelledAt) throw new Bet365Error('CONFIRMATION_DECLINED', rec.cancelledAt ? 'This bet was cancelled.' : undefined)
-  if (rec.failure?.final) throw new Bet365Error('QUOTE_EXPIRED', AGAIN)
-  if (Date.parse(rec.quote.expiresAt) < Date.now()) throw new Bet365Error('QUOTE_EXPIRED')
+  let legs: Awaited<ReturnType<typeof recheckLegs>>
+  try {
+    if (!rec.pending) throw new Bet365Error('CONFIRMATION_REQUIRED', 'Ask to place this bet first.')
+    if (rec.declinedAt || rec.cancelledAt) throw new Bet365Error('CONFIRMATION_DECLINED', rec.cancelledAt ? 'This bet was cancelled.' : undefined)
+    if (rec.failure?.final) throw new Bet365Error('QUOTE_EXPIRED', AGAIN)
+    if (Date.parse(rec.quote.expiresAt) < Date.now()) throw new Bet365Error('QUOTE_EXPIRED')
 
-  // The events, markets, lines and prices as they are now, against what was quoted. A game that
-  // kicked off, a suspended market or a moved line each stop the bet even when the price is the same.
-  // A teaser's lines and price come from bet365's teaser table, not from the live legs, so only
-  // the state of its events and markets is checked here; bet365 prices it again when it is placed.
-  const teaser = rec.quote.betType === 'teaser'
-  const legs = await recheckLegs(rec.quote.legs, rec.pending.priceChange, p, { lines: !teaser, prices: !teaser }, await oddsFormatOf(caller, p))
-  const inPlay = legs.some((l) => l.inPlay)
-  // A slip of several bets (singles, a round robin, a system) was priced as a whole at the quoted
-  // prices. Any move, even a better one, would leave its total out of step: quote it again.
-  if (rec.quote.betCount !== 1 && legs.some((l) => l.moved))
-    throw new Bet365Error('PRICE_CHANGED', `Prices moved: ${legs.flatMap((l) => (l.moved ? [l.moved] : [])).join('; ')}. A slip of several bets is only placed at the prices quoted. Quote again to see the new prices.`)
+    // The events, markets, lines and prices as they are now, against what was quoted. A game that
+    // kicked off, a suspended market or a moved line each stop the bet even when the price is the same.
+    // A teaser's lines and price come from bet365's teaser table, not from the live legs, so only
+    // the state of its events and markets is checked here; bet365 prices it again when it is placed.
+    const teaser = rec.quote.betType === 'teaser'
+    legs = await recheckLegs(rec.quote.legs, rec.pending.priceChange, p, { lines: !teaser, prices: !teaser }, await oddsFormatOf(caller, p))
+    const inPlay = legs.some((l) => l.inPlay)
+    // A slip of several bets (singles, a round robin, a system) was priced as a whole at the quoted
+    // prices. Any move, even a better one, would leave its total out of step: quote it again.
+    if (rec.quote.betCount !== 1 && legs.some((l) => l.moved))
+      throw new Bet365Error('PRICE_CHANGED', `Prices moved: ${legs.flatMap((l) => (l.moved ? [l.moved] : [])).join('; ')}. A slip of several bets is only placed at the prices quoted. Quote again to see the new prices.`)
 
-  const avail = await availabilityFor(caller, p)
-  if (!avail.can[inPlay ? 'place_in_play' : 'place_pre_match']) throw new Bet365Error('JURISDICTION_BLOCKED', avail.reasons.join(' ') || undefined, { appLink: avail.appLink })
-  if (!avail.locationVerified) throw new Bet365Error('LOCATION_REQUIRED')
-  await p.saferGambling.assertCanBet(caller, rec.quote.totalStake)
-  await assertAllowance(caller, { stake: rec.quote.bonusBet ? money(0, rec.quote.totalStake.currency) : rec.quote.totalStake, inPlay, betType: rec.quote.betType }, p)
+    const avail = await availabilityFor(caller, p)
+    if (!avail.can[inPlay ? 'place_in_play' : 'place_pre_match']) throw new Bet365Error('JURISDICTION_BLOCKED', avail.reasons.join(' ') || undefined, { appLink: avail.appLink })
+    if (!avail.locationVerified) throw new Bet365Error('LOCATION_REQUIRED')
+    await p.saferGambling.assertCanBet(caller, rec.quote.totalStake)
+    await assertAllowance(caller, { stake: rec.quote.bonusBet ? money(0, rec.quote.totalStake.currency) : rec.quote.totalStake, inPlay, betType: rec.quote.betType }, p)
+  } catch (e) {
+    // An earlier approval reached bet365 and its answer was lost, so that bet may exist. A check
+    // that fails now is about this try only: it must not settle the quote as "not placed".
+    if (quoteState(rec) === 'unresolved') throw new Bet365Error('UPSTREAM_UNAVAILABLE', `${isBet365Error(e) ? `${e.message} ` : ''}${UNRESOLVED_BET}`)
+    throw e
+  }
 
-  const key = rec.pending.idempotencyKey
+  const key = rec.pending!.idempotencyKey
   // Written before bet365 is asked: if this can't be recorded, nothing is placed. Afterwards the
   // bet may exist whatever happens to the answer, and every later check looks for it first.
-  await saveQuote({ ...rec, attempted: true })
+  await updateQuote(quoteId, (fresh) => (fresh.betId ? null : { ...fresh, attempted: true }))
   let bet: Bet
   try {
-    bet = await p.betting.placeBet(caller, { quote: rec.quote, legs: legs.map((l) => l.leg), idempotencyKey: key, channel: rec.pending.channel })
+    bet = await p.betting.placeBet(caller, { quote: rec.quote, legs: legs.map((l) => l.leg), idempotencyKey: key, channel: rec.pending!.channel })
   } catch (e) {
     // bet365 may have placed it before failing to answer: look before calling this a failure.
     const found = await p.betting.findByIdempotencyKey(caller, key).catch(() => null)
@@ -409,14 +485,9 @@ async function placeClaimed(quoteId: string, caller: Caller, p: Providers): Prom
   if (bet.status === 'rejected') throw new Bet365Error('BET_REJECTED')
 
   // The bet exists from here on. Nothing below may turn that into "nothing was placed".
-  await bookkeeping('record a placed bet on its quote', async () => {
-    const latest = (await loadQuote(quoteId))!
-    latest.betId = bet.betId
-    latest.quote = { ...latest.quote, status: 'placed' }
-    await saveQuote(latest)
-  })
+  await bookkeeping('record a placed bet on its quote', () => updateQuote(quoteId, (latest) => ({ ...latest, betId: bet.betId, quote: { ...latest.quote, status: 'placed' } })))
   const moved = legs.flatMap((l) => (l.moved ? [l.moved] : []))
-  await audit(caller, 'bet_placed', { quoteId, betId: bet.betId, stake: bet.stake, legs: legs.map((l) => l.leg.selectionId), priceMoves: moved, channel: rec.pending.channel })
+  await audit(caller, 'bet_placed', { quoteId, betId: bet.betId, stake: bet.stake, legs: legs.map((l) => l.leg.selectionId), priceMoves: moved, channel: rec.pending!.channel })
   return bet
 }
 
@@ -444,7 +515,9 @@ export async function recheckLegs(
     // The clock as well as the feed: a status that lags must not let a pre-match price through.
     const startsAt = Date.parse(c.event.startsAt ?? l.startsAt ?? '')
     if (!l.inPlay && Number.isFinite(startsAt) && startsAt <= Date.now()) throw new Bet365Error('QUOTE_EXPIRED', `${l.eventName} was due to start by now, so this pre-match quote can't be placed. Quote it again for the current price.`)
-    if (check.lines && l.line !== undefined && c.selection.line !== undefined && c.selection.line !== l.line)
+    // A leg taken at a line goes ahead only when the selection still says that line: one that no
+    // longer gives a line has moved as far as anyone here can tell.
+    if (check.lines && l.line !== undefined && c.selection.line !== l.line)
       throw new Bet365Error('PRICE_CHANGED', `The line moved: ${l.label} is now ${c.selection.label}. Quote again to see it.`)
     let moved: string | undefined
     if (check.prices && !samePrice(c.selection.price, l.price)) {
@@ -480,9 +553,15 @@ export async function assertAllowance(caller: Caller, slip: { stake: Money; inPl
   return { maxStake: money(Math.min(a.perBet.minor, config.maxStakeMinor), stake.currency) }
 }
 
-/** Where a quote stands, in the customer's terms (after Robinhood's approval states). */
-export function quoteState(rec: QuoteRecord): 'quoted' | 'pending_approval' | 'placed' | 'declined' | 'cancelled' | 'failed' | 'expired' {
+/**
+ * Where a quote stands, in the customer's terms (after Robinhood's approval states). `placed` means
+ * bet365 gave a bet for it; what that bet's status means now is `betOutcome`'s to say. `unresolved`:
+ * an approval reached bet365 and bet365 hasn't said since whether it placed the bet. Only bet365's
+ * answer ends that (the bet found by its key, or a definite refusal): never the clock, a cancel or a decline.
+ */
+export function quoteState(rec: QuoteRecord): 'quoted' | 'pending_approval' | 'placed' | 'unresolved' | 'declined' | 'cancelled' | 'failed' | 'expired' {
   if (rec.betId) return 'placed'
+  if (rec.attempted && !rec.failure?.final) return 'unresolved'
   if (rec.cancelledAt) return 'cancelled'
   if (rec.declinedAt) return 'declined'
   if (rec.failure?.final) return 'failed'

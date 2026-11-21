@@ -3,14 +3,14 @@
 // It never acts on GET: hosts and link scanners prefetch URLs. Only the Approve button's POST does.
 import { isBet365Error } from '../canonical/errors'
 import { PAGE_CSS } from '../auth/devServer'
-import { approve, decline, loadForConfirmation, type ApprovedKind, type Pending } from './confirm'
-import { outcomeOf, quoteState } from './quote'
+import { approve, cashOutUnresolved, CASH_OUT_UNRESOLVED, decline, EDIT_UNRESOLVED, loadForConfirmation, type ApprovedKind, type Pending } from './confirm'
+import { betOutcome, outcomeOf, quoteState, recoverPlacement, UNRESOLVED_BET } from './quote'
 import { samePrice, showPrice } from '../canonical/price'
 import { oddsFormatOf } from '../oddsFormat'
 import { helplineFor } from '../jurisdiction'
 import { config, getProviders } from '../config'
 import { readDevBrowserId } from '../auth/devBrowser'
-import type { Bet, OddsFormat, Quote } from '../canonical/schemas'
+import type { Bet, Money, OddsFormat, Quote } from '../canonical/schemas'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const page = (body: string, status = 200) =>
@@ -68,14 +68,21 @@ async function describe(p: Pending, userId: string) {
   }
 }
 
-const done = (kind: ApprovedKind, bet: Bet) =>
+/** A bet's receipt says what its status at bet365 means now (`betOutcome`), never "placed" for a bet that isn't. */
+const betReceipt = (bet: Bet) => {
+  const o = betOutcome(bet)
+  return `<h1${o.status === 'placed' ? ' class="ok"' : o.status === 'failed' ? ' class="bad"' : ''}>${o.title}</h1><p>${esc(o.text)} You can go back to your assistant.</p>`
+}
+
+const done = (kind: ApprovedKind, bet: Bet, paid?: Money) =>
   kind === 'edit'
     ? `<h1 class="ok">Bet edited</h1><p>New bet reference <strong>${esc(bet.reference)}</strong>, stake ${esc(bet.stake.display ?? '')}. You can go back to your assistant.</p>`
     : kind === 'auto_cash_out'
     ? `<h1 class="ok">${bet.autoCashOutAt ? 'Auto Cash Out set' : 'Auto Cash Out removed'}</h1><p>${bet.autoCashOutAt ? `bet365 cashes out bet <strong>${esc(bet.reference)}</strong> if its value reaches ${esc(bet.autoCashOutAt.display ?? '')}. Nothing has been cashed out now.` : `Bet <strong>${esc(bet.reference)}</strong> runs to the end unless you cash out.`}</p>`
     : kind === 'bet'
-    ? `<h1 class="ok">Bet placed</h1><p>Reference <strong>${esc(bet.reference)}</strong>. You can go back to your assistant.</p>`
-    : `<h1 class="ok">Cashed out</h1><p>${esc(bet.returned?.display ?? '')} to your balance. Reference <strong>${esc(bet.reference)}</strong>.</p>`
+    ? betReceipt(bet)
+    : // What this cash out paid: after an earlier partial, the bet's `returned` is the running total.
+      `<h1 class="ok">Cashed out</h1><p>${paid ? `${esc(paid.display ?? '')} to your balance.${bet.status === 'partially_cashed_out' ? ' The rest of the bet is still running.' : ''}` : `${esc(bet.returned?.display ?? '')} returned on this bet in total.`} Reference <strong>${esc(bet.reference)}</strong>.</p>`
 
 /**
  * Who is looking at the page. In production bet365's page signs the customer in; here, the browser
@@ -102,20 +109,35 @@ const sameOrigin = (request: Request) => {
 
 export async function confirmGet(id: string, token: string, request: Request) {
   try {
-    const { pending, claims } = await loadForConfirmation(id, token)
+    const { pending, caller, claims } = await loadForConfirmation(id, token)
     const refused = refuseUnlessOwner(request, claims.u)
     if (refused) return refused
     const d = await describe(pending, claims.u)
+    const form = `<form method="post"><input type="hidden" name="t" value="${esc(token)}"><div class="row"><button name="decision" value="decline">Decline</button><button class="go" name="decision" value="approve">Approve</button></div></form>`
+    // Sent to bet365 with the answer lost: say so before anything else. Approving again repeats the
+    // same request, which bet365 can't act on twice; a quote past its expiry can't be approved again.
+    const unresolved = (text: string, again: boolean) =>
+      page(`<h1 class="bad">Not confirmed</h1><p>${esc(text)}</p>${d.body}${again ? `<p style="font-size:13px">Approving again repeats the same request, so it can't go through twice.</p>${form}` : ''}${helpline(d.jurisdiction)}`)
     if (pending.kind === 'bet') {
-      const state = quoteState(pending.rec)
-      if (state === 'placed') return page(`<h1 class="ok">Bet placed</h1>${d.body}<p>You can go back to your assistant.</p>`)
-      if (state === 'failed') return page(`<h1>Nothing to approve</h1><p>This bet could not be placed: ${esc(pending.rec.failure?.message ?? '')} Nothing was placed.</p>`)
+      // Look for the bet first: a GET never acts, but it can find out.
+      const rec = await recoverPlacement(caller, pending.rec, getProviders())
+      const state = quoteState(rec)
+      if (state === 'placed') {
+        const bet = await getProviders().betting.getBet(caller, rec.betId!)
+        return page(`${bet ? betReceipt(bet) : '<h1 class="ok">Bet placed</h1><p>You can go back to your assistant.</p>'}${d.body}`)
+      }
+      if (state === 'unresolved') return unresolved(UNRESOLVED_BET, Date.parse(rec.quote.expiresAt) >= Date.now())
+      if (state === 'failed') return page(`<h1>Nothing to approve</h1><p>This bet could not be placed: ${esc(rec.failure?.message ?? '')} Nothing was placed.</p>`)
       if (state !== 'pending_approval') return page(`<h1>Nothing to approve</h1><p>This bet is ${esc(state.replace(/_/g, ' '))}. Nothing was placed.</p>`)
+    } else if (pending.kind === 'cash_out' && cashOutUnresolved(pending.req)) {
+      return unresolved(CASH_OUT_UNRESOLVED, true)
+    } else if (pending.kind === 'edit' && pending.req.attempted && pending.req.status === 'pending_approval') {
+      return unresolved(EDIT_UNRESOLVED, Date.parse(pending.req.expiresAt) >= Date.now())
     } else if (pending.req.status !== 'pending_approval') {
       return page(`<h1>Nothing to approve</h1><p>This ${pending.kind === 'edit' ? 'edit' : 'cash out'} is ${esc(pending.req.status.replace(/_/g, ' '))}.</p>`)
     }
     return page(`<h1>${d.title}</h1>${d.body}${note}
-<form method="post"><input type="hidden" name="t" value="${esc(token)}"><div class="row"><button name="decision" value="decline">Decline</button><button class="go" name="decision" value="approve">Approve</button></div></form>${helpline(d.jurisdiction)}`)
+${form}${helpline(d.jurisdiction)}`)
   } catch (e) {
     return page(`<h1>Can't open this</h1><p>${esc(isBet365Error(e) ? e.message : 'Something went wrong.')}</p>`, 400)
   }
@@ -133,8 +155,8 @@ export async function confirmPost(id: string, request: Request) {
       await decline(id, token)
       return page(`<h1>Declined</h1><p>Nothing happened. You can go back to your assistant.</p>`)
     }
-    const { kind, bet } = await approve(id, token)
-    return page(done(kind, bet))
+    const { kind, bet, paid } = await approve(id, token)
+    return page(done(kind, bet, paid))
   } catch (e) {
     const msg = isBet365Error(e) ? e.message : 'Something went wrong.'
     // Only a definite refusal lets us say nothing happened. After a timeout or a fault we don't

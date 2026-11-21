@@ -10,11 +10,12 @@
 import { config, getProviders } from '../config'
 import { randomId, sign, verify } from '../auth/tokens'
 import { recordSandboxLocationCheck } from '../providers/sandbox'
-import { claimQuote, executeQuote, loadQuote, outcomeOf, recoverPlacement, saveQuote, audit, bookkeeping, type QuoteRecord } from './quote'
+import { claimQuote, executeQuote, loadQuote, outcomeOf, quoteState, recoverPlacement, updateQuote, audit, bookkeeping, type QuoteRecord } from './quote'
 import { Bet365Error } from '../canonical/errors'
 import type { Bet, Money } from '../canonical/schemas'
 import type { Caller } from '../providers/types'
 import { getStore } from '../store'
+import { availabilityFor } from '../tools/define'
 import { executeEdit, loadEditRequest, recoverEdit, saveEditRequest, type EditRequest } from './edit'
 
 export interface ConfirmClaims extends Record<string, unknown> {
@@ -53,13 +54,19 @@ export interface CashOutRequest {
   expiresAt: string
   status: 'pending_approval' | 'cashed_out' | 'declined' | 'cancelled' | 'expired' | 'failed'
   /**
-   * Set just before bet365 is asked to cash out, with the offer it was asked at. From then on the
-   * cash out may have happened even if we never heard back.
+   * Set just before bet365 is asked to cash out (or to change Auto Cash Out), with the offer it was
+   * asked at and that offer's full value. From then on it may have happened even if we never heard
+   * back: the request is unresolved until bet365 answers the same call again.
    */
-  attempt?: { offerId: string }
+  attempt?: { offerId: string; value?: Money }
   result?: Bet
+  /** What this cash out paid into the balance (a partial's amount, or the full value it was made at). */
+  paid?: Money
   error?: string
 }
+
+/** Sent to bet365, and no answer since: neither the clock nor a decline can say nothing happened. */
+export const cashOutUnresolved = (r: CashOutRequest) => r.status === 'pending_approval' && !!r.attempt
 
 const ckey = (id: string) => `cashout-req:${id}`
 export const loadCashOutRequest = (id: string) => getStore().get<CashOutRequest>(ckey(id))
@@ -110,38 +117,71 @@ async function stepUpAndLocate(caller: Caller) {
 /** What an approval did. An Auto Cash Out rule is its own kind: no money moved. */
 export type ApprovedKind = Pending['kind'] | 'auto_cash_out'
 
-export async function approve(id: string, token: string): Promise<{ kind: ApprovedKind; bet: Bet }> {
+export async function approve(id: string, token: string): Promise<{ kind: ApprovedKind; bet: Bet; paid?: Money }> {
   const { pending, caller, claims } = await loadForConfirmation(id, token)
   const kind: ApprovedKind = pending.kind === 'cash_out' && pending.req.autoTarget !== undefined ? 'auto_cash_out' : pending.kind
   if (pending.kind === 'bet' && pending.rec.betId) {
     const bet = await getProviders().betting.getBet(caller, pending.rec.betId)
     if (bet) return { kind, bet }
   }
-  if (pending.kind !== 'bet' && pending.req.result) return { kind, bet: pending.req.result }
+  if (pending.kind === 'cash_out' && pending.req.result) return { kind, bet: pending.req.result, paid: pending.req.paid }
+  if (pending.kind === 'edit' && pending.req.result) return { kind, bet: pending.req.result }
+  if (pending.kind === 'edit' && pending.req.attempted && pending.req.status === 'pending_approval') {
+    // An edit that reached bet365 with its answer lost: look for it first. Approving again repeats
+    // the edit with the same key only when bet365 answered the lookup and the request still runs.
+    // Otherwise the edit's own checks would run against a bet that may already have been edited,
+    // fail, and call it "failed" or "expired".
+    const { bet, answered } = await lookUpEdit(pending.req, caller)
+    if (bet) return { kind, bet }
+    if (!answered || Date.parse(pending.req.expiresAt) < Date.now()) throw new Bet365Error('UPSTREAM_UNAVAILABLE', EDIT_UNRESOLVED)
+  }
   await consume(claims)
   await stepUpAndLocate(caller)
   if (pending.kind === 'bet') return { kind, bet: await executeQuote(id, caller, getProviders()) }
   if (pending.kind === 'edit') return { kind, bet: await executeEdit(pending.req, caller) }
-  return { kind, bet: await executeCashOut(pending.req, caller) }
+  const bet = await executeCashOut(pending.req, caller)
+  return { kind, bet, paid: (await loadCashOutRequest(id))?.paid }
+}
+
+/** `recoverEdit`, telling a lookup bet365 didn't answer apart from one that found nothing. */
+async function lookUpEdit(req: EditRequest, caller: Caller): Promise<{ bet: Bet | null; answered: boolean }> {
+  const p = getProviders()
+  let answered = true
+  const findByIdempotencyKey = (c: Caller, key: string) =>
+    p.betting.findByIdempotencyKey(c, key).catch((e: unknown) => {
+      answered = false
+      throw e
+    })
+  const bet = await recoverEdit(req, caller, { ...p, betting: Object.assign(Object.create(p.betting), { findByIdempotencyKey }) })
+  return { bet, answered }
 }
 
 /** An earlier approval may have gone through without our hearing back: nobody can say "nothing happened". */
-const MAYBE_DONE = 'An earlier approval of this may already have gone through. Check My Bets in bet365.'
+const MAYBE_DONE = "An earlier approval of this may already have gone through: bet365 hasn't confirmed either way, so it can't be declined now. Check My Bets in bet365."
+export const EDIT_UNRESOLVED = "bet365 hasn't confirmed whether this edit was made: it was approved and sent to bet365, and the answer was lost. Check My Bets in bet365 before asking again."
+export const CASH_OUT_UNRESOLVED = "bet365 hasn't confirmed whether this went through: it was approved and sent to bet365, and the answer was lost. Check My Bets in bet365. Approving it again repeats the same request, so it can't happen twice."
 
 export async function decline(id: string, token: string) {
   const { pending, caller, claims } = await loadForConfirmation(id, token)
   await consume(claims)
-  // Declining can't undo an approval that already reached bet365.
-  if (pending.kind === 'bet' && (await recoverPlacement(caller, pending.rec, getProviders())).betId) throw new Bet365Error('DUPLICATE_REQUEST', 'This bet was already approved and placed.')
-  if (pending.kind === 'edit' && (await recoverEdit(pending.req, caller))) throw new Bet365Error('DUPLICATE_REQUEST', 'This edit was already approved and made.')
-  if (pending.kind === 'cash_out' && pending.req.attempt) throw new Bet365Error('UPSTREAM_UNAVAILABLE', MAYBE_DONE)
+  // Declining can't undo an approval that already reached bet365, nor one whose answer was lost.
   if (pending.kind === 'bet') {
-    const claim = await claimQuote(id, 'declined')
-    if (!claim.ok) throw new Bet365Error('DUPLICATE_REQUEST', claim.current === 'executing' ? 'This bet was already approved.' : `This bet was already ${claim.current}.`)
-    const fresh = (await loadQuote(id))!
-    fresh.declinedAt = new Date().toISOString()
-    fresh.quote = { ...fresh.quote, status: 'declined' }
-    await saveQuote(fresh)
+    const rec = await recoverPlacement(caller, pending.rec, getProviders())
+    if (rec.betId) throw new Bet365Error('DUPLICATE_REQUEST', 'This bet was already approved and placed.')
+    if (quoteState(rec) === 'unresolved') throw new Bet365Error('UPSTREAM_UNAVAILABLE', MAYBE_DONE)
+  }
+  if (pending.kind === 'edit' && (await recoverEdit(pending.req, caller))) throw new Bet365Error('DUPLICATE_REQUEST', 'This edit was already approved and made.')
+  if (pending.kind === 'edit' && pending.req.attempted && pending.req.status === 'pending_approval') throw new Bet365Error('UPSTREAM_UNAVAILABLE', MAYBE_DONE)
+  if (pending.kind === 'cash_out' && cashOutUnresolved(pending.req)) throw new Bet365Error('UPSTREAM_UNAVAILABLE', MAYBE_DONE)
+  if (pending.kind === 'bet') {
+    // The claim and the record change together, from the record as it is now, under its lock.
+    let taken: Awaited<ReturnType<typeof claimQuote>> | undefined
+    await updateQuote(id, async (fresh) => {
+      if (quoteState(fresh) === 'unresolved') throw new Bet365Error('UPSTREAM_UNAVAILABLE', MAYBE_DONE)
+      taken = await claimQuote(id, 'declined')
+      return taken.ok ? { ...fresh, declinedAt: new Date().toISOString(), quote: { ...fresh.quote, status: 'declined' } } : null
+    })
+    if (taken && !taken.ok) throw new Bet365Error('DUPLICATE_REQUEST', taken.current === 'executing' ? 'This bet was already approved.' : `This bet was already ${taken.current}.`)
     await audit(caller, 'bet_declined', { quoteId: id })
   } else if (pending.kind === 'edit') {
     if (!(await getStore().setIfAbsent(`edit-claim:${id}`, 'decline', 86400))) throw new Bet365Error('DUPLICATE_REQUEST', 'This edit was already decided.')
@@ -169,27 +209,38 @@ export async function executeCashOut(req: CashOutRequest, caller: Caller): Promi
   const idempotencyKey = `cashout:${req.id}`
   let bet: Bet
   try {
-    if (req.autoTarget !== undefined) {
-      // Setting the same rule twice is harmless, so there is nothing to recover here.
-      if (!betting.setAutoCashOut) throw new Bet365Error('CASH_OUT_UNAVAILABLE', 'Auto Cash Out is not available from the connected betting service.')
-      bet = await betting.setAutoCashOut(caller, req.betId, req.autoTarget)
-    } else if (req.attempt) {
+    if (req.attempt) {
       // An earlier approval reached bet365 and we never heard back. The same call again, with the
       // same key and the same offer: bet365 answers with what it did then, or acts now at that
-      // offer, or refuses because the offer has gone. No fresh offer is fetched: against a bet
-      // that is already cashed out that would read as "unavailable" and hide the truth.
-      bet = await betting.cashOut(caller, { betId: req.betId, offerId: req.attempt.offerId, amount: req.amount, idempotencyKey })
+      // offer, or refuses because the offer has gone. No fresh offer is fetched and nothing is
+      // re-checked: against a bet that is already cashed out that would read as "unavailable" and
+      // hide the truth. Setting the same Auto Cash Out rule again is just as safe.
+      if (req.autoTarget !== undefined) bet = await betting.setAutoCashOut!(caller, req.betId, req.autoTarget)
+      else bet = await betting.cashOut(caller, { betId: req.betId, offerId: req.attempt.offerId, amount: req.amount, idempotencyKey })
     } else {
-      // Offers last seconds and approval takes longer, so re-price now. offerAmount is the full value
-      // the customer saw; a partial takes the same fixed amount, so a fresh value at or above it can
-      // only close the same share of the bet or less. If it dropped, stop rather than take less.
-      const fresh = await betting.getCashOutOffer(caller, req.betId)
-      if (!fresh.available || !fresh.amount) throw new Bet365Error('CASH_OUT_UNAVAILABLE', fresh.reason ?? 'Cash out is suspended right now.')
-      if (fresh.amount.minor < req.offerAmount.minor) throw new Bet365Error('PRICE_CHANGED', `The cash out value dropped to ${fresh.amount.display} (you approved at ${req.offerAmount.display}). Ask for a new offer.`)
-      // Written before bet365 is asked: if this can't be recorded, nothing is cashed out.
-      req = { ...req, attempt: { offerId: fresh.offerId } }
-      await saveCashOutRequest(req)
-      bet = await betting.cashOut(caller, { betId: req.betId, offerId: fresh.offerId, amount: req.amount, idempotencyKey })
+      // Whether this account may cash out here is checked as it is now, not as it was when the
+      // request was made: the approval can come minutes later, after the rules changed.
+      const availability = await availabilityFor(caller, getProviders())
+      if (!availability.can.cash_out) throw new Bet365Error('JURISDICTION_BLOCKED', availability.reasons.join(' ') || undefined, { appLink: availability.appLink })
+      const target = req.autoTarget
+      if (target !== undefined) {
+        if (!betting.setAutoCashOut) throw new Bet365Error('CASH_OUT_UNAVAILABLE', 'Auto Cash Out is not available from the connected betting service.')
+        // Written before bet365 is asked, like a cash out: from then on the rule may be set.
+        req = { ...req, attempt: { offerId: req.offerId } }
+        await saveCashOutRequest(req)
+        bet = await betting.setAutoCashOut(caller, req.betId, target)
+      } else {
+        // Offers last seconds and approval takes longer, so re-price now. offerAmount is the full value
+        // the customer saw; a partial takes the same fixed amount, so a fresh value at or above it can
+        // only close the same share of the bet or less. If it dropped, stop rather than take less.
+        const fresh = await betting.getCashOutOffer(caller, req.betId)
+        if (!fresh.available || !fresh.amount) throw new Bet365Error('CASH_OUT_UNAVAILABLE', fresh.reason ?? 'Cash out is suspended right now.')
+        if (fresh.amount.minor < req.offerAmount.minor) throw new Bet365Error('PRICE_CHANGED', `The cash out value dropped to ${fresh.amount.display} (you approved at ${req.offerAmount.display}). Ask for a new offer.`)
+        // Written before bet365 is asked: if this can't be recorded, nothing is cashed out.
+        req = { ...req, attempt: { offerId: fresh.offerId, value: fresh.amount } }
+        await saveCashOutRequest(req)
+        bet = await betting.cashOut(caller, { betId: req.betId, offerId: fresh.offerId, amount: req.amount, idempotencyKey })
+      }
     }
   } catch (e) {
     await bookkeeping('record a failed cash out', async () => {
@@ -201,7 +252,8 @@ export async function executeCashOut(req: CashOutRequest, caller: Caller): Promi
     throw e
   }
   // bet365 has acted from here on. Nothing below may turn that into "nothing happened".
-  await bookkeeping('record a cash out', () => saveCashOutRequest({ ...req, status: 'cashed_out', result: bet }))
+  const paid = req.autoTarget !== undefined ? undefined : (req.amount ?? req.attempt?.value)
+  await bookkeeping('record a cash out', () => saveCashOutRequest({ ...req, status: 'cashed_out', result: bet, paid }))
   if (req.autoTarget !== undefined) await audit(caller, req.autoTarget ? 'auto_cash_out_set' : 'auto_cash_out_cleared', { requestId: req.id, betId: req.betId, target: req.autoTarget })
   else await audit(caller, 'cash_out', { requestId: req.id, betId: req.betId, amount: bet.returned })
   return bet

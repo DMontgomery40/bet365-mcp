@@ -98,7 +98,28 @@ export interface ToolDef<I extends z.ZodObject = z.ZodObject> {
   run: (args: z.infer<I>, ctx: ToolContext) => Promise<ToolResult | InputRequired>
 }
 
-export const defineTool = <I extends z.ZodObject>(def: ToolDef<I>) => def
+/**
+ * A tool that changes something can fail after it has done so (the change saved, the read-back
+ * failed). So an unexpected error from one is never reported as "nothing was changed": it says it
+ * may or may not have gone through. Errors the tools raise themselves (`Bet365Error`) say what they
+ * mean and pass through as they are. Read-only tools keep `fail()`'s definite wording.
+ */
+const MAYBE_CHANGED = 'Something went wrong on our side, so this may or may not have gone through. Check before trying again.'
+export const defineTool = <I extends z.ZodObject>(def: ToolDef<I>): ToolDef<I> =>
+  def.annotations.readOnlyHint
+    ? def
+    : {
+        ...def,
+        run: async (args, ctx) => {
+          try {
+            return await def.run(args, ctx)
+          } catch (e) {
+            if (isBet365Error(e)) throw e
+            console.error('[bet365-mcp] tool error', e)
+            throw new Bet365Error('UPSTREAM_UNAVAILABLE', MAYBE_CHANGED)
+          }
+        },
+      }
 
 /**
  * Builds a successful `CallToolResult`. `content` is a concise prose summary with IDs in
@@ -123,6 +144,9 @@ export const ERROR_META_KEY = 'com.bet365/error'
  */
 export function fail(e: unknown, platform?: PlatformProfile, challenge?: { resourceMetadataUrl: string; scopes: readonly string[] }): ToolResult {
   if (!isBet365Error(e)) console.error('[bet365-mcp] tool error', e)
+  // Definite only because nothing can have happened by the time an unexpected error arrives here
+  // raw: it came from a read-only tool, or before a tool ran. One from inside a tool that changes
+  // things was already reworded by `defineTool`.
   const err = isBet365Error(e) ? e : new Bet365Error('UPSTREAM_UNAVAILABLE', 'Something went wrong on our side. Nothing was changed. Try again shortly.')
   // An `isError` result carries no `structuredContent`: declared `outputSchema` requires any
   // `structuredContent` to conform to the schema, and a validating client could reject the whole

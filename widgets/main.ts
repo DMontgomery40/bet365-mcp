@@ -15,7 +15,7 @@ const kind = document.body.dataset.widget ?? 'event'
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const when = (e: Any) =>
   e.status === 'in_play'
-    ? `<span class="live">LIVE${e.inPlay?.score ? ` ${e.inPlay.score.away}-${e.inPlay.score.home}` : ''}</span>`
+    ? `<span class="live">LIVE${e.inPlay?.score ? ` ${esc(e.inPlay.score.away)}-${esc(e.inPlay.score.home)}` : ''}</span>`
     : esc(e.kickoff ?? new Date(e.startsAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))
 
 // Prices arrive in `structuredContent` in all three formats; `src/server.ts` tells the card which
@@ -46,6 +46,22 @@ const notes = (a?: Any) => (a?.reasons?.length ? `<p class="notice">${a.reasons.
 const region = (r?: string) => (r ? `<footer>Prices: ${esc(r)}. Odds can change.</footer>` : '')
 
 const money = (m?: Any) => esc(m?.display ?? '')
+
+/**
+ * What a bet's status at bet365 means for the customer. Mirrors `betOutcome` in
+ * src/betting/quote.ts, which the card can't import: change the two together.
+ */
+const betOutcome = (b: Any): { status: string; title: string; text: string } =>
+  b.status === 'rejected' ? { status: 'failed', title: 'Not placed', text: `bet365 did not accept bet ${b.reference}. Nothing was staked.` }
+  : b.status === 'pending' ? { status: 'pending_acceptance', title: 'Not accepted yet', text: `Bet ${b.reference} is with bet365 and not accepted yet. It isn't placed until bet365 accepts it.` }
+  : { status: 'placed', title: 'Bet placed', text: `Placed: reference ${b.reference}.` }
+
+/** Sent to bet365 with the answer lost: say exactly that, never "pending" or "nothing happened". */
+const notConfirmed = (d: Any) =>
+  header('Not confirmed') + `<p class="notice">${esc(d.message)}</p>` + (d.approveUrl ? `<button class="go" data-open="${esc(d.approveUrl)}">Open approval page</button>` : '')
+
+/** What a cash-out style request asked for (the result's `kind`), for the card's title. */
+const ASKED: Any = { cash_out: ['Approve cash out', 'Cashed out', 'Cash out'], edit: ['Approve edit', 'Bet edited', 'Edit bet'], auto_cash_out: ['Approve Auto Cash Out', 'Auto Cash Out', 'Auto Cash Out'] }
 
 const VIEWS: Record<string, (d: Any) => string> = {
   events: (d) =>
@@ -97,10 +113,14 @@ const VIEWS: Record<string, (d: Any) => string> = {
         (d.demo ? '<p class="notice">Synthetic preview. No customer approval or wager is available.</p>' : d.approveUrl ? `<button class="go" data-open="${esc(d.approveUrl)}">Open approval page</button>` : '<p class="notice">Waiting for approval.</p>') +
         `<p class="sub">Nothing is placed until approval completes.</p>`
       )
+    if (d.status === 'unresolved') return notConfirmed(d)
     if (d.status && d.status !== 'placed' && !d.bet) return header('Bet') + `<p>${esc(d.message)}</p>`
     const b = d.bet
     if (!b) return header('Bet') + `<p>${esc(d.message)}</p>`
-    return header('Bet placed', `Ref ${esc(b.reference)}`) + `<div class="slip">${b.legs.map((l: Any) => `<div class="leg"><div class="teams">${esc(l.label)}</div><b>${odds(l.price)}</b></div>`).join('')}<div class="line"><span>Stake</span><b>${money(b.stake)}</b></div><div class="line big"><span>Potential return</span><b>${money(b.potentialReturn)}</b></div></div>`
+    // The bet's own status says what to call it: a refused or not-yet-accepted bet is never "placed".
+    const o = betOutcome(b)
+    if (o.status === 'failed') return header(o.title, `Ref ${esc(b.reference)}`) + `<p class="notice">${esc(o.text)}</p>`
+    return header(o.title, `Ref ${esc(b.reference)}`) + (o.status === 'placed' ? '' : `<p class="notice">${esc(o.text)}</p>`) + `<div class="slip">${b.legs.map((l: Any) => `<div class="leg"><div class="teams">${esc(l.label)}</div><b>${odds(l.price)}</b></div>`).join('')}<div class="line"><span>Stake</span><b>${money(b.stake)}</b></div><div class="line big"><span>Potential return</span><b>${money(b.potentialReturn)}</b></div></div>`
   },
 
   bets: (d) => {
@@ -119,8 +139,12 @@ const VIEWS: Record<string, (d: Any) => string> = {
       )
     }
     if (d.offer) return header('Cash out', '') + (d.offer.available ? `<div class="line big"><span>Cash out now</span><b>${money(d.offer.amount)}</b></div><p class="sub">Offers change with the game.</p>` : `<p>${esc(d.offer.reason)}</p>`)
-    if (d.status === 'pending_approval') return header('Approve cash out') + `<p>${esc(d.message)}</p>${d.approveUrl ? `<button class="go" data-open="${esc(d.approveUrl)}">Open approval page</button>` : ''}`
-    if (d.bet) return header(d.status === 'cashed_out' ? 'Cashed out' : 'Cash out', `Ref ${esc(d.bet.reference)}`) + `<p>${esc(d.message)}</p>`
+    // Named for what was asked: a cash out, an Edit Bet or an Auto Cash Out change.
+    const asked = ASKED[d.kind] ?? ASKED.cash_out
+    if (d.status === 'pending_approval') return header(asked[0]) + `<p>${esc(d.message)}</p>${d.approveUrl ? `<button class="go" data-open="${esc(d.approveUrl)}">Open approval page</button>` : ''}`
+    if (d.status === 'unresolved') return notConfirmed(d)
+    if (d.bet) return header(d.status === 'cashed_out' || d.status === 'edited' || d.status === 'set' ? asked[1] : asked[2], `Ref ${esc(d.bet.reference)}`) + `<p>${esc(d.message)}</p>`
+    if (d.status && d.message && !d.bets) return header(asked[2]) + `<p>${esc(d.message)}</p>`
     return (
       header('My bets', `${d.bets?.length ?? 0}`) +
       ((d.bets ?? []).map((b: Any) => `<article class="event"><div class="row"><div><div class="teams">${b.legs.map((l: Any) => esc(l.label)).join(' + ')}</div><div class="sub">${esc(String(b.betType).replace(/_/g, ' '))} · Ref ${esc(b.reference)} · ${esc(String(b.status).replace(/_/g, ' '))}</div></div><b>${money(b.stake)}</b></div><div class="line"><span>${b.returned ? 'Returned' : 'Potential return'}</span><b>${money(b.returned ?? b.potentialReturn)}</b></div></article>`).join('') || '<p>No bets.</p>') +
@@ -169,20 +193,30 @@ function render(data: Any | undefined, isError?: boolean, meta?: Any, result?: A
     return
   }
   root.innerHTML = (VIEWS[kind] ?? VIEWS.event)(data ?? {})
-  if (kind === 'receipt' && data?.status === 'pending_approval' && data.quote?.quoteId && !data.demo) watchApproval(data.quote.quoteId)
+  if (kind === 'receipt' && data && STILL_OPEN.includes(data.status) && data.quote?.quoteId && !data.demo) watchApproval(data.quote.quoteId)
 }
+
+/** Receipt states that can still change by themselves, so the card keeps checking them. */
+const STILL_OPEN = ['pending_approval', 'unresolved', 'pending_acceptance']
 
 // A bet waiting for approval is approved out-of-band (on bet365). The card polls `get_bet_status`
 // via bridge `tools/call` (forwarded by the host with the user's token; requires
 // `openai/widgetAccessible: true` in `src/platforms/chatgpt.ts` for legacy ChatGPT compatibility)
-// and updates to the receipt or failure reason automatically.
+// and updates to the receipt or failure reason automatically. It keeps checking while the answer
+// can still change: waiting for approval, sent with no answer yet (the server looks again on each
+// check), or with bet365 and not accepted yet.
 let approvalTimer: ReturnType<typeof setInterval> | undefined
 function watchApproval(quoteId: string) {
   if (window.parent === window) return
   clearInterval(approvalTimer)
   let checks = 0
   approvalTimer = setInterval(async () => {
-    if (++checks > 36) return clearInterval(approvalTimer) // three minutes; quotes last two
+    if (++checks > 36) {
+      // Three minutes; quotes last two. What's on screen can't be trusted from here, so say so.
+      clearInterval(approvalTimer)
+      root.innerHTML = header('Bet') + `<p class="notice">This card has stopped checking this bet. Ask for the bet's status to see whether it was placed.</p>`
+      return
+    }
     try {
       const r = await callTool('get_bet_status', { quoteId })
       if (r.isError) {
@@ -193,15 +227,23 @@ function watchApproval(quoteId: string) {
         return
       }
       const s = (r.structuredContent ?? {}) as Any
-      if (s.status && s.status !== 'pending_approval') {
-        clearInterval(approvalTimer)
-        render(s, false, r._meta, r)
+      if (!s.status || s.status === 'pending_approval') return
+      if (STILL_OPEN.includes(s.status)) {
+        // Show where it stands now and go on checking (render() would start the count again).
+        if (r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY]
+        root.innerHTML = VIEWS.receipt(s)
+        return
       }
+      clearInterval(approvalTimer)
+      render(s, false, r._meta, r)
     } catch {
       // A check that fails just means we try again at the next one.
     }
   }, 5000)
 }
+
+/** A failed lookup leaves what was on screen, with the reason above it. */
+const showFailure = (r?: Any) => root.insertAdjacentHTML('afterbegin', `<p class="notice">${esc(r?._meta?.[ERROR_KEY]?.message || errorText(r) || 'That event could not be opened.')}</p>`)
 
 root.addEventListener('click', (e) => {
   const t = (e.target as HTMLElement).closest('[data-open],[data-say],[data-ask],[data-event]') as HTMLElement | null
@@ -212,15 +254,16 @@ root.addEventListener('click', (e) => {
   // Tapping a price asks the assistant about it, in the customer's own words; it never bets.
   else if (t.dataset.say) void sendMessage(`Add ${t.dataset.say} to a bet slip`)
   else if (t.dataset.event && kind === 'events')
-    void callTool('get_event_markets', { eventId: t.dataset.event }).then((r) => {
-      if (r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY]
-      // A failed lookup leaves the list of events on screen, with the reason above it.
-      if (r.isError || !r.structuredContent?.event) {
-        root.insertAdjacentHTML('afterbegin', `<p class="notice">${esc(r._meta?.[ERROR_KEY]?.message || errorText(r) || 'That event could not be opened.')}</p>`)
-        return
-      }
-      root.innerHTML = VIEWS.event(r.structuredContent as Any)
-    })
+    void callTool('get_event_markets', { eventId: t.dataset.event }).then(
+      (r) => {
+        if (r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY]
+        // A failed lookup leaves the list of events on screen, with the reason above it.
+        if (r.isError || !r.structuredContent?.event) return showFailure(r)
+        root.innerHTML = VIEWS.event(r.structuredContent as Any)
+      },
+      // The host refused the call, or it timed out: the same, with the general reason.
+      () => showFailure(),
+    )
 })
 
 // Register `tool-result` before calling `connect()` so the host's first notification (sent once
