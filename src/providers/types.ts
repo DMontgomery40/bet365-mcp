@@ -202,6 +202,10 @@ export interface BettingProvider {
    * type and line (and closing price where kept): get_betting_review groups by them.
    */
   listBets(c: Caller, q: BetHistoryQuery): Promise<Bet[]>
+  /**
+   * A bet's `cashOut.available` (on its receipt and wherever it is read) says whether this can
+   * offer a cash out, a suspension aside: a bet that can never be cashed out says false.
+   */
   getCashOutOffer(c: Caller, betId: string): Promise<CashOutOffer>
   cashOut(c: Caller, input: { betId: string; offerId: string; amount?: Money; idempotencyKey: string }): Promise<Bet>
   /** Proposed Auto Cash Out contract; service ownership and current support need confirmation. */

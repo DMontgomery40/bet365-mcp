@@ -144,3 +144,16 @@ test('a longer price that would return less than the approved return is refused,
   await assert.rejects(approveLink(p.structuredContent!.approveUrl), { code: 'PRICE_CHANGED' })
   assert.deepEqual(await providers.betting.listBets(caller('q2'), { status: 'all', limit: 10 }), [])
 })
+
+// ── 4. A receipt offers cash out only where an offer can be had ─────────────────────────────────
+
+test('a slip of several singles says no cash out on its receipt, as its offer does', async () => {
+  await customer('c1')
+  const c = await connect({ token: tokenFor('c1') })
+  const { q, p } = await quoteAndRequest(c, ['E1|ml|away', 'E2|ml|home'], 5, 'single')
+  assert.equal(q.betCount, 2)
+  const bet = (await approveLink(p.structuredContent!.approveUrl)).bet
+  const offer = await providers.betting.getCashOutOffer(caller('c1'), bet.betId)
+  assert.equal(offer.available, false)
+  assert.equal(bet.cashOut?.available, offer.available, 'the receipt offers a cash out the provider refuses')
+})

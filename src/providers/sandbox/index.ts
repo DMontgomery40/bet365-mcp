@@ -395,7 +395,8 @@ export class SandboxBetting implements BettingProvider {
         price: combined,
         potentialReturn,
         placedAt: now(),
-        cashOut: { available: !bonusBetUsed && q.betType !== 'round_robin' && q.betType !== 'system' },
+        // As valueNow decides: an offer needs one price for the bet, which several singles don't have.
+        cashOut: { available: !bonusBetUsed && !!combined && q.betType !== 'round_robin' && q.betType !== 'system' },
         bonusBetUsed,
         channel: input.channel,
         rev: 0,
