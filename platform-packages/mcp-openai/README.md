@@ -10,6 +10,8 @@ This private repository owns the OpenAI / ChatGPT connector profile, registratio
 
 The internal dev host is not reachable from external SaaS by assumption. Do not replace a Vercel connector URL until the private dev service is live and an authorized client has verified it. An external-facing connector needs a separate reviewed ingress and product approval. No real-money gambling exception or public listing has been obtained.
 
+ChatGPT calls the server from OpenAI's cloud. Secure MCP Tunnel can reach a private server for testing, but it "does not support public plugin submission or distribution" (https://developers.openai.com/api/docs/guides/secure-mcp-tunnels, checked 2026-11-21). How ChatGPT differs from Claude and Grok, and what this server does about each difference, is in mcp-core's `docs/per-lab.md`.
+
 `profile.json` records the intended route and status. `assets/` contains full-wordmark square icons at 192 and 512 px; the [approved internal master asset](https://gitlab.com/hillsidetech/digital-transformation/agentops/brand-assets) is still awaiting access, so the current files are provisional. The detailed size and source record is in [mcp-core's brand notes](https://gitlab.com/hillsidetech/innovation/bet365-mcp/mcp-core/-/blob/main/docs/brand-assets.md).
 
 ## Plugin package
@@ -35,7 +37,7 @@ npm run plugins -- --origin https://<your-deployment> --out scratch/plugins --zi
 
 - A workspace: an admin uploads `scratch/plugins/bet365-chatgpt.zip` at Admin console > Plugins > Add > Upload plugin.
 - One machine: list the plugin folder in a local marketplace file, `~/.agents/plugins/marketplace.json`, and install it from the Plugins Directory in the ChatGPT desktop app.
-- The connector alone, without the skills: chatgpt.com/plugins > plus > Add custom MCP server.
+- The connector alone, without the skills: chatgpt.com/plugins > plus > Add custom MCP server, on the web. OpenAI's help centre says "Full MCP is only available to Business and Enterprise/Edu users" and "Pro users can connect custom MCP servers with read/fetch permissions" (https://help.openai.com/en/articles/12584461), so a Pro account cannot test the write tools.
 
 `docs/plugins.md` in mcp-core has the detail and what is not verified.
 
@@ -52,4 +54,5 @@ npm run plugins -- --origin https://<your-deployment> --out scratch/plugins --zi
 ## Review sources
 
 - https://developers.openai.com/plugins
-- https://openai.com/policies/usage-policies
+- https://developers.openai.com/plugins/plugin-guidelines (§5.2 lists "sportsbook wagers" beside "investment trades")
+- https://openai.com/policies/usage-policies (lists "real money gambling"; allows "case-by-case exceptions" for specific partners)

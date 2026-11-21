@@ -1,6 +1,12 @@
 // `/mcp/chatgpt` profile for ChatGPT and Codex plugins (Streamable HTTP, MCP Apps UI, and mixed
-// OAuth triggered from tool metadata and tool-result `_meta` rather than HTTP 401). Prototype only;
-// see docs/research/mcp-protocol.md (F-O1 to F-O7) and docs/research/openai.md.
+// OAuth triggered from tool metadata and tool-result `_meta` rather than HTTP 401). As of 21
+// November 2026 ChatGPT reads server `instructions`, uses installed plugins "when they're relevant"
+// or when @-mentioned, asks before write actions by default (tools without `readOnlyHint` count as
+// writes), and speaks both 2026-07-28 and `initialize`. Adding a custom server is on the web; the
+// help centre gives full MCP to Business and Enterprise/Edu and read/fetch only to Pro
+// (https://help.openai.com/en/articles/12584461). ChatGPT against Claude and Grok, row by row:
+// docs/per-lab.md. Prototype only; see docs/research/mcp-protocol.md (F-O1 to F-O7) and
+// docs/research/openai.md.
 // - Auth & `mcp/www_authenticate`: https://developers.openai.com/plugins/build/auth#triggering-authentication-ui
 // - Tool `_meta` fields: https://developers.openai.com/plugins/reference#_meta-fields-on-tool-descriptor
 // - MCP Apps UI in ChatGPT: https://developers.openai.com/plugins/build/chatgpt-ui#start-with-mcp-apps
@@ -13,12 +19,14 @@ export const chatgpt: PlatformProfile = {
   id: 'chatgpt',
   name: 'ChatGPT',
 
-  // All tools are available for synthetic development accounts. As of November 2026, OpenAI's Plugin
-  // Guidelines list "Real-money gambling services, casino credits, sportsbook wagers" among what a
-  // plugin may not sell, promote, facilitate or meaningfully enable
-  // (https://developers.openai.com/plugins/plugin-guidelines). A real-money connector would need an
-  // explicit approved exception from OpenAI, and none has been obtained; this profile serves the
-  // synthetic prototype only (see docs/research/openai.md).
+  // All tools are available for synthetic development accounts. As of 21 November 2026, OpenAI's
+  // Plugin Guidelines §5.2 list "Real-money gambling services, casino credits, sportsbook wagers"
+  // (and, in the same list, "investment trades") among what a plugin may not "sell, promote,
+  // facilitate, or meaningfully enable" (https://developers.openai.com/plugins/plugin-guidelines);
+  // the Usage Policies list "real money gambling" and allow "case-by-case exceptions" for specific
+  // partners (https://openai.com/policies/usage-policies/). A real-money connector needs OpenAI's
+  // approval or such an exception, and none has been obtained; this profile serves the synthetic
+  // prototype only (see docs/research/openai.md).
   tools: ALL_TOOLS,
   // tools: NO_BETTING_TOOLS,       // odds and the account only, if OpenAI's review asks for that
   // tools: ODDS_TOOLS,             // odds only
@@ -34,10 +42,17 @@ export const chatgpt: PlatformProfile = {
 
   // ChatGPT starts sign-in from tool results, not HTTP status, so the pre-SDK HTTP 403 step-up
   // challenge in `src/http/mcp.ts` does not apply here; whether it requests scopes tool by tool is
-  // not verified.
+  // not verified. OpenAI asks each `oauth2` scheme to "include the scopes you will request so the
+  // consent screen is accurate" (https://developers.openai.com/plugins/build/auth); optional-auth
+  // tools below send an empty list (not handled yet; docs/per-lab.md section 6).
   consent: 'all-at-sign-in',
 
-  // ChatGPT renders standard MCP Apps `ui://` cards over the same `ui/*` bridge as Claude.
+  // ChatGPT renders standard MCP Apps `ui://` cards over the same `ui/*` bridge as Claude ("fully
+  // compatible with the MCP Apps spec", https://developers.openai.com/plugins/changelog). It
+  // supports `inline` and `fullscreen` but not `pip`, and "Some tools, interactive views, or apps
+  // may be available only on desktop, web, or mobile"
+  // (https://help.openai.com/en/articles/20001256-plugins-in-chatgpt-and-codex). Result `_meta` is
+  // "Delivered only to the component. Hidden from the model." (https://developers.openai.com/plugins/reference).
   widgets: 'mcp-apps',
 
   // OpenAI vendor `_meta` keys on `tools/list` descriptors (as of November 2026):
@@ -66,9 +81,9 @@ export const chatgpt: PlatformProfile = {
   authChallengeInResult: (error, { resourceMetadataUrl, scopes }) => ({
     'mcp/www_authenticate': [`Bearer resource_metadata="${resourceMetadataUrl}", error="${error}", error_description="Sign in to bet365"${scopes.length ? `, scope="${scopes.join(' ')}"` : ''}`],
   }),
-  // OpenAI publishes no tool-name-length or tool-result-size limit as of November 2026 (only 64
-  // chars for invocation status strings and plugin names); these values are this server's own caps
-  // (docs/research/mcp-protocol.md, Not verified #5).
+  // OpenAI publishes no tool-name-length, tool-count or tool-result-size limit as of 21 November
+  // 2026 (only 64 chars for invocation status strings and plugin names); these values are this
+  // server's own caps (docs/research/mcp-protocol.md, Not verified #5).
   limits: { maxToolNameLength: 64, maxResultChars: 100_000 },
   // ChatGPT uses this static callback when the authorization server supports RFC 9207 `iss`
   // (`authorization_response_iss_parameter_supported: true`); otherwise it uses a per-connector
@@ -77,8 +92,8 @@ export const chatgpt: PlatformProfile = {
   listing: {
     directory: 'ChatGPT Plugin Directory (replaced the App Directory 2026-07-09)',
     status: 'Prototype only. No public listing or exception has been obtained.',
-    policy: 'Current OpenAI policy prohibits real-money gambling, including custom connectors, without an explicit approved exception. Financial-trading examples do not grant a sportsbook exception.',
-    sources: ['https://developers.openai.com/plugins', 'https://openai.com/policies/usage-policies'],
+    policy: 'Plugin Guidelines §5.2 list "sportsbook wagers" (beside "investment trades") among what plugins may not "sell, promote, facilitate, or meaningfully enable"; the Usage Policies list "real money gambling" and allow "case-by-case exceptions" for specific partners. Needs OpenAI approval or an exception; none obtained. Approved asset-trade plugins do not extend to a sportsbook.',
+    sources: ['https://developers.openai.com/plugins/plugin-guidelines', 'https://openai.com/policies/usage-policies', 'https://help.openai.com/en/articles/11487775'],
   },
 }
 

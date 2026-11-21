@@ -10,6 +10,8 @@ This private repository owns the Claude connector profile, registration evidence
 
 The internal dev host is not reachable from external SaaS by assumption. Do not replace a Vercel connector URL until the private dev service is live and an authorized client has verified it. An external-facing connector needs a separate reviewed ingress and product approval. Connector directory acceptance and a customer approval contract are unverified.
 
+Claude calls the server from Anthropic's cloud, so the URL must be public HTTPS on port 443 (https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp). The only private route is MCP tunnels, which "are in research preview and are available to organizations on the Claude Enterprise plan by request" (https://claude.com/docs/connectors/mcp-tunnels/overview, checked 2026-11-21). Claude Code inherits the connectors added in claude.ai and shows them as text. How Claude differs from ChatGPT and Grok, and what this server does about each difference, is in mcp-core's `docs/per-lab.md`.
+
 `profile.json` records the intended route and status. `assets/` contains full-wordmark square icons at 192 and 512 px; the [approved internal master asset](https://gitlab.com/hillsidetech/digital-transformation/agentops/brand-assets) is still awaiting access, so the current files are provisional. The detailed size and source record is in [mcp-core's brand notes](https://gitlab.com/hillsidetech/innovation/bet365-mcp/mcp-core/-/blob/main/docs/brand-assets.md).
 
 ## Plugin package
@@ -53,3 +55,4 @@ npm run plugins -- --origin https://<your-deployment> --out scratch/plugins --zi
 
 - https://www.anthropic.com/legal/aup
 - https://support.claude.com/en/articles/13145358-anthropic-software-directory-policy
+- https://claude.com/docs/connectors/building/review-criteria (its "Transfer money" line is stricter than the policy's §4.A; both current on 2026-11-21)

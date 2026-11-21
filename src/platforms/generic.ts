@@ -1,7 +1,11 @@
 // `/mcp`: the reference profile for any standards-compliant MCP 2026-07-28 host (including MCP
 // Inspector: `npx @modelcontextprotocol/inspector`). Uses standard pre-SDK HTTP 401 discovery
 // (RFC 9728) per protected tool, standard MCP Apps `ui://` resources with no vendor-specific
-// `_meta`, and no pre-allowlisted redirect URIs (clients register via CIMD or DCR).
+// `_meta`, and no pre-allowlisted redirect URIs (clients register via CIMD or DCR). Unlike the
+// three lab endpoints, it follows the client's word on cards: a 2026-07-28 request whose
+// capabilities leave out `io.modelcontextprotocol/ui` gets no card metadata (`src/server.ts`,
+// `buildServer`). The limits copy Claude's documented numbers; MCP itself only says tool names
+// SHOULD be 1 to 128 characters. What each lab does differently: docs/per-lab.md.
 // - MCP specification (2026-07-28): https://modelcontextprotocol.io/specification/2026-07-28
 // - MCP Apps overview: https://modelcontextprotocol.io/extensions/apps/overview
 // - MCP Inspector: https://modelcontextprotocol.io/docs/2026-07-28/tools/inspector

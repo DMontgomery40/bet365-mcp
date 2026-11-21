@@ -10,6 +10,8 @@ This private repository owns the Grok connector profile, registration evidence a
 
 The internal dev host is not reachable from external SaaS by assumption. Do not replace a Vercel connector URL until the private dev service is live and an authorized client has verified it. An external-facing connector needs a separate reviewed ingress and product approval. Custom connector and marketplace acceptance remain unverified.
 
+Grok calls the server from xAI's cloud. grok.com rejects localhost and private-network addresses (https://docs.x.ai/grok/connectors/custom-mcp-tunneling, checked 2026-11-21) and xAI offers no private tunnel, so testing needs a public URL. The endpoint sends text only: Grok Bot's changelog names "MCP App" cards (https://x.ai/changelog/bot) and grok.com shows "connector apps", but neither has been tried with this server. How Grok differs from Claude and ChatGPT, and what this server does about each difference, is in mcp-core's `docs/per-lab.md`.
+
 `profile.json` records the intended route and status. `assets/` contains full-wordmark square icons at 192 and 512 px; the [approved internal master asset](https://gitlab.com/hillsidetech/digital-transformation/agentops/brand-assets) is still awaiting access, so the current files are provisional. The detailed size and source record is in [mcp-core's brand notes](https://gitlab.com/hillsidetech/innovation/bet365-mcp/mcp-core/-/blob/main/docs/brand-assets.md).
 
 ## Plugin package

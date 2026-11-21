@@ -2,6 +2,28 @@
 
 Research for the bet365 MCP server. Current as of **2026-11-20**. Every claim has a source URL. Undated claude.com/docs pages were fetched on 2026-11-20. Support-center articles carry their own `dateModified`. Anything I inferred rather than read is marked **INFERRED**. This document gives facts, options and trade-offs; it doesn't recommend a decision.
 
+## Corrections and additions, 21 November 2026
+
+Checked against the vendor pages on 21 November 2026. The side-by-side view of all three labs is now `docs/per-lab.md`; protocol and package detail is in `mcp-protocol.md` and `plugin-formats.md` (both 2026-11-21).
+
+**Corrected in this note** (each marked "corrected 2026-11-21" where it stands):
+
+1. §1.3, the INFERRED line that a user's **Always allow** can remove the prompt for a destructive tool. It is now documented: "Claude asks the user to approve a tool before the tool runs, unless the user's saved choice, such as **Always allow**, or the conversation's permission setting already applies to the call." ([App tools](https://claude.com/docs/connectors/building/mcp-apps/app-tools)). The review checklist still says "destructive tools always prompt" ([review criteria](https://claude.com/docs/connectors/building/review-criteria)); both pages are current.
+2. §4.6, "2.1.0 was released on GitHub 2026-11-10 but isn't tagged latest on npm", which read as if 2.1.0 were not on npm. The npm registry shows 2.1.0 published to npm on 2026-10-27, with `latest` still 2.0.4 and `release-2.0` 2.0.3 ([npm registry](https://registry.npmjs.org/@modelcontextprotocol/ext-apps), read 2026-11-21).
+
+**Still true when re-checked:** the Software Directory Policy §4.A text (modified 2026-10-27) and the review checklist line "Transfer money, cryptocurrency, or other financial assets" still disagree; MCP Apps surfaces and "Purchases through a connector's in-chat views aren't supported"; the hosted apps still name only the 2025 authorization specifications and still say nothing about elicitation or server `instructions`.
+
+**Not in this note, and now documented:**
+
+- **How Claude picks a connector.** "Claude can bring it into a conversation on its own when it fits what you're asking for—you don't have to name it every time." ([use connectors](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities), modified 2026-11-18). Each conversation has a **Tool access** mode: Auto (default), Always available, or On demand, where "Connectors aren't loaded until Claude searches for the right one based on your request." ([tool access](https://support.claude.com/en/articles/13730515-manage-claude-s-tool-access)). With two matching apps "Claude shows both and lets you pick." ([how Claude suggests apps](https://support.claude.com/en/articles/14730684-how-claude-suggests-connected-apps)).
+- **Claude Code reads server `instructions`.** "Only tool names and server instructions load at session start"; instructions and up-front tool descriptions are cut at 4,096 characters; `_meta["anthropic/alwaysLoad"]` loads a tool up front ([Claude Code MCP](https://code.claude.com/docs/en/mcp)). The hosted apps document nothing about `instructions`.
+- **Voice.** "In voice mode, Claude can use the tools you've connected" ([voice mode](https://support.claude.com/en/articles/11101966-use-voice-mode)).
+- **Scheduled tasks.** Cowork scheduled tasks use connectors and "run remotely"; "If you've set a connector tool to 'Always ask,' a scheduled task that uses it may wait for your answer or finish without the tool." ([scheduled tasks](https://support.claude.com/en/articles/13854387-schedule-recurring-tasks-in-claude-cowork)). No Claude surface has an Events mark in the MCP client matrix (`mcp-protocol.md` D3).
+- **Private networks.** "MCP tunnels are in research preview and are available to organizations on the Claude Enterprise plan by request." ([MCP tunnels](https://claude.com/docs/connectors/mcp-tunnels/overview)).
+- **Custom connectors by plan.** "Free users are limited to one custom connector."; "Installing connectors on mobile is currently in beta" ([custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp), [use connectors](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities)).
+- **Purchases outside cards.** "Before Claude books, buys, or reserves something on your behalf, it checks with you first." ([how Claude suggests apps](https://support.claude.com/en/articles/14730684-how-claude-suggests-connected-apps)).
+- **Skills over MCP.** No Anthropic page documents Claude loading skills served by a connector (`mcp-protocol.md` H6); skills reach Claude in plugins (`plugin-formats.md` §1).
+
 ---
 
 ## Summary
@@ -54,7 +76,7 @@ From [Submission](https://claude.com/docs/connectors/building/submission.md) and
 - **Annotations.** Policy §5.E: "MCP servers must provide all applicable annotations for their tools, in particular readOnlyHint, destructiveHint, and title." The review checklist says "`readOnlyHint: true` for read-only tools, and `destructiveHint: true` for tools that modify or delete data. These determine auto-permissions in Claude. Read-only tools can run without per-call confirmation, and destructive tools always prompt." [Review criteria](https://claude.com/docs/connectors/building/review-criteria.md)
   - The spec's annotation fields are `title`, `readOnlyHint` (default false), `destructiveHint` (default true), `idempotentHint` (default false), and `openWorldHint` (default true). They are hints, and clients must treat them as untrusted from untrusted servers. [MCP schema 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/schema.md)
   - Users can still set any tool to **Always allow**, **Needs approval**, or **Blocked** in the connector's tool permissions. [Get started with connectors](https://claude.com/docs/connectors/getting-started.md)
-  - **INFERRED:** "destructive tools always prompt" describes the default. A user's **Always allow** setting can remove the per-call prompt, so the review text and the permissions page don't fully agree.
+  - "destructive tools always prompt" describes the default. A user's **Always allow** setting can remove the per-call prompt: "Claude asks the user to approve a tool before the tool runs, unless the user's saved choice, such as **Always allow**, or the conversation's permission setting already applies to the call." ([App tools](https://claude.com/docs/connectors/building/mcp-apps/app-tools)). So the review text and the permissions pages don't fully agree. *(corrected 2026-11-21: was INFERRED, now documented)*
 - **Tool names.** "Tool names must be 64 characters or fewer" (Policy §5.C, review checklist). Separately, Claude Code drops tools whose full name `mcp__<server>__<tool>` exceeds 128 characters. [Claude Code MCP](https://code.claude.com/docs/en/mcp.md)
 - **Read and write in separate tools.** "A single tool that accepts both safe HTTP methods ... and unsafe methods ... is rejected. Don't ship a catch-all `api_request` tool." Splitting writes further into create, update and delete is preferred. [Review criteria](https://claude.com/docs/connectors/building/review-criteria.md)
 - **Descriptions.**
@@ -338,7 +360,7 @@ From the [Spec](https://github.com/modelcontextprotocol/ext-apps/blob/main/speci
 
 ### 4.6 SDK versions
 
-- `@modelcontextprotocol/ext-apps` on npm: `latest` = **2.0.4** (2026-10-27). 2.1.0 was released on GitHub 2026-11-10 but isn't tagged latest on npm. The 1.x line ends at **1.7.5** (2026-07-23). [npm registry](https://registry.npmjs.org/@modelcontextprotocol/ext-apps), [GitHub releases](https://github.com/modelcontextprotocol/ext-apps/releases)
+- `@modelcontextprotocol/ext-apps` on npm: `latest` = **2.0.4** (2026-10-27). 2.1.0 was published to npm on 2026-10-27 but isn't tagged `latest` (`release-2.0` is 2.0.3). *(corrected 2026-11-21: this read as if 2.1.0 were only a GitHub release of 2026-11-10; the npm registry shows it published there on 2026-10-27. The GitHub release date was not re-checked.)* The 1.x line ends at **1.7.5** (2026-07-23). [npm registry](https://registry.npmjs.org/@modelcontextprotocol/ext-apps), [GitHub releases](https://github.com/modelcontextprotocol/ext-apps/releases)
 - 1.x peers with `@modelcontextprotocol/sdk ^1.29.0`. 2.x peers with `@modelcontextprotocol/server|client|core ^2.0.0` and `zod ^4.2.0`. [npm registry](https://registry.npmjs.org/@modelcontextprotocol/ext-apps)
 - Claude's quickstart pins `@modelcontextprotocol/ext-apps@^1` "which pairs with the 1.x MCP SDK", and was verified with 1.7.5 plus `@modelcontextprotocol/sdk@1.30.1`. [Quickstart](https://claude.com/docs/connectors/building/mcp-apps/quickstart.md)
 
@@ -584,4 +606,4 @@ Source: [Plugin structure](https://claude.com/docs/plugins/build.md).
 - whether claude.ai honors `anthropic/requiresUserInteraction`
 - the exact wording of the portal's "financial transactions" acknowledgment, which is visible only inside the portal
 
-Testing a custom connector against claude.ai would answer the first two.
+Testing a custom connector against claude.ai would answer the first two. *(Re-checked 2026-11-21: the first two are still not documented for the hosted apps.)*
