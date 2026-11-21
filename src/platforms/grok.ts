@@ -18,6 +18,10 @@ export const grok: PlatformProfile = {
   auth: 'required',
   // auth: 'http-401-per-tool',     // once grok.com is confirmed to handle per-tool 401s
 
+  // Nothing documents grok.com acting on a 403 `insufficient_scope`, so everything is asked for once.
+  consent: 'all-at-sign-in',
+  // consent: 'step-up',
+
   // Text only for now. grok.com's release notes (2026-10-03) say connector apps now render in
   // answers, which has not been tested with this server in a signed-in account: switch to
   // 'mcp-apps' once it has. While this is 'none', Grok gets the occasional text offer of a betting
@@ -33,6 +37,6 @@ export const grok: PlatformProfile = {
     directory: 'grok.com Connectors (custom); Grok Bot marketplace (Grok listing "coming soon")',
     status: 'Prototype endpoint only. Customer and marketplace acceptance are unverified.',
     policy: 'AUP: regulated industries must comply with their regulations; no gambling-specific terms found.',
-    sources: ['https://x.ai/legal/acceptable-use-policy', 'https://docs.x.ai/docs/guides/tools/remote-mcp-tools'],
+    sources: ['https://x.ai/legal/acceptable-use-policy', 'https://docs.x.ai/developers/tools/remote-mcp'],
   },
 }

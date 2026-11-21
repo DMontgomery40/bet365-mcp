@@ -5,11 +5,12 @@ import { isBet365Error } from '../canonical/errors'
 import { PAGE_CSS } from '../auth/devServer'
 import { approve, decline, loadForConfirmation, type ApprovedKind, type Pending } from './confirm'
 import { outcomeOf, quoteState } from './quote'
-import { samePrice } from '../canonical/price'
+import { samePrice, showPrice } from '../canonical/price'
+import { oddsFormatOf } from '../oddsFormat'
 import { helplineFor } from '../jurisdiction'
 import { config, getProviders } from '../config'
 import { readDevBrowserId } from '../auth/devBrowser'
-import type { Bet, Quote } from '../canonical/schemas'
+import type { Bet, OddsFormat, Quote } from '../canonical/schemas'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const page = (body: string, status = 200) =>
@@ -20,9 +21,9 @@ const page = (body: string, status = 200) =>
 
 const row = (a: string, b: string) => `<div><span>${a}</span><span>${b}</span></div>`
 
-const slip = (q: Pick<Quote, 'legs' | 'betType' | 'betCount' | 'combinedPrice' | 'totalStake' | 'potentialReturn' | 'bonusBet'>) =>
-  `<div class="slip">${q.legs.map((l) => row(`${esc(l.label)}<br><small>${esc(l.eventName)}</small>`, esc(l.price.american))).join('')}
-${row(esc(q.betType === 'single' && q.betCount > 1 ? `${q.betCount} singles` : q.betType.replace(/_/g, ' ')) + (q.combinedPrice ? ` at ${esc(q.combinedPrice.american)}` : ''), '')}
+const slip = (q: Pick<Quote, 'legs' | 'betType' | 'betCount' | 'combinedPrice' | 'totalStake' | 'potentialReturn' | 'bonusBet'>, format: OddsFormat) =>
+  `<div class="slip">${q.legs.map((l) => row(`${esc(l.label)}<br><small>${esc(l.eventName)}</small>`, esc(showPrice(l.price, format)))).join('')}
+${row(esc(q.betType === 'single' && q.betCount > 1 ? `${q.betCount} singles` : q.betType.replace(/_/g, ' ')) + (q.combinedPrice ? ` at ${esc(showPrice(q.combinedPrice, format))}` : ''), '')}
 ${row(`Stake${q.bonusBet ? ' (bonus bet)' : ''}`, esc(q.totalStake.display ?? ''))}
 ${row('Potential return', esc(q.potentialReturn.display ?? ''))}</div>`
 
@@ -33,21 +34,23 @@ const helpline = (j: string | null | undefined) => {
 
 const note = '<div class="note"><strong>Development approval.</strong> On bet365 this step signs you in again and checks your location before anything is placed.</div>'
 
-async function describe(p: Pending) {
+async function describe(p: Pending, userId: string) {
+  // The same format the assistant read the slip back in: the customer approves what they were told.
+  const format = await oddsFormatOf({ userId }, getProviders())
   if (p.kind === 'bet') {
     // Prices as they are now, next to the quoted ones, so the customer approves what will be placed.
     const now = await getProviders().odds.resolveSelections(p.rec.quote.legs.map((l) => l.selectionId)).catch(() => new Map())
     // The same test approval uses, so the page never shows "unmoved" for a price that will be refused.
     const moved = p.rec.quote.legs.filter((l) => now.get(l.selectionId) && !samePrice(now.get(l.selectionId)!.selection.price, l.price))
     const policy = p.rec.pending?.priceChange === 'accept_better' ? 'If a price has moved in your favour it is placed at the new price; if it has moved against you, nothing is placed.' : 'If any price has moved, nothing is placed.'
-    const movedText = moved.length ? `<p class="bad">Prices have moved: ${moved.map((l) => `${esc(l.label)} now ${esc(now.get(l.selectionId)!.selection.price.american)} (quoted ${esc(l.price.american)})`).join('; ')}.</p>` : ''
-    return { title: 'Approve your bet', body: slip(p.rec.quote) + movedText + `<p style="font-size:13px">${policy}</p>`, jurisdiction: p.rec.jurisdiction }
+    const movedText = moved.length ? `<p class="bad">Prices have moved: ${moved.map((l) => `${esc(l.label)} now ${esc(showPrice(now.get(l.selectionId)!.selection.price, format))} (quoted ${esc(showPrice(l.price, format))})`).join('; ')}.</p>` : ''
+    return { title: 'Approve your bet', body: slip(p.rec.quote, format) + movedText + `<p style="font-size:13px">${policy}</p>`, jurisdiction: p.rec.jurisdiction }
   }
   if (p.kind === 'edit') {
     const r = p.req
     return {
       title: 'Approve your edit',
-      body: `<div class="slip">${row('Bet', esc(r.reference))}${row('Removing', esc(String(r.removeSelectionIds.length)) + ' leg(s)')}${r.keptLegs.map((l) => row(esc(l.label), esc(l.price.american))).join('')}${row('Stake carried over (cash-out value)', esc(r.offerAmount.display ?? ''))}${row('New potential return', esc(r.expectedReturn.display ?? ''))}</div><p>bet365 cashes the bet out and stakes its whole value on the legs you keep, at today's prices. If the value drops first, nothing happens.</p>`,
+      body: `<div class="slip">${row('Bet', esc(r.reference))}${row('Removing', esc(String(r.removeSelectionIds.length)) + ' leg(s)')}${r.keptLegs.map((l) => row(esc(l.label), esc(showPrice(l.price, format)))).join('')}${row('Stake carried over (cash-out value)', esc(r.offerAmount.display ?? ''))}${row('New potential return', esc(r.expectedReturn.display ?? ''))}</div><p>bet365 cashes the bet out and stakes its whole value on the legs you keep, at today's prices. If the value drops first, nothing happens.</p>`,
       jurisdiction: null,
     }
   }
@@ -102,7 +105,7 @@ export async function confirmGet(id: string, token: string, request: Request) {
     const { pending, claims } = await loadForConfirmation(id, token)
     const refused = refuseUnlessOwner(request, claims.u)
     if (refused) return refused
-    const d = await describe(pending)
+    const d = await describe(pending, claims.u)
     if (pending.kind === 'bet') {
       const state = quoteState(pending.rec)
       if (state === 'placed') return page(`<h1 class="ok">Bet placed</h1>${d.body}<p>You can go back to your assistant.</p>`)

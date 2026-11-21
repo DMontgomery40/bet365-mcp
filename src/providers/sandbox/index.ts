@@ -6,7 +6,7 @@
 // It is deliberately strict where production is strict: funds, limits, time-outs, idempotency,
 // price checks and cash-out offers all behave like the real thing would. It does not settle bets.
 import { Bet365Error } from '../../canonical/errors'
-import { addMoney, decimalOf, money, parlayDecimal, parlayPrice, parlayReturn, returnFor } from '../../canonical/price'
+import { addMoney, decimalOf, money, parlayDecimal, parlayPrice, parlayReturn, returnFor, showPrice } from '../../canonical/price'
 import type { Account, ActivitySummary, AssistantAllowance, Balance, Bet, BetType, Boost, BonusBet, CashOutOffer, Money, OddsFormat, Promotion, Quote, SaferGambling, Transaction } from '../../canonical/schemas'
 import { getStore, withLock } from '../../store'
 import { currencyFor, helplineFor } from '../../jurisdiction'
@@ -521,14 +521,15 @@ export class SandboxPromotions implements PromotionsProvider {
     await getStore().set(k.optins(c.userId), [...new Set([...optins, promotionId])])
     return { ...promo, optedIn: true }
   }
-  async applyBoost(_c: Caller, boostId: string, quote: Quote) {
+  async applyBoost(c: Caller, boostId: string, quote: Quote) {
     if (boostId.startsWith('BOOST-')) {
       const selectionId = boostId.slice(6)
       if (quote.betType !== 'single' || quote.legs.length !== 1 || quote.legs[0].selectionId !== selectionId) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'A Bet Boost applies to a single on its own selection.')
       if (quote.totalStake.minor > 5_000) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', `Bet Boost max stake is ${money(5_000, quote.totalStake.currency).display}.`)
       const boostedPrice = boostOf(quote.legs[0].price.decimal)
       const extra = returnFor(quote.totalStake, boostedPrice).minor - quote.potentialReturn.minor
-      return { id: boostId, description: `Bet Boost ${quote.legs[0].price.american} → ${boostedPrice.american}`, boostedPrice, extraReturn: money(Math.max(0, extra), quote.totalStake.currency) }
+      const format = (await new SandboxAccounts().getAccount(c)).oddsFormat
+      return { id: boostId, description: `Bet Boost ${showPrice(quote.legs[0].price, format)} → ${showPrice(boostedPrice, format)}`, boostedPrice, extraReturn: money(Math.max(0, extra), quote.totalStake.currency) }
     }
     if (boostId !== 'PROMO-PARLAY-BOOST') throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'That boost does not apply to this slip.')
     if (quote.betType !== 'parlay' || quote.legs.length < 2 || !quote.combinedPrice) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'Parlay Boost needs a parlay of 2 or more legs.')

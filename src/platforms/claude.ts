@@ -19,6 +19,12 @@ export const claude: PlatformProfile = {
   auth: 'http-401-per-tool',
   // auth: 'required',              // sign-in before any tool, if per-tool 401s misbehave on a surface
 
+  // Claude documents both halves of step-up consent (a `scope` on the 401, then a 403 for more),
+  // but it has not been tried with this server in a signed-in account, so the first sign-in still
+  // asks for everything. Switch once it has: asking for "place bets" up front is the weaker design.
+  consent: 'all-at-sign-in',
+  // consent: 'step-up',
+
   // MCP Apps render on web, Desktop, Cowork, iOS and Android. Claude Code shows text.
   widgets: 'mcp-apps',
 
@@ -32,6 +38,6 @@ export const claude: PlatformProfile = {
     directory: 'Claude Connectors Directory',
     status: 'Prototype only. Directory acceptance and any exception are unverified.',
     policy: 'Usage Policy has no industry ban; Software Directory Policy §4.A (human in the loop for financial transactions), §4.C (no ads or promotional vehicles), §1.B (high-risk use disclosure).',
-    sources: ['https://www.anthropic.com/legal/aup', 'https://support.claude.com/en/articles/11697096-anthropic-mcp-directory-policy'],
+    sources: ['https://www.anthropic.com/legal/aup', 'https://support.claude.com/en/articles/13145358-anthropic-software-directory-policy'],
   },
 }

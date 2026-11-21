@@ -21,5 +21,16 @@ export const WRITE_SCOPES: Scope[] = ['bets:place', 'bets:cashout', 'promotions:
 export const PREFERENCE_SCOPES: Scope[] = ['account:preferences']
 export const ALL_SCOPES = Object.keys(SCOPES) as Scope[]
 
+/** What a customer agrees to first under step-up consent: looking, and display preferences. Nothing that moves money. */
+export const FIRST_CONSENT_SCOPES: Scope[] = [...READ_SCOPES, ...PREFERENCE_SCOPES]
+
+/**
+ * The scopes to name in a sign-in or step-up challenge (PlatformProfile.consent 'step-up'): the
+ * first-consent set, whatever the customer has already granted, and what this call needs. A host
+ * may ask for exactly this list, so it must never be narrower than the token it replaces.
+ */
+export const scopesToAskFor = (needed: readonly string[], held: readonly string[] = []): string[] =>
+  ALL_SCOPES.filter((s) => FIRST_CONSENT_SCOPES.includes(s) || held.includes(s) || needed.includes(s))
+
 /** Write scopes get short-lived access tokens, and lapse from refreshes 12 hours after the grant (src/auth/devServer.ts). */
 export const ACCESS_TOKEN_TTL = { read: 3600, write: 900 }

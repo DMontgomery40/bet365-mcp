@@ -3,17 +3,22 @@
 import { CLIENT_CAPABILITIES_META_KEY, McpServer, inputRequired, type AuthInfo } from '@modelcontextprotocol/server'
 import { config, getProviders } from './config'
 import { TOOLS } from './tools'
-import { fail, type InputRequired, type ToolContext, type ToolResult } from './tools/define'
+import { fail, oddsFormatFor, type InputRequired, type ToolContext, type ToolResult } from './tools/define'
+import { ODDS_FORMAT_META_KEY } from './oddsFormat'
 import type { PlatformProfile } from './platforms/types'
 import { WIDGETS, widgetUri } from './widgets'
 import pkg from '../package.json'
 
-export const SERVER_INSTRUCTIONS = `Internal bet365 MCP prototype. Development responses use synthetic accounts; customer services are not connected.
-Tools model odds, bet slips, bets, Cash Out, offers, account balance and Responsible Gambling.
-Answer what the customer asks; don't push betting or promotions. Quote prices exactly as returned.
-Betting: quote_bet_slip prices a synthetic slip; place_bet only when the development user asks to place that exact quote, and they confirm it on this prototype's development page.
-Results include an availability block: when something isn't available where the customer is, say so plainly and point to bet365's own app.
-If the customer says gambling is causing them harm (not just asking for help with the app), use gambling_harm_support.`
+// Hosts differ in how much of this they use. ChatGPT's guidance is to keep the most important
+// details in the first 512 characters, so the rules that protect the customer come first and the
+// description of what the tools cover comes last (test/protocol.test.ts holds that order).
+export const SERVER_INSTRUCTIONS = `Internal bet365 MCP prototype with synthetic accounts; customer services are not connected.
+Answer what the customer asks; never push betting or promotions. Quote prices exactly as returned.
+If the customer says gambling is harming them, use gambling_harm_support.
+place_bet only when the customer asks to place that exact quote; they approve it on this prototype's development page, never in chat.
+If availability says something isn't offered where the customer is, say so and point to bet365's own app.
+Tools cover odds, bet slips, bets, Cash Out, a betting review, offers, the account and Responsible Gambling.
+Prices in tool text are already in the customer's odds format.`
 
 function truncate(r: ToolResult, max: number): ToolResult {
   const text = r.content.map((c) => c.text).join('\n')
@@ -71,7 +76,10 @@ export function buildServer(platform: PlatformProfile, auth?: AuthInfo): McpServ
         try {
           const r = await def.run(args as never, ctx)
           if (isInputRequired(r)) return toSdkInputRequired(r)
-          return truncate(r as ToolResult, platform.limits.maxResultChars)
+          const result = truncate(r as ToolResult, platform.limits.maxResultChars)
+          // A card draws prices from the structured result, which carries all three formats: tell it
+          // which one this customer reads. `_meta` goes to the card and is not part of the output schema.
+          return uri ? { ...result, _meta: { ...result._meta, [ODDS_FORMAT_META_KEY]: await oddsFormatFor(ctx) } } : result
         } catch (e) {
           return fail(e, platform)
         }

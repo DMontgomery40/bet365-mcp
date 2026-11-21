@@ -18,6 +18,10 @@ export const chatgpt: PlatformProfile = {
   auth: 'result-challenge',
   // auth: 'required',
 
+  // ChatGPT reads each tool's scopes from `securitySchemes` and asks for them when the tool is
+  // first used, so the HTTP step-up challenge does not apply here.
+  consent: 'all-at-sign-in',
+
   widgets: 'mcp-apps',
 
   toolMeta: (t) => {

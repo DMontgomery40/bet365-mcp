@@ -8,7 +8,7 @@ import { JURISDICTIONS } from '../jurisdiction'
 import { PLATFORMS } from '../platforms'
 import { createSandboxAccount, setSandboxAllowance } from '../providers/sandbox'
 import { getStore } from '../store'
-import { ACCESS_TOKEN_TTL, ALL_SCOPES, SCOPES, WRITE_SCOPES, type Scope } from './scopes'
+import { ACCESS_TOKEN_TTL, ALL_SCOPES, FIRST_CONSENT_SCOPES, SCOPES, WRITE_SCOPES, type Scope } from './scopes'
 import { readDevBrowserId, signDevBrowserId } from './devBrowser'
 import { pkceMatches, randomId, sign, verify } from './tokens'
 
@@ -19,6 +19,8 @@ const notFound = () => new Response('Not found', { status: 404 })
 
 export const MCP_PATHS = ['/mcp', '/mcp/claude', '/mcp/chatgpt', '/mcp/grok']
 const resources = () => MCP_PATHS.map((p) => config.baseUrl + p)
+/** The platform profile served at a resource URL (https://host/mcp/claude → claude). */
+const platformForResource = (resource: string) => Object.values(PLATFORMS).find((pf) => resource === (pf.id === 'generic' ? config.mcpUrl : `${config.mcpUrl}/${pf.id}`))
 
 /**
  * The endpoint a token is for when the client sent no resource indicator. Tokens stay bound to
@@ -62,7 +64,9 @@ export function protectedResourceMetadata(path: string) {
   return json({
     resource,
     authorization_servers: [config.issuer],
-    scopes_supported: ALL_SCOPES,
+    // Hosts ask for everything listed here when a challenge names no scopes, so under step-up
+    // consent this is the first-consent set and the write scopes are asked for when first needed.
+    scopes_supported: platformForResource(resource)?.consent === 'step-up' ? FIRST_CONSENT_SCOPES : ALL_SCOPES,
     bearer_methods_supported: ['header'],
     resource_name: 'bet365',
     resource_documentation: config.baseUrl,

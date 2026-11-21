@@ -18,6 +18,14 @@ export interface PlatformProfile {
    *  - 'required': every request needs a token.
    */
   auth: 'http-401-per-tool' | 'result-challenge' | 'required'
+  /**
+   * What the customer is asked to agree to, and when:
+   *  - 'all-at-sign-in': one consent screen listing every scope, including placing bets.
+   *  - 'step-up': the first sign-in asks only to look (read scopes and display preferences). The
+   *    first call that needs more gets HTTP 403 `insufficient_scope` naming the scope, and the host
+   *    sends the customer back to agree to that one thing. Needs a host that acts on the 403.
+   */
+  consent: 'all-at-sign-in' | 'step-up'
   /** Widgets: MCP Apps UI resources, optionally with legacy aliases, or none (text only). */
   widgets: 'mcp-apps' | 'none'
   /** Set when the platform's own rules don't allow this connector; the endpoint then refuses with this reason. */

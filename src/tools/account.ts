@@ -1,12 +1,12 @@
 // Account, balance, promotions and safer gambling.
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
-import { moneyFromMajor } from '../canonical/price'
+import { moneyFromMajor, showPrice } from '../canonical/price'
 import { Account, ActivitySummary, AssistantAllowance, Availability, Balance, BonusBet, Helpline, OddsFormat, Promotion, SaferGambling, Transaction, TransactionType } from '../canonical/schemas'
 import { sportFromText } from '../canonical/sports'
 import { helplineFor, rule, timeZoneFor } from '../jurisdiction'
 import { audit } from '../betting/quote'
-import { availabilityFor, defineTool, ok, requireCaller } from './define'
+import { availabilityFor, defineTool, oddsFormatFor, ok, requireCaller } from './define'
 import { sign, verify } from '../auth/tokens'
 import { Suggestion, bettingReviewSuggestion, quietSuggestions, stopSuggestions as stopOffers, suggestionLine } from '../suggestions'
 
@@ -88,7 +88,9 @@ export const optInPromotion = defineTool({
     if (!promo) throw new Bet365Error('NOT_FOUND', 'No promotion with that id is available to this account.')
     // Promotions carry terms, so the customer agrees to them, not the model: an in-chat form the
     // host shows them (bound to this exact request by a signed requestState), or bet365 itself.
-    const form = !!(ctx.clientCapabilities?.elicitation as Record<string, unknown> | undefined)?.form
+    // A client that declares `elicitation: {}` with no modes supports forms (the older way of saying it).
+    const elicitation = ctx.clientCapabilities?.elicitation as Record<string, unknown> | undefined
+    const form = !!elicitation && (!!elicitation.form || Object.keys(elicitation).length === 0)
     if (!form) {
       const url = ctx.providers.account.links(caller).account
       const message = `Opt in to ${promo.title} on bet365: ${promo.terms.url ?? url} . Key terms: ${promo.terms.summary}`
@@ -286,7 +288,8 @@ export const getPromotionTerms = defineTool({
     const promo = (await ctx.providers.promotions.listPromotions(caller, {})).find((p) => p.id === args.promotionId)
     if (!promo) throw new Bet365Error('NOT_FOUND', 'No promotion with that id.')
     const t = promo.terms
-    return ok({ promotion: promo }, `${promo.title}: ${promo.description} ${t.summary}${t.minOdds ? ` Minimum odds ${t.minOdds.american}.` : ''}${t.maxStake ? ` Maximum stake ${t.maxStake.display}.` : ''}${t.expiresAt ? ` Ends ${t.expiresAt.slice(0, 10)}.` : ''}${t.url ? ` Full terms: ${t.url}` : ''}`)
+    const format = await oddsFormatFor(ctx)
+    return ok({ promotion: promo }, `${promo.title}: ${promo.description} ${t.summary}${t.minOdds ? ` Minimum odds ${showPrice(t.minOdds, format)}.` : ''}${t.maxStake ? ` Maximum stake ${t.maxStake.display}.` : ''}${t.expiresAt ? ` Ends ${t.expiresAt.slice(0, 10)}.` : ''}${t.url ? ` Full terms: ${t.url}` : ''}`)
   },
 })
 
@@ -302,7 +305,8 @@ export const listBonusBets = defineTool({
   async run(_args, ctx) {
     const caller = requireCaller(ctx, 'promotions:read')
     const bonusBets = await ctx.providers.promotions.listBonusBets(caller)
-    return ok({ bonusBets }, bonusBets.length ? bonusBets.map((b) => `${b.amount.display}${b.expiresAt ? `, expires ${b.expiresAt.slice(0, 10)}` : ''}${b.minOdds ? `, min odds ${b.minOdds.american}` : ''} (stake not returned) [${b.id}]`).join('\n') : 'No bonus bets.')
+    const format = await oddsFormatFor(ctx)
+    return ok({ bonusBets }, bonusBets.length ? bonusBets.map((b) => `${b.amount.display}${b.expiresAt ? `, expires ${b.expiresAt.slice(0, 10)}` : ''}${b.minOdds ? `, min odds ${showPrice(b.minOdds, format)}` : ''} (stake not returned) [${b.id}]`).join('\n') : 'No bonus bets.')
   },
 })
 

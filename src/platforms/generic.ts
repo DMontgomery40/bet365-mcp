@@ -7,6 +7,8 @@ export const generic: PlatformProfile = {
   name: 'Any MCP host',
   tools: ALL_TOOLS,
   auth: 'http-401-per-tool',
+  consent: 'all-at-sign-in',
+  // consent: 'step-up',           // first sign-in asks only to look; write scopes are asked for when first needed
   widgets: 'mcp-apps',
   limits: { maxToolNameLength: 64, maxResultChars: 150_000 },
   oauthRedirectUris: [],

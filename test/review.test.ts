@@ -39,7 +39,7 @@ test('settled bets can be paged to the end and narrowed by sport, result and dat
 
   // Each line of text carries the price, the stake, how it ended and the id.
   const text = (await call(c, 'list_bets', { status: 'settled', limit: 3 })).content[0].text
-  assert.match(text, /^H\d+ \w+: .+ at [+-]\d+, stake £[\d.]+, (won|lost|void|cashed out).*placed \d{4}-\d\d-\d\d \[H\w+\]/)
+  assert.match(text, /^H\d+ \w+: .+ at \d+\/\d+, stake £[\d.]+, (won|lost|void|cashed out).*placed \d{4}-\d\d-\d\d \[H\w+\]/)
   assert.match(text, /There may be more: call again with cursor "\S+\|\S+"/)
   assert.match((await call(c, 'list_bets', { status: 'settled', cursor: 'page 2' })).content[0].text, /not one this server issued/)
   // Every bet in the list can be looked up, the synthetic season included.

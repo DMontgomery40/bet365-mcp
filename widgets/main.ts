@@ -12,8 +12,20 @@ const when = (e: Any) =>
     ? `<span class="live">LIVE${e.inPlay?.score ? ` ${e.inPlay.score.away}-${e.inPlay.score.home}` : ''}</span>`
     : esc(e.kickoff ?? new Date(e.startsAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))
 
+// Prices arrive in all three formats; the server says which one this customer reads (the tool
+// result's `_meta`, see src/oddsFormat.ts). Decimal until told: it reads the same everywhere.
+let oddsFormat = 'decimal'
+const FORMAT_KEY = 'com.bet365/oddsFormat'
+const odds = (p?: Any) => {
+  if (!p) return ''
+  if (oddsFormat === 'american' && p.american) return esc(p.american)
+  if (oddsFormat === 'fractional' && p.fractional) return esc(p.fractional)
+  const s = String(p.decimal)
+  return esc(/\.\d{2,}$/.test(s) ? s : Number(p.decimal).toFixed(2))
+}
+
 const pill = (s: Any) =>
-  `<button class="pill${s.status !== 'open' ? ' off' : ''}" data-say="${esc(s.label)}" ${s.status !== 'open' ? 'disabled' : ''}><span>${esc(s.name)}</span><b>${esc(s.price.american)}</b></button>`
+  `<button class="pill${s.status !== 'open' ? ' off' : ''}" data-say="${esc(s.label)}" ${s.status !== 'open' ? 'disabled' : ''}><span>${esc(s.name)}</span><b>${odds(s.price)}</b></button>`
 
 const market = (m: Any) => `<section class="market"><h3>${esc(m.name)}${m.status !== 'open' ? ' <em>suspended</em>' : ''}</h3><div class="pills">${m.selections.map(pill).join('')}</div></section>`
 
@@ -49,8 +61,8 @@ const VIEWS: Record<string, (d: Any) => string> = {
     const q = d.quote ?? {}
     return (
       header('Bet slip', esc(q.betType === 'single' && q.betCount > 1 ? `${q.betCount} singles` : String(q.betType ?? '').replace(/_/g, ' '))) +
-      `<div class="slip">${(q.legs ?? []).map((l: Any) => `<div class="leg"><div><div class="teams">${esc(l.label)}</div><div class="sub">${esc(l.eventName)}</div></div><b>${esc(l.price.american)}</b></div>`).join('')}
-      ${q.combinedPrice ? `<div class="line"><span>Odds</span><b>${esc(q.combinedPrice.american)}</b></div>` : ''}
+      `<div class="slip">${(q.legs ?? []).map((l: Any) => `<div class="leg"><div><div class="teams">${esc(l.label)}</div><div class="sub">${esc(l.eventName)}</div></div><b>${odds(l.price)}</b></div>`).join('')}
+      ${q.combinedPrice ? `<div class="line"><span>Odds</span><b>${odds(q.combinedPrice)}</b></div>` : ''}
       <div class="line"><span>Stake${q.bonusBet ? ' (bonus bet)' : ''}</span><b>${money(q.totalStake)}</b></div>
       ${q.boost ? `<div class="line"><span>${esc(q.boost.description)}</span><b>+${money(q.boost.extraReturn)}</b></div>` : ''}
       <div class="line big"><span>Potential return</span><b>${money(q.potentialReturn)}</b></div></div>` +
@@ -71,7 +83,7 @@ const VIEWS: Record<string, (d: Any) => string> = {
     if (d.status && d.status !== 'placed' && !d.bet) return header('Bet') + `<p>${esc(d.message)}</p>`
     const b = d.bet
     if (!b) return header('Bet') + `<p>${esc(d.message)}</p>`
-    return header('Bet placed', `Ref ${esc(b.reference)}`) + `<div class="slip">${b.legs.map((l: Any) => `<div class="leg"><div class="teams">${esc(l.label)}</div><b>${esc(l.price.american)}</b></div>`).join('')}<div class="line"><span>Stake</span><b>${money(b.stake)}</b></div><div class="line big"><span>Potential return</span><b>${money(b.potentialReturn)}</b></div></div>`
+    return header('Bet placed', `Ref ${esc(b.reference)}`) + `<div class="slip">${b.legs.map((l: Any) => `<div class="leg"><div class="teams">${esc(l.label)}</div><b>${odds(l.price)}</b></div>`).join('')}<div class="line"><span>Stake</span><b>${money(b.stake)}</b></div><div class="line big"><span>Potential return</span><b>${money(b.potentialReturn)}</b></div></div>`
   },
 
   bets: (d) => {
@@ -125,7 +137,8 @@ const VIEWS: Record<string, (d: Any) => string> = {
     `<footer>Terms apply. Age limits vary by location. Gamble responsibly.</footer>`,
 }
 
-function render(data: Any | undefined, isError?: boolean) {
+function render(data: Any | undefined, isError?: boolean, meta?: Any) {
+  if (meta?.[FORMAT_KEY]) oddsFormat = meta[FORMAT_KEY]
   if (isError || data?.error) {
     root.innerHTML = header('bet365') + `<p class="notice">${esc(data?.error?.message ?? 'Something went wrong.')}</p>`
     return
@@ -148,7 +161,7 @@ function watchApproval(quoteId: string) {
       const s = (r.structuredContent ?? {}) as Any
       if (s.status && s.status !== 'pending_approval') {
         clearInterval(approvalTimer)
-        render(s)
+        render(s, false, r._meta)
       }
     } catch {
       // A check that fails just means we try again at the next one.
@@ -166,11 +179,12 @@ root.addEventListener('click', (e) => {
   else if (t.dataset.say) void sendMessage(`Add ${t.dataset.say} to a bet slip`)
   else if (t.dataset.event && kind === 'events')
     void callTool('get_event_markets', { eventId: t.dataset.event }).then((r) => {
+      if (r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY]
       root.innerHTML = VIEWS.event((r.structuredContent ?? {}) as Any)
     })
 })
 
-on('ui/notifications/tool-result', (r: Any) => render(r?.structuredContent, r?.isError))
+on('ui/notifications/tool-result', (r: Any) => render(r?.structuredContent, r?.isError, r?._meta))
 root.innerHTML = header('bet365', 'Loading…')
 if (window.parent !== window) void connect({ name: 'bet365', version: '0.1.0' }).catch(() => {})
 

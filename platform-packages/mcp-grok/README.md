@@ -15,4 +15,4 @@ The internal dev host is not reachable from external SaaS by assumption. Do not 
 ## Review sources
 
 - https://x.ai/legal/acceptable-use-policy
-- https://docs.x.ai/docs/guides/tools/remote-mcp-tools
+- https://docs.x.ai/developers/tools/remote-mcp

@@ -1,11 +1,12 @@
 // Odds tools: work logged out, pre-match and in-play. They never suggest a bet; they answer.
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
-import { Availability, Event, Market, MarketType } from '../canonical/schemas'
+import { showPrice } from '../canonical/price'
+import { Availability, Event, Market, MarketType, type OddsFormat, type Price } from '../canonical/schemas'
 import { sportFromText } from '../canonical/sports'
 import { teamMatches } from '../lib/names'
 import { timeZoneFor } from '../jurisdiction'
-import { availabilityFor, defineTool, ok, type ToolContext } from './define'
+import { availabilityFor, defineTool, oddsFormatFor, ok, type ToolContext } from './define'
 
 const kickoff = (iso: string, tz = 'UTC') =>
   new Date(iso).toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
@@ -16,9 +17,9 @@ const EventRow = Event.extend({
 })
 
 /** A selection as text: the name, the price and the id quote_bet_slip takes. Text-only hosts bet from this. */
-export const selectionText = (s: { name: string; price: { american: string }; id: string; status?: string }) => `${s.name} ${s.price.american}${s.status && s.status !== 'open' ? ' (suspended)' : ''} [${s.id}]`
+export const selectionText = (s: { name: string; price: Price; id: string; status?: string }, format: OddsFormat) => `${s.name} ${showPrice(s.price, format)}${s.status && s.status !== 'open' ? ' (suspended)' : ''} [${s.id}]`
 /** One market as a line of text. */
-export const marketLine = (m: z.infer<typeof Market>, name = m.name) => `${name}${m.status !== 'open' ? ' (suspended)' : ''}: ` + m.selections.map(selectionText).join(', ')
+export const marketLine = (m: z.infer<typeof Market>, format: OddsFormat, name = m.name) => `${name}${m.status !== 'open' ? ' (suspended)' : ''}: ` + m.selections.map((s) => selectionText(s, format)).join(', ')
 /** What a signed-in customer can't do here, said in the text as well as in the availability block. */
 const availabilityNote = (ctx: ToolContext, a: z.infer<typeof Availability>) => (ctx.caller && a.reasons.length ? `\n${a.reasons.join(' ')}` : '')
 const TEXT_MARKETS = 20
@@ -69,11 +70,12 @@ export const searchEvents = defineTool({
     const rows = await Promise.all(
       events.map(async (e) => ({ ...e, kickoff: kickoff(e.startsAt, tz), headline: (await odds.getMarkets(e.id, { types: HEADLINE })).filter((m) => m.isMainLine !== false) })),
     )
+    const format = await oddsFormatFor(ctx)
     const text = rows.length
       ? rows
           .map((e) => {
             const ml = e.headline.find((m) => m.type === 'moneyline' || m.type === 'result_1x2')
-            const prices = ml ? ' ' + ml.selections.map(selectionText).join(', ') : ''
+            const prices = ml ? ' ' + ml.selections.map((s) => selectionText(s, format)).join(', ') : ''
             return `${e.name} (${e.league.name}, ${e.status === 'in_play' ? 'LIVE' : e.kickoff}) [${e.id}]${prices}`
           })
           .join('\n')
@@ -116,7 +118,8 @@ export const getEventMarkets = defineTool({
     const tz = timeZoneFor(availability.jurisdiction)
     // Main lines unless alternates were asked for; the text says when it leaves markets out.
     const shown = markets.filter((m) => args.includeAlternates || m.isMainLine !== false)
-    const lines = shown.slice(0, TEXT_MARKETS).map((m) => marketLine(m))
+    const format = await oddsFormatFor(ctx)
+    const lines = shown.slice(0, TEXT_MARKETS).map((m) => marketLine(m, format))
     if (shown.length > TEXT_MARKETS) lines.push(`…and ${shown.length - TEXT_MARKETS} more markets. Ask for specific marketTypes, or use search_markets or get_player_props.`)
     const live = event.status === 'in_play' ? `LIVE${event.inPlay?.score ? ` ${event.away.name} ${event.inPlay.score.away}-${event.inPlay.score.home} ${event.home.name}` : ''}` : kickoff(event.startsAt, tz)
     const stale = event.status === 'in_play' && !odds.capabilities.inPlayPrices ? ' In-play prices are not available from the connected odds service, so these markets are suspended.' : ''
@@ -167,7 +170,8 @@ export const getPlayerProps = defineTool({
         { player: null, event: null, markets: [], didYouMean, priceRegion: odds.priceRegion, note: 'bet365 lists no props for that player in upcoming games right now.' },
         didYouMean.length ? `No exact match. Did you mean: ${didYouMean.join(', ')}?` : 'bet365 lists no props for that player in upcoming games right now.',
       )
-    const lines = hit.markets.map((m) => marketLine(m))
+    const format = await oddsFormatFor(ctx)
+    const lines = hit.markets.map((m) => marketLine(m, format))
     const tz = timeZoneFor((await availabilityFor(ctx.caller, ctx.providers)).jurisdiction)
     return ok(
       { player: hit.player, event: { ...hit.event, kickoff: kickoff(hit.event.startsAt, tz) }, markets: hit.markets, didYouMean: [], priceRegion: odds.priceRegion },

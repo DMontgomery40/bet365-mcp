@@ -1,7 +1,7 @@
 // Price and money arithmetic. A price is exact in one of its three formats (`Price.exact`): payouts
 // are calculated from that format with integer arithmetic, and the other two are rounded for
 // display. Money is integer minor units, so payouts never drift by a cent.
-import type { Money, Price } from './schemas'
+import type { Money, OddsFormat, Price } from './schemas'
 
 const round = (n: number, dp: number) => Math.round(n * 10 ** dp) / 10 ** dp
 
@@ -94,6 +94,18 @@ export function parsePrice(text: string): Price | null {
   } catch {
     return null
   }
+}
+
+/**
+ * A price as one customer reads it: in the odds format their account is set to. Every line of text
+ * and every card shows prices through this, so a customer never approves a price in a format they
+ * don't use. Decimal shows at least two places (2.50), and more where the price has them (1.925).
+ */
+export function showPrice(p: Price, format: OddsFormat): string {
+  if (format === 'american') return p.american
+  if (format === 'fractional') return p.fractional ?? fractionalFromDecimal(p.decimal)
+  const s = String(p.decimal)
+  return /\.\d{2,}$/.test(s) ? s : p.decimal.toFixed(2)
 }
 
 // ── Exact arithmetic ─────────────────────────────────────────────────────────

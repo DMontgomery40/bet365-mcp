@@ -2,12 +2,13 @@
 // for widgets and models, a short text summary, and errors that can't be mistaken for success.
 import type * as z from 'zod'
 import { Bet365Error, ERROR_CODES, isBet365Error, type ErrorCode } from '../canonical/errors'
-import type { Availability } from '../canonical/schemas'
+import type { Availability, OddsFormat } from '../canonical/schemas'
 import { config, getProviders } from '../config'
 import { availability } from '../jurisdiction'
 import type { Caller, Providers } from '../providers/types'
 import type { Scope } from '../auth/scopes'
 import type { PlatformProfile } from '../platforms/types'
+import { oddsFormatOf } from '../oddsFormat'
 
 export interface ToolContext {
   caller: Caller | null
@@ -18,6 +19,8 @@ export interface ToolContext {
   /** Answers to an earlier input-required round, and the state the server attached to it. */
   inputResponses?: Record<string, unknown>
   requestState?: string
+  /** Filled by oddsFormatFor the first time a tool asks. */
+  oddsFormat?: OddsFormat
 }
 
 export interface ToolResult {
@@ -100,6 +103,11 @@ export async function availabilityFor(caller: Caller | null, providers: Provider
   // A verified location outside the account's jurisdiction wins: rules follow where the customer is.
   const jurisdiction = location.verified && location.jurisdiction ? location.jurisdiction : account.jurisdiction
   return availability({ jurisdiction, locationVerified: location.verified, accountBlocked: blocked, appLink: providers.account.links(caller).account })
+}
+
+/** The odds format this caller reads prices in (their account's; decimal when not signed in), looked up once per call. */
+export async function oddsFormatFor(ctx: ToolContext): Promise<OddsFormat> {
+  return (ctx.oddsFormat ??= await oddsFormatOf(ctx.caller, ctx.providers))
 }
 
 export const noteFor = (a: Availability) => (a.reasons.length ? ` ${a.reasons.join(' ')}` : '')

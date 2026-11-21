@@ -2,8 +2,8 @@
 // the customer approves, on bet365 (see src/betting/confirm.ts).
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
-import { money, moneyFromMajor, parlayReturn, returnFor } from '../canonical/price'
-import { Availability, Bet, CashOutOffer, PriceChangePolicy, Quote, QuoteRequest } from '../canonical/schemas'
+import { money, moneyFromMajor, parlayReturn, returnFor, showPrice } from '../canonical/price'
+import { Availability, Bet, CashOutOffer, PriceChangePolicy, Quote, QuoteRequest, type OddsFormat } from '../canonical/schemas'
 import { sportFromText } from '../canonical/sports'
 import { sign, verify } from '../auth/tokens'
 import { buildQuote, claimQuote, loadQuote, quoteState, recoverPlacement, saveQuote, audit } from '../betting/quote'
@@ -12,24 +12,24 @@ import { checkEdit, loadEditRequest, newEditId, saveEditRequest, type EditReques
 import { getStore } from '../store'
 import { Suggestion, bettingReviewSuggestion, suggestionLine } from '../suggestions'
 import type { Caller } from '../providers/types'
-import { availabilityFor, defineTool, ok, requireCaller, type InputRequired, type ToolContext, type ToolResult } from './define'
+import { availabilityFor, defineTool, oddsFormatFor, ok, requireCaller, type InputRequired, type ToolContext, type ToolResult } from './define'
 
-const describeQuote = (q: Quote) => {
-  const legs = q.legs.map((l) => `${l.label} ${l.price.american}`).join(' + ')
+const describeQuote = (q: Quote, format: OddsFormat) => {
+  const legs = q.legs.map((l) => `${l.label} ${showPrice(l.price, format)}`).join(' + ')
   const kind = q.betType === 'single' ? (q.betCount > 1 ? `${q.betCount} singles` : 'Single') : q.betType.replace(/_/g, ' ')
-  const price = q.combinedPrice ? ` at ${q.combinedPrice.american}` : ''
+  const price = q.combinedPrice ? ` at ${showPrice(q.combinedPrice, format)}` : ''
   return `${kind}: ${legs}${price}. Stake ${q.totalStake.display}${q.bonusBet ? ' (bonus bet)' : ''}, returns ${q.potentialReturn.display}${q.boost ? ` including ${q.boost.description}` : ''}.`
 }
 
 const words = (s: string) => s.replace(/_/g, ' ')
 
 /** A bet in one line of text, with the id the next call needs. */
-const betLine = (b: Bet) => {
+const betLine = (b: Bet, format: OddsFormat) => {
   const outcome =
     b.status === 'open' || b.status === 'pending' || b.status === 'partially_cashed_out'
       ? `${words(b.status)}, returns ${b.potentialReturn.display}${b.cashOut?.available ? ', cash out available' : ''}`
       : `${words(b.status)}${b.returned?.minor ? `, returned ${b.returned.display}` : ''}`
-  return `${b.reference} ${words(b.betType)}: ${b.legs.map((l) => l.label).join(' + ')}${b.price ? ` at ${b.price.american}` : ''}, stake ${(b.originalStake ?? b.stake).display}, ${outcome}, placed ${b.placedAt.slice(0, 10)} [${b.betId}]`
+  return `${b.reference} ${words(b.betType)}: ${b.legs.map((l) => l.label).join(' + ')}${b.price ? ` at ${showPrice(b.price, format)}` : ''}, stake ${(b.originalStake ?? b.stake).display}, ${outcome}, placed ${b.placedAt.slice(0, 10)} [${b.betId}]`
 }
 
 /** Find a bet by its id or by the reference on the customer's receipt (which is what they read out). */
@@ -83,7 +83,7 @@ export const quoteBetSlip = defineTool({
   async run(args, ctx) {
     const rec = await buildQuote(ctx.caller, args, ctx.providers)
     const availability = await availabilityFor(ctx.caller, ctx.providers)
-    const readBack = describeQuote(rec.quote)
+    const readBack = describeQuote(rec.quote, await oddsFormatFor(ctx))
     const extra = rec.quote.warnings.length ? ` ${rec.quote.warnings.join(' ')}` : ''
     const blocked = ctx.caller && !availability.can[rec.quote.legs.some((l) => l.inPlay) ? 'place_in_play' : 'place_pre_match'] ? ` Placing this through an assistant is not available here: ${availability.reasons.join(' ')}` : ''
     return ok({ quote: rec.quote, readBack, availability }, `${readBack}${extra}${blocked} Quote ${rec.quote.quoteId}, valid until ${rec.quote.expiresAt}.`)
@@ -138,7 +138,7 @@ export const placeBet = defineTool({
     if (!allowance.enabled || allowance.paused)
       throw new Bet365Error('ASSISTANT_STAKE_CAP', `Betting through assistants is ${allowance.paused ? 'paused' : 'off'} for this account. The customer can change that in bet365${allowance.manageUrl ? `: ${allowance.manageUrl}` : ''}.`)
 
-    const readBack = describeQuote(rec.quote)
+    const readBack = describeQuote(rec.quote, await oddsFormatFor(ctx))
     if (!rec.pending) {
       rec.pending = { idempotencyKey: `quote:${rec.quote.quoteId}`, priceChange: args.priceChange ?? 'reject', channel: `assistant:${ctx.platform.id}`, requestedAt: new Date().toISOString() }
       rec.quote = { ...rec.quote, status: 'pending_approval' }
@@ -292,7 +292,8 @@ export const listBets = defineTool({
     const bets = await ctx.providers.betting.listBets(caller, { status, limit, from: when(args.from, 'from'), to: when(args.to, 'to'), after: readCursor(args.cursor), sport: sportFromText(args.sport), result: args.result })
     const nextCursor = bets.length === limit ? betCursor(bets.at(-1)!) : undefined
     const suggestion = await bettingReviewSuggestion(ctx)
-    const text = bets.length ? bets.map(betLine).join('\n') + (nextCursor ? `\nThere may be more: call again with cursor "${nextCursor}".` : '') : `No ${status === 'all' ? '' : status + ' '}bets${args.from || args.to || args.sport || args.result || args.cursor ? ' matching that' : ''}.`
+    const format = await oddsFormatFor(ctx)
+    const text = bets.length ? bets.map((b) => betLine(b, format)).join('\n') + (nextCursor ? `\nThere may be more: call again with cursor "${nextCursor}".` : '') : `No ${status === 'all' ? '' : status + ' '}bets${args.from || args.to || args.sport || args.result || args.cursor ? ' matching that' : ''}.`
     return ok({ bets, nextCursor, suggestion }, text + suggestionLine(suggestion))
   },
 })

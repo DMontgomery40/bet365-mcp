@@ -289,7 +289,8 @@ test('a host that passes only the text of results can price, place and check a p
   assert.deepEqual([e1, e2], ['E1', 'E2'])
   const markets1 = (await call(c, 'get_event_markets', { eventId: e1 })).content[0].text
   const markets2 = (await call(c, 'get_event_markets', { eventId: e2 })).content[0].text
-  const pick = (text: string, name: string) => new RegExp(`${name} [+-]\\d+ \\[([^\\]]+)\\]`).exec(text)![1]
+  // A GB account reads fractional odds, so that is how the text prices them.
+  const pick = (text: string, name: string) => new RegExp(`${name} \\d+/\\d+ \\[([^\\]]+)\\]`).exec(text)![1]
   const legs = [pick(markets1, 'Broncos'), pick(markets2, 'Steelers')]
   assert.deepEqual(legs, ['E1|ml|home', 'E2|ml|away'])
   const quote = (await call(c, 'quote_bet_slip', { betType: 'parlay', legs: legs.map((selectionId) => ({ selectionId })), stake: 10 })).content[0].text

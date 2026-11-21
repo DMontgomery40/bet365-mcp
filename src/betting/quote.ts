@@ -2,12 +2,13 @@
 // placing only ever takes a quote id, so nothing the model says later can change what is bet.
 // Placement happens in one place, `executeQuote`, after the customer has confirmed.
 import { Bet365Error, isBet365Error, type ErrorCode } from '../canonical/errors'
-import { decimalOf, money, moneyFromMajor, parlayDecimal, parlayPrice, parlayReturn, returnFor, samePrice, shorterThan } from '../canonical/price'
-import type { Bet, BetType, Money, Price, Quote, QuoteRequest, QuotedLeg } from '../canonical/schemas'
+import { decimalOf, money, moneyFromMajor, parlayDecimal, parlayPrice, parlayReturn, returnFor, samePrice, shorterThan, showPrice } from '../canonical/price'
+import type { Bet, BetType, Money, OddsFormat, Price, Quote, QuoteRequest, QuotedLeg } from '../canonical/schemas'
 import { config } from '../config'
 import { getStore, withLock } from '../store'
 import type { Caller, Providers, ResolvedSelection } from '../providers/types'
 import { availabilityFor } from '../tools/define'
+import { DEFAULT_ODDS_FORMAT, oddsFormatOf } from '../oddsFormat'
 
 export interface QuoteRecord {
   quote: Quote
@@ -194,7 +195,7 @@ export async function buildQuote(caller: Caller | null, req: QuoteRequest, p: Pr
     if (bb.betTypes && !bb.betTypes.includes(req.betType)) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', `This bonus bet can't be used on a ${req.betType.replace(/_/g, ' ')}.`)
     // Compared at the true prices, not the rounded ones shown.
     const trueOdds = req.betType === 'parlay' ? parlayDecimal(legs.map((l) => l.price)) : combinedPrice ? decimalOf(combinedPrice) : undefined
-    if (bb.minOdds && trueOdds !== undefined && trueOdds < decimalOf(bb.minOdds) - 1e-9) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', `This bonus bet needs odds of ${bb.minOdds.american} or longer.`)
+    if (bb.minOdds && trueOdds !== undefined && trueOdds < decimalOf(bb.minOdds) - 1e-9) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', `This bonus bet needs odds of ${showPrice(bb.minOdds, await oddsFormatOf(caller, p))} or longer.`)
     totalStake = bb.amount
     bonusBet = { id: bb.id, amount: bb.amount, stakeReturned: bb.stakeReturned }
     if (payout) potentialReturn = payout(bb.amount)
@@ -379,7 +380,7 @@ async function placeClaimed(quoteId: string, caller: Caller, p: Providers): Prom
   // A teaser's lines and price come from bet365's teaser table, not from the live legs, so only
   // the state of its events and markets is checked here; bet365 prices it again when it is placed.
   const teaser = rec.quote.betType === 'teaser'
-  const legs = await recheckLegs(rec.quote.legs, rec.pending.priceChange, p, { lines: !teaser, prices: !teaser })
+  const legs = await recheckLegs(rec.quote.legs, rec.pending.priceChange, p, { lines: !teaser, prices: !teaser }, await oddsFormatOf(caller, p))
   const inPlay = legs.some((l) => l.inPlay)
   // A slip of several bets (singles, a round robin, a system) was priced as a whole at the quoted
   // prices. Any move, even a better one, would leave its total out of step: quote it again.
@@ -428,6 +429,8 @@ export async function recheckLegs(
   priceChange: 'reject' | 'accept_better',
   p: Providers,
   check: { lines: boolean; prices: boolean } = { lines: true, prices: true },
+  /** The format to name moved prices in: the customer's. */
+  format: OddsFormat = DEFAULT_ODDS_FORMAT,
 ): Promise<{ leg: QuotedLeg; inPlay: boolean; moved?: string }[]> {
   const current = await p.odds.resolveSelections(quoted.map((l) => l.selectionId))
   const out: { leg: QuotedLeg; inPlay: boolean; moved?: string }[] = []
@@ -445,7 +448,7 @@ export async function recheckLegs(
       throw new Bet365Error('PRICE_CHANGED', `The line moved: ${l.label} is now ${c.selection.label}. Quote again to see it.`)
     let moved: string | undefined
     if (check.prices && !samePrice(c.selection.price, l.price)) {
-      moved = `${l.label}: ${l.price.american} → ${c.selection.price.american}`
+      moved = `${l.label}: ${showPrice(l.price, format)} → ${showPrice(c.selection.price, format)}`
       moves.push(moved)
       if (priceChange === 'reject' || shorterThan(c.selection.price, l.price)) throw new Bet365Error('PRICE_CHANGED', `Prices moved: ${moves.join('; ')}. Quote again to see the new prices.`)
     }

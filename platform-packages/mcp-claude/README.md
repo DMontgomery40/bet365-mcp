@@ -15,4 +15,4 @@ The internal dev host is not reachable from external SaaS by assumption. Do not 
 ## Review sources
 
 - https://www.anthropic.com/legal/aup
-- https://support.claude.com/en/articles/11697096-anthropic-mcp-directory-policy
+- https://support.claude.com/en/articles/13145358-anthropic-software-directory-policy

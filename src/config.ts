@@ -5,6 +5,7 @@
 //   BET365_ACCOUNT_PROVIDER   sandbox  | internal        account, balance, bets, promos, limits, location
 //   ODDS_FEED_URL             base URL of the dev odds feed (dev-feed only)
 //   PUBLIC_BASE_URL           exact internal corporate dev origin
+//   MCP_ALLOWED_ORIGINS       hostnames of browser-based MCP clients allowed to call /mcp (see src/http/mcp.ts)
 //   AUTH_ISSUER               OAuth authorization server. Unset: the built-in development sign-in.
 //   AUTH_SIGNING_SECRET       HMAC secret for development tokens, quote links and request state
 //   CONFIRMATION_MODE         url | form | app            how customers confirm bets (see src/tools/confirm.ts)
