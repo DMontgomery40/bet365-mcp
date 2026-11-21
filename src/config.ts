@@ -11,11 +11,14 @@
 //   CHATGPT_UI_DOMAIN         the dedicated HTTPS origin OpenAI gives ChatGPT cards (`_meta.ui.domain`); unset: none sent
 //   ASSISTANT_MAX_STAKE       per-bet stake cap through assistants, major units (default 1000)
 //   ASSISTANT_DAILY_STAKE     daily total cap through assistants, major units (default 2500)
+//   RATE_LIMIT_READS_PER_MINUTE    calls to read-only tools per signed-in customer a minute (default 120)
+//   RATE_LIMIT_WRITES_PER_MINUTE   calls to every other tool per signed-in customer a minute (default 20)
 //   ASSISTANT_SUGGESTIONS     on | off | a list of kinds (betting_review,team_news): the occasional offers (see src/suggestions.ts)
 //   SUGGESTION_BETTING_REVIEW_TEXT   the wording of the betting review offer
 //   SUGGESTION_TEAM_NEWS_TEXT        the wording of the team news offer
 //   BET365_APP_URL            bet365's own site/app, for deep links
-//   KV_REST_API_URL / _TOKEN  approved Redis REST store for quotes, idempotency and the sandbox
+//   KV_REST_API_URL / _TOKEN  approved Redis REST store for quotes, idempotency, rate limits and the sandbox
+//                             (required in production with real accounts; see configProblems)
 import { DevFeedOdds } from './providers/dev-feed/odds'
 import { resolveSigningSecret } from './auth/devSecret'
 import { InternalAccounts, InternalAlerts, InternalBetting, InternalLocation, InternalOdds, InternalPromotions, InternalSaferGambling } from './providers/internal'
@@ -23,6 +26,7 @@ import { SandboxAccounts, SandboxBetting, SandboxLocation, SandboxPromotions, Sa
 import { SandboxAlerts } from './providers/sandbox/alerts'
 import { accountProviderMode, oddsProviderMode } from './providers/mode'
 import { allowedDeploymentHost } from './http/siteAccess'
+import { MEMORY_STORE_WARNING, memoryStoreInProduction } from './store'
 import type { AccountLinks, Providers } from './providers/types'
 
 const env = (name: string, fallback?: string) => process.env[name]?.trim() || fallback
@@ -36,6 +40,16 @@ function stakeCap(name: string, fallback: string): number {
   if (!/^\d+(\.\d{1,2})?$/.test(raw) || !(Number(raw) > 0))
     throw new Error(`${name} must be a plain positive amount such as 1000, with no commas or currency signs (got "${raw}")`)
   return Math.round(Number(raw) * 100)
+}
+
+/**
+ * A rate limit from the environment: calls a minute, a whole number above 0. Like a stake cap, a
+ * value that doesn't read as one (or 0) stops the tools with an error rather than lifting the limit.
+ */
+function perMinute(name: string, fallback: string): number {
+  const raw = env(name, fallback)!
+  if (!/^\d+$/.test(raw) || !(Number(raw) > 0)) throw new Error(`${name} must be a whole number of calls a minute above 0, such as ${fallback} (got "${raw}")`)
+  return Number(raw)
 }
 
 export const config = {
@@ -63,6 +77,10 @@ export const config = {
   },
   get usingDevAuth() {
     return !env('AUTH_ISSUER')
+  },
+  /** Whether the built-in development sign-in works: without AUTH_ISSUER, and never in front of real accounts. */
+  get devSignIn() {
+    return this.usingDevAuth && this.accountProvider !== 'internal'
   },
   get signingSecret() {
     return resolveSigningSecret(process.env.AUTH_SIGNING_SECRET, process.env.NODE_ENV)
@@ -92,6 +110,13 @@ export const config = {
   get dailyStakeMinor() {
     return stakeCap('ASSISTANT_DAILY_STAKE', '2500')
   },
+  /** Rate limits per signed-in customer (see `src/server.ts`). Read-only tools get a larger budget. */
+  get readsPerMinute() {
+    return perMinute('RATE_LIMIT_READS_PER_MINUTE', '120')
+  },
+  get writesPerMinute() {
+    return perMinute('RATE_LIMIT_WRITES_PER_MINUTE', '20')
+  },
   /**
    * Which occasional offers exist on hosts without cards: `on` (all of them), `off` (none), or a
    * comma-separated list of kinds. A name that isn't a kind is ignored, so a typo offers less, never more.
@@ -117,14 +142,30 @@ export const config = {
 /** Settings that would stop the server working properly, for the health check. */
 export function configProblems(): string[] {
   const problems: string[] = []
-  for (const read of [() => config.maxStakeMinor, () => config.dailyStakeMinor, () => config.chatgptUiDomain])
+  for (const read of [() => config.maxStakeMinor, () => config.dailyStakeMinor, () => config.chatgptUiDomain, () => config.readsPerMinute, () => config.writesPerMinute])
     try {
       read()
     } catch (e) {
       problems.push((e as Error).message)
     }
+  if (realAccountsWithoutSharedStore())
+    problems.push(`${MEMORY_STORE_WARNING} With real accounts (BET365_ACCOUNT_PROVIDER=internal) a lost idempotency record could place a bet twice, so betting, cash out and Edit Bet are refused until a shared store is configured.`)
+  if (config.usingDevAuth && config.accountProvider === 'internal')
+    problems.push('AUTH_ISSUER is not set and BET365_ACCOUNT_PROVIDER is internal: the development sign-in is switched off in front of real accounts, so nobody can sign in. Set AUTH_ISSUER to bet365\'s issuer.')
   return problems
 }
+
+/** Settings that work but lose something, for the health check. They don't change its status. */
+export function configWarnings(): string[] {
+  return memoryStoreInProduction() && config.accountProvider !== 'internal' ? [MEMORY_STORE_WARNING] : []
+}
+
+/**
+ * Production with real accounts and only the in-memory store. Money actions depend on idempotency
+ * records surviving a restart and being shared between instances; without that a retried call
+ * could act twice, so `place_bet`, `cash_out`, `edit_bet` and `set_auto_cash_out` refuse.
+ */
+export const realAccountsWithoutSharedStore = () => config.accountProvider === 'internal' && memoryStoreInProduction()
 
 export function bet365Links(): AccountLinks {
   const app = env('BET365_APP_URL', 'https://www.bet365.com')!

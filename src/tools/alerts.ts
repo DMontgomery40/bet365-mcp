@@ -12,7 +12,7 @@
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
 import { decimalOf, moneyFromMajor, parsePrice, showPrice } from '../canonical/price'
-import { Alert, AlertEvent, AlertKind } from '../canonical/schemas'
+import { Alert, AlertEvent, AlertKind, type OddsFormat } from '../canonical/schemas'
 import type { NewAlert } from '../providers/types'
 import type { Scope } from '../auth/scopes'
 import { audit } from '../betting/quote'
@@ -46,6 +46,14 @@ const alertScopes = (args: { kind?: AlertKind }): Scope[] => (args.kind !== unde
 const refuse = (message: string): never => {
   throw new Bet365Error('ALERT_NOT_AVAILABLE', message)
 }
+
+/**
+ * An alert as the customer reads it now. A price alert's description was written in the odds format
+ * of the day it was set ("... reaches <price> or longer"); its target is shown again in the account's
+ * current format, from `price`. Every description shown or returned goes through here.
+ */
+const asShown = (a: Alert, format: OddsFormat): Alert =>
+  a.kind === 'price' && a.price ? { ...a, description: a.description.replace(/ reaches \S+ or longer$/, ` reaches ${showPrice(a.price, format)} or longer`) } : a
 
 const sameAlert = (a: Alert, b: NewAlert) =>
   (a.status === 'active' || a.status === 'paused') && a.kind === b.kind && a.betId === b.betId && a.selectionId === b.selectionId && a.eventId === b.eventId &&
@@ -118,6 +126,9 @@ export const createAlert = defineTool({
         const amount = moneyFromMajor(args.amount!, bet.stake.currency)
         if (amount.minor >= bet.potentialReturn.minor) refuse(`Bet ${bet.reference} returns ${bet.potentialReturn.display} if it wins, so its cash out value can't reach ${amount.display}.`)
         const offer = await betting.getCashOutOffer(caller, bet.betId)
+        // Not on offer now, it may never be again (a suspended market, a bet type without cash out),
+        // and the alert would wait for nothing.
+        if (!offer.available) refuse(`Cash out isn't available on bet ${bet.reference} right now.${offer.reason ? ` ${offer.reason.replace(/\.?$/, '.')}` : ''} An alert on its value might never go off, so no alert was set.`)
         if (offer.available && offer.amount && offer.amount.minor >= amount.minor) refuse(`The cash out value of bet ${bet.reference} is already ${offer.amount.display}. No alert was set.`)
         input = { kind: 'cash_out_value', description: `The cash out value of bet ${bet.reference} reaches ${amount.display}`, betId: bet.betId, amount, expiresAt }
       }
@@ -137,10 +148,11 @@ export const createAlert = defineTool({
       return { alert: await alerts.createAlert(caller, input), alreadySet: false }
     }, ALERT_LOCK_SECONDS)
     if (made.alreadySet) {
-      const message = `Already set: ${made.alert.description}. bet365 will tell the customer by ${alerts.delivery}. [${made.alert.alertId}]`
-      return ok({ alert: made.alert, alreadySet: true, delivery: alerts.delivery, message }, message)
+      const alert = asShown(made.alert, format)
+      const message = `Already set: ${alert.description}. bet365 will tell the customer by ${alerts.delivery}. [${alert.alertId}]`
+      return ok({ alert, alreadySet: true, delivery: alerts.delivery, message }, message)
     }
-    const alert = made.alert
+    const alert = asShown(made.alert, format)
     await audit(caller, 'alert_created', { alertId: alert.alertId, kind: alert.kind })
     const message = `Alert set: ${alert.description}. bet365 will tell the customer once, by ${alerts.delivery}; nothing is posted here. [${alert.alertId}]`
     return ok({ alert, alreadySet: false, delivery: alerts.delivery, message }, message)
@@ -170,8 +182,8 @@ export const listAlerts = defineTool({
     const since = new Date(sinceMs).toISOString()
     // Alerts about bets only for a connection that may see bets.
     const visible = (kind: AlertKind) => !aboutABet(kind) || canSeeBets(ctx)
-    const [all, log, kinds] = await Promise.all([alerts.listAlerts(caller), alerts.getAlertLog(caller, { since, limit: 50 }), alerts.kindsFor(caller)])
-    const mine = all.filter((a) => visible(a.kind))
+    const [all, log, kinds, format] = await Promise.all([alerts.listAlerts(caller), alerts.getAlertLog(caller, { since, limit: 50 }), alerts.kindsFor(caller), oddsFormatFor(ctx)])
+    const mine = all.filter((a) => visible(a.kind)).map((a) => asShown(a, format))
     const triggered = log.filter((e) => visible(e.kind))
     const waiting = mine.filter((a) => a.status === 'active' || a.status === 'paused')
     const text = [
@@ -198,6 +210,7 @@ export const deleteAlert = defineTool({
     if (!alert || (aboutABet(alert.kind) && !canSeeBets(ctx))) return ok({ removed: false, message: 'There is no alert with that id, so there was nothing to remove.' }, 'There is no alert with that id, so there was nothing to remove.')
     await alerts.deleteAlert(caller, alert.alertId)
     await audit(caller, 'alert_deleted', { alertId: alert.alertId })
-    return ok({ removed: true, message: `Removed: ${alert.description}.` }, `Removed: ${alert.description}.`)
+    const { description } = asShown(alert, await oddsFormatFor(ctx))
+    return ok({ removed: true, message: `Removed: ${description}.` }, `Removed: ${description}.`)
   },
 })

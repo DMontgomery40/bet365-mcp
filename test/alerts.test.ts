@@ -5,6 +5,10 @@ import assert from 'node:assert/strict'
 import { EVERYTHING, PLATFORMS, approveLink, call, connect, customer, getStore, install, odds, placed, reset, sandbox, tokenFor } from './helpers'
 import { InternalAlerts } from '../src/providers/internal'
 
+// Some tests here set more alerts in a second than one customer may make changes in a minute. The
+// rate limit is not what they test (test/hardening.test.ts does), so it is set out of their way.
+process.env.RATE_LIMIT_WRITES_PER_MINUTE = '1000'
+
 const START = odds.events.map((e) => e.startsAt)
 beforeEach(() => {
   reset()
@@ -253,4 +257,37 @@ test('an alert on hold counts as already set, and creating one holds the lock lo
   } finally {
     store.setIfAbsent = setIfAbsent
   }
+})
+
+test("a waiting price alert is shown in the account's odds format of today, wherever its description appears", async () => {
+  await customer('a20', 'GB')
+  const c = await everything('a20')
+  const set = await call(c, 'create_alert', { kind: 'price', selectionId: 'E1|ml|away', price: '6/1' })
+  assert.match(set.structuredContent!.alert.description, / reaches 6\/1 or longer$/)
+  // The customer switches to decimal: the description written in fractional is shown in decimal.
+  await call(c, 'set_odds_format', { format: 'decimal' })
+  const listed = await call(c, 'list_alerts')
+  assert.match(listed.content[0].text, /\nWaiting:\nLas Vegas Raiders to win \(Las Vegas Raiders @ Denver Broncos\) reaches 7\.00 or longer \[AL\w+\]/)
+  assert.equal(listed.structuredContent!.alerts[0].description, 'Las Vegas Raiders to win (Las Vegas Raiders @ Denver Broncos) reaches 7.00 or longer')
+  const again = await call(c, 'create_alert', { kind: 'price', selectionId: 'E1|ml|away', price: '7.0' })
+  assert.equal(again.structuredContent!.alreadySet, true)
+  assert.match(again.content[0].text, /^Already set: Las Vegas Raiders to win \(Las Vegas Raiders @ Denver Broncos\) reaches 7\.00 or longer\./)
+  assert.match(again.structuredContent!.alert.description, / reaches 7\.00 or longer$/)
+  await call(c, 'set_odds_format', { format: 'american' })
+  const removed = await call(c, 'delete_alert', { alertId: set.structuredContent!.alert.alertId })
+  assert.equal(removed.content[0].text, 'Removed: Las Vegas Raiders to win (Las Vegas Raiders @ Denver Broncos) reaches +600 or longer.')
+})
+
+test('a cash out alert is refused on a bet whose cash out is not on offer, with the reason', async () => {
+  await customer('a21')
+  const c = await everything('a21')
+  const bet = await placed(c, ['E1|ml|away'], 10)
+  // The selection drops out of the feed: the sandbox suspends cash out, as bet365 does.
+  delete odds.prices['E1|ml|away']
+  const r = await call(c, 'create_alert', { kind: 'cash_out_value', betId: bet.betId, amount: 15 })
+  assert.equal(r.isError, true)
+  assert.equal(r.content[0].text, `ALERT_NOT_AVAILABLE: Cash out isn't available on bet ${bet.reference} right now. A selection is suspended, so cash out is suspended for now. An alert on its value might never go off, so no alert was set.`)
+  assert.deepEqual((await alerts(c)).alerts, [])
+  // An alert on the bet settling doesn't depend on cash out, and can still be set.
+  assert.equal((await call(c, 'create_alert', { kind: 'bet_settled', betId: bet.betId })).isError, undefined)
 })

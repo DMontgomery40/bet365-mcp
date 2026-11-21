@@ -32,6 +32,8 @@ export const ERROR_CODES = {
   ALERT_NOT_AVAILABLE: 'That alert cannot be set on this account.',
   NOT_FOUND: 'Not found.',
   NOT_WIRED: 'This bet365 service is not connected yet.',
+  RATE_LIMITED: 'Too many requests from this account through the assistant. Nothing was done. Wait a moment and try again.',
+  RESULT_TOO_LARGE: 'The answer is too large to send. Ask for less: fewer events or markets, a shorter period, or a smaller limit.',
   UPSTREAM_UNAVAILABLE: 'bet365 did not answer. Try again shortly.',
 } as const
 

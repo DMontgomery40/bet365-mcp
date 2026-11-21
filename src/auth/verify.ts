@@ -35,6 +35,9 @@ async function verifyAccessToken(token: string): Promise<AuthInfo> {
     // token is refused.
     throw new OAuthError('invalid_token', 'Token verification for AUTH_ISSUER is not wired yet')
   }
+  // Development tokens never act on real accounts: with BET365_ACCOUNT_PROVIDER=internal and no
+  // AUTH_ISSUER the development sign-in is off, and a token it issued before is refused too.
+  if (!config.devSignIn) throw new OAuthError('invalid_token', 'Development sign-in is not accepted with real accounts')
   const claims = verify<AccessTokenClaims>(token)
   if (!claims || claims.typ !== 'access' || claims.iss !== config.issuer || typeof claims.sub !== 'string' || !claims.sub) throw new OAuthError('invalid_token', 'Invalid or expired token')
   return {

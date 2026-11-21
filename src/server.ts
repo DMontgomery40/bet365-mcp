@@ -9,7 +9,9 @@
 import { CLIENT_CAPABILITIES_META_KEY, McpServer, getOAuthProtectedResourceMetadataUrl, inputRequired, type AuthInfo } from '@modelcontextprotocol/server'
 import { EXTENSION_ID } from '@modelcontextprotocol/ext-apps/server'
 import { ALL_SCOPES } from './auth/scopes'
+import { Bet365Error } from './canonical/errors'
 import { config, getProviders } from './config'
+import { getStore } from './store'
 import { TOOLS } from './tools'
 import { fail, oddsFormatFor, type InputRequired, type ToolContext, type ToolResult } from './tools/define'
 import { ODDS_FORMAT_META_KEY } from './oddsFormat'
@@ -36,10 +38,47 @@ If availability says something isn't offered where the customer is, say so and p
 Tools cover odds, bet slips, bets, Cash Out, a betting review, alerts, offers, the account and Responsible Gambling.
 Prices in tool text are already in the customer's odds format. Set an alert only when the customer asks for one.`
 
-function truncate(r: ToolResult, max: number): ToolResult {
+/**
+ * Keeps a result within the platform's size, measured as a whole: the text plus the structured
+ * content as it is sent. Text can be trimmed. Structured content can't: part of a typed object
+ * would not match `outputSchema`, and cards would show it as if it were everything. So when the
+ * structured content is part of what is over, a look-up answers with a tool error asking for less.
+ * A tool that changes something has already acted by now, and an error would read as if it hadn't,
+ * so its result is sent as before, with only the text trimmed.
+ */
+function truncate(r: ToolResult, max: number, platform: PlatformProfile, readOnly: boolean): ToolResult {
   const text = r.content.map((c) => c.text).join('\n')
+  const structured = r.structuredContent ? JSON.stringify(r.structuredContent).length : 0
+  if (text.length + structured <= max) return r
+  if (structured && readOnly) return fail(new Bet365Error('RESULT_TOO_LARGE'), platform)
   if (text.length <= max) return r
   return { ...r, content: [{ type: 'text', text: text.slice(0, max - 40) + '\n…(trimmed; ask for less)' }] }
+}
+
+const MINUTE = 60_000
+
+/**
+ * Counts this call against the signed-in customer in a fixed one-minute window, with one budget
+ * for read-only tools and a smaller one for the rest. Over budget: a tool error, not HTTP 429, so
+ * the model can read it and tell the customer how long to wait. Only signed-in calls are counted:
+ * every call arrives from the AI host's servers, so without a customer there is nothing to tell
+ * one person from another. A store that fails while counting lets the call through: the limiter
+ * must never be what stops a customer. A budget that doesn't parse throws (see `src/config.ts`).
+ */
+async function overRateLimit(userId: string, readOnly: boolean): Promise<Bet365Error | null> {
+  const budget = readOnly ? config.readsPerMinute : config.writesPerMinute
+  const now = Date.now()
+  const window = Math.floor(now / MINUTE)
+  let count: number
+  try {
+    count = await getStore().incr(`rate:${readOnly ? 'read' : 'write'}:${userId}:${window}`, MINUTE / 1000)
+  } catch (e) {
+    console.error('[bet365-mcp] rate limit not counted: the store failed', e)
+    return null
+  }
+  if (count <= budget) return null
+  const wait = Math.ceil(((window + 1) * MINUTE - now) / 1000)
+  return new Bet365Error('RATE_LIMITED', `Too many ${readOnly ? 'requests' : 'changes'} from this account through the assistant this minute. Nothing was done. Try again in ${wait} second${wait === 1 ? '' : 's'}.`, { retryAfterSeconds: wait })
 }
 
 const isInputRequired = (r: unknown): r is InputRequired => !!r && typeof r === 'object' && 'inputRequired' in r
@@ -132,9 +171,11 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
           requestState: typeof sdkCtx?.mcpReq?.requestState === 'function' ? sdkCtx.mcpReq.requestState() : sdkCtx?.mcpReq?.requestState,
         }
         try {
+          const limited = caller ? await overRateLimit(caller.userId, def.annotations.readOnlyHint) : null
+          if (limited) return fail(limited, platform)
           const r = await def.run(args as never, ctx)
           if (isInputRequired(r)) return toSdkInputRequired(r)
-          const result = truncate(r as ToolResult, platform.limits.maxResultChars)
+          const result = truncate(r as ToolResult, platform.limits.maxResultChars, platform, def.annotations.readOnlyHint)
           // A card reads prices from `structuredContent`, which holds all three formats; tell it
           // which format this customer uses via vendor-prefixed `_meta` (see `src/oddsFormat.ts`).
           return uri ? { ...result, _meta: { ...result._meta, [ODDS_FORMAT_META_KEY]: await oddsFormatFor(ctx) } } : result

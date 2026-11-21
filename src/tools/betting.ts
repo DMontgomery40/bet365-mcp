@@ -19,6 +19,7 @@ import { sign, verify } from '../auth/tokens'
 import { buildQuote, claimQuote, loadQuote, quoteState, recoverPlacement, saveQuote, audit } from '../betting/quote'
 import { confirmUrl, loadCashOutRequest, newCashOutRequest, pendingIndex, saveCashOutRequest, trackPending, type CashOutRequest } from '../betting/confirm'
 import { checkEdit, loadEditRequest, newEditId, saveEditRequest, type EditRequest } from '../betting/edit'
+import { realAccountsWithoutSharedStore } from '../config'
 import { getStore } from '../store'
 import { Suggestion, bettingReviewSuggestion, suggestionLine } from '../suggestions'
 import type { Caller } from '../providers/types'
@@ -51,6 +52,12 @@ export async function findBet(ctx: ToolContext, caller: Caller, idOrReference: s
   return (await betting.listBets(caller, { status: 'all', limit: 50 })).find((b) => b.reference.toUpperCase() === wanted) ?? null
 }
 const BetRef = z.string().min(1).max(100).describe('The bet id, or the bet reference from the receipt')
+
+/** Money actions refuse with real accounts and no shared store: a lost idempotency record could act twice (see `src/config.ts`). */
+function requireSharedStore() {
+  if (realAccountsWithoutSharedStore())
+    throw new Bet365Error('NOT_WIRED', "Betting, cash out and Edit Bet are switched off on this server until bet365 connects a shared store: without one, a repeated request could be acted on twice. Nothing was done. The customer can use bet365's own app.")
+}
 
 /**
  * Checks whether this request's client declared URL-mode elicitation in
@@ -141,6 +148,7 @@ export const placeBet = defineTool({
   widget: 'receipt',
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'bets:place')
+    requireSharedStore()
     const loaded = await loadQuote(args.quoteId)
     if (!loaded || (loaded.userId && loaded.userId !== caller.userId)) throw new Bet365Error('QUOTE_NOT_FOUND')
     if (!loaded.userId) throw new Bet365Error('QUOTE_NOT_FOUND', 'That quote was priced before signing in. Quote the slip again now that you are signed in.')
@@ -382,6 +390,7 @@ export const cashOut = defineTool({
   widget: 'bets',
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'bets:cashout')
+    requireSharedStore()
     const avail = await availabilityFor(caller, ctx.providers)
     if (!avail.can.cash_out) throw new Bet365Error('JURISDICTION_BLOCKED', avail.reasons.join(' '), { appLink: avail.appLink })
     const bet = await findBet(ctx, caller, args.betId)
@@ -483,6 +492,7 @@ export const editBet = defineTool({
   widget: 'bets',
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'bets:place')
+    requireSharedStore()
     // The call returning after the customer answered: report that request, don't start another.
     const resumed = resumedRequest(ctx, caller, 'edit_bet')
     let req = resumed ? await loadEditRequest(resumed) : null
@@ -531,6 +541,7 @@ export const setAutoCashOut = defineTool({
   widget: 'bets',
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'bets:cashout')
+    requireSharedStore()
     const avail = await availabilityFor(caller, ctx.providers)
     if (!avail.can.cash_out) throw new Bet365Error('JURISDICTION_BLOCKED', avail.reasons.join(' '))
     if (!ctx.providers.betting.setAutoCashOut) throw new Bet365Error('CASH_OUT_UNAVAILABLE', 'Auto Cash Out is not available from the connected betting service.')

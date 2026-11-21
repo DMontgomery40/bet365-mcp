@@ -4,13 +4,17 @@
 // backwards compatibility, RFC 8707 resource indicators, RFC 9207 `iss`, and rotating refresh
 // tokens) so AI hosts can connect before bet365's own login is wired. Creates synthetic accounts
 // and never asks for a password. With `AUTH_ISSUER` set, every authorization-server route returns
-// 404 (only `protectedResourceMetadata` stays active, pointing at `AUTH_ISSUER`).
+// 404 (only `protectedResourceMetadata` stays active, pointing at `AUTH_ISSUER`). So does each
+// route with real accounts (`BET365_ACCOUNT_PROVIDER=internal`) and no `AUTH_ISSUER`: a synthetic
+// sign-in must never reach a real account (`config.devSignIn`).
 // - MCP authorization (OAuth 2.1 + PKCE): https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#overview
 // - AS metadata (RFC 8414):
 //   https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/authorization-server-discovery#authorization-server-metadata-discovery
 // - Client ID Metadata Documents (CIMD):
 //   https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration#client-id-metadata-documents
 // - Issuer parameter (RFC 9207): https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#authorization-response-validation
+import dns from 'node:dns'
+import { isIP } from 'node:net'
 import { config } from '../config'
 import { JURISDICTIONS } from '../jurisdiction'
 import { PLATFORMS } from '../platforms'
@@ -19,6 +23,7 @@ import { getStore } from '../store'
 import { ACCESS_TOKEN_TTL, ALL_SCOPES, FIRST_CONSENT_SCOPES, SCOPES, WRITE_SCOPES, type Scope } from './scopes'
 import { readDevBrowserId, signDevBrowserId } from './devBrowser'
 import { pkceMatches, randomId, sign, verify } from './tokens'
+import { isPublicAddress } from './publicAddress'
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*', ...headers } })
@@ -62,7 +67,7 @@ export function defaultResourceFor(redirectUri: string): string {
  *   (RFC 9207 Section 2.3), and causes ChatGPT to use its static redirect URI (docs/research/mcp-protocol.md, B9, F-O3).
  */
 export function authorizationServerMetadata() {
-  if (!config.usingDevAuth) return notFound()
+  if (!config.devSignIn) return notFound()
   const b = config.baseUrl
   return json({
     issuer: config.issuer,
@@ -121,7 +126,7 @@ const okRedirect = (u: string) => {
 }
 
 export async function register(request: Request) {
-  if (!config.usingDevAuth) return notFound()
+  if (!config.devSignIn) return notFound()
   const body = (await request.json().catch(() => null)) as { redirect_uris?: string[]; client_name?: string } | null
   const uris = body?.redirect_uris
   if (!Array.isArray(uris) || !uris.length || !uris.every((u) => typeof u === 'string' && okRedirect(u)))
@@ -146,6 +151,47 @@ const publicHost = (h: string) =>
   !/^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[?::1\]?$|\[?f[cd][0-9a-f]{2}:)/i.test(h)
 
 /**
+ * Whether a client-supplied metadata URL may be fetched from inside the corporate network: HTTPS,
+ * no credentials in it, a host name rather than an IP literal, not a local-only name, and every
+ * address the name resolves to (IPv4 and IPv6) public (`isPublicAddress`).
+ *
+ * Resolving here and fetching after leaves a DNS-rebinding window: the name can answer with a public
+ * address now and a private one when `fetch` looks it up again. Closing it means connecting to the
+ * address checked here (pinning it). Node's built-in `fetch` does its own lookup; pinning it takes an
+ * undici `Agent`, passed as its `dispatcher`, that connects only to checked addresses. undici is not
+ * a dependency of this server, so the window is left open for the development sign-in.
+ */
+async function fetchableClientUrl(clientId: string): Promise<boolean> {
+  let url: URL
+  try {
+    url = new URL(clientId)
+  } catch {
+    return false
+  }
+  if (url.protocol !== 'https:' || url.username || url.password || isIP(url.hostname.replace(/^\[|\]$/g, '')) || !publicHost(url.hostname)) return false
+  const addresses = await dns.promises.lookup(url.hostname, { all: true, verbatim: true }).catch(() => [])
+  return addresses.length > 0 && addresses.every((a) => isPublicAddress(a.address))
+}
+
+/** The body as text, or null as soon as it passes `max` bytes: the rest is never read. */
+async function readUpTo(res: Response, max: number): Promise<string | null> {
+  const reader = res.body?.getReader()
+  if (!reader) return ''
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return new TextDecoder().decode(Buffer.concat(chunks))
+    size += value.byteLength
+    if (size > max) {
+      reader.cancel().catch(() => {})
+      return null
+    }
+    chunks.push(value)
+  }
+}
+
+/**
  * Resolves either a Client ID Metadata Document (`client_id` is an HTTPS URL; IETF draft
  * https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-00) or a
  * stateless signed DCR `client_id`. Per MCP CIMD requirements, the fetched document's `client_id`
@@ -154,13 +200,15 @@ const publicHost = (h: string) =>
  */
 async function resolveClient(clientId: string): Promise<ClientInfo | null> {
   if (/^https:\/\//.test(clientId)) {
-    if (!publicHost(new URL(clientId).hostname)) return null
+    // Only a URL that passed every check below when it was fetched is ever cached.
     const hit = cimdCache.get(clientId)
     if (hit && Date.now() - hit.at < 3600e3) return hit.info
     try {
+      if (!(await fetchableClientUrl(clientId))) return null
       const res = await fetch(clientId, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(5000), redirect: 'error' })
-      const text = await res.text()
-      if (text.length > 16_384) return null
+      if (!/^application\/([\w.-]+\+)?json\s*(;|$)/i.test(res.headers.get('content-type') ?? '')) return null
+      const text = await readUpTo(res, 16_384)
+      if (text === null) return null
       const doc = JSON.parse(text) as { client_id?: string; client_name?: string; redirect_uris?: string[] }
       if (doc.client_id !== clientId || !Array.isArray(doc.redirect_uris)) return null
       const info = { clientId, name: String(doc.client_name ?? new URL(clientId).hostname), redirectUris: doc.redirect_uris.filter(okRedirect) }
@@ -241,7 +289,7 @@ const PER_BET = [1000, 2500, 10000]
 const PER_DAY = [2500, 10000, 50000]
 
 export async function authorizePage(request: Request) {
-  if (!config.usingDevAuth) return notFound()
+  if (!config.devSignIn) return notFound()
   const url = new URL(request.url)
   const r = await readAuthzParams(url.searchParams)
   // Once the client and its redirect URI are trusted, an error goes back to the client with its
@@ -279,7 +327,7 @@ ${writes.includes('bets:place') ? `<label><input type="checkbox" name="allow_bet
 }
 
 export async function authorizeDecision(request: Request) {
-  if (!config.usingDevAuth) return notFound()
+  if (!config.devSignIn) return notFound()
   const form = await request.formData()
   const consent = verify<{ typ: string; p: Record<string, string>; n: string }>(String(form.get('csrf') ?? ''))
   const browserNonce = /(?:^|;\s*)consent_nonce=([\w-]+)/.exec(request.headers.get('cookie') ?? '')?.[1]
@@ -334,7 +382,7 @@ function issue(sub: string, clientId: string, scope: string, aud: string, grante
 }
 
 export async function token(request: Request) {
-  if (!config.usingDevAuth) return notFound()
+  if (!config.devSignIn) return notFound()
   const form = new URLSearchParams(await request.text())
   const grant = form.get('grant_type')
   if (grant === 'authorization_code') {
