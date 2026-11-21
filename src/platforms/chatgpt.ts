@@ -55,7 +55,8 @@ export const chatgpt: PlatformProfile = {
   // tools: ODDS_TOOLS,             // odds only
 
   // ChatGPT's mixed-auth flow is the opposite of Claude's: public tools declare `noauth`, account
-  // tools declare `oauth2` with scopes (and optional-auth tools declare both), and an
+  // tools declare `oauth2` with scopes (and optional-auth tools, every tool that shows a price
+  // among them, declare both), and an
   // unauthenticated call returns an `isError: true` tool result with `_meta["mcp/www_authenticate"]`
   // so ChatGPT opens the account-linking UI. OpenAI requires `error` and `error_description` in it;
   // it also carries `resource_metadata` (this endpoint's RFC 9728 metadata URL, from which ChatGPT
@@ -98,7 +99,7 @@ export const chatgpt: PlatformProfile = {
   // - `openai/widgetAccessible`: legacy OpenAI compatibility flag (default false) allowing cards to
   //   invoke `get_event_markets` and `get_bet_status` via `tools/call`; standard MCP Apps uses `_meta.ui.visibility`.
   toolMeta: (t) => {
-    const schemes = t.scope ? [{ type: 'oauth2', scopes: [t.scope] }] : t.optionalAuth ? [{ type: 'noauth' }, { type: 'oauth2', scopes: OPTIONAL_SCOPES[t.name] ?? [] }] : [{ type: 'noauth' }]
+    const schemes = t.scope ? [{ type: 'oauth2', scopes: [t.scope] }] : t.optionalAuth ? [{ type: 'noauth' }, { type: 'oauth2', scopes: OPTIONAL_SCOPES[t.name] ?? ['account:read'] }] : [{ type: 'noauth' }]
     return {
       securitySchemes: schemes, // only here: the SDK drops a top-level `securitySchemes` (see above)
       'openai/toolInvocation/invoking': INVOKING[t.name] ?? 'Checking bet365…',
@@ -142,6 +143,11 @@ const CARD_CALLS = new Set(['get_event_markets', 'get_bet_status'])
  * (`src/tools/lookup.ts`). stop_sports_cards reads nothing from the account: signed in, it keeps a
  * display choice against it, the kind of change `account:preferences` names (as set_odds_format
  * does), although it accepts any signed-in token so that saying no never needs more consent.
+ * Any other optional-auth tool gets `account:read`: those are the odds tools, which read the
+ * account's jurisdiction, verified location and odds format to decide whether prices may be shown
+ * and how (`priceAccess` in src/prices.ts). ChatGPT sends the token "based on the security schemes
+ * set on their tool metadata" (docs/research/openai.md §3.2): with `noauth` alone, a linked
+ * customer's call would arrive without it and be answered as if no one were signed in.
  */
 const OPTIONAL_SCOPES: Record<string, Scope[]> = {
   sports_lookup: ['account:read'],

@@ -99,6 +99,7 @@ export const searchMarkets = defineTool({
   output: z.object({ results: z.array(z.object({ event: Event, market: Market })), pricesWithheld: PricesWithheld.optional() }),
   annotations: READ,
   scope: null,
+  optionalAuth: true,
   async run(args, ctx) {
     const { odds } = ctx.providers
     // Every result is a market, so there is nothing to give without prices but the reason.
@@ -135,6 +136,7 @@ export const getFutures = defineTool({
   output: z.object({ markets: z.array(Market), priceRegion: z.string(), pricesWithheld: PricesWithheld.optional() }),
   annotations: READ,
   scope: null,
+  optionalAuth: true,
   async run(args, ctx) {
     const { odds } = ctx.providers
     const access = await priceAccess(ctx)
@@ -163,6 +165,7 @@ export const getPriceHistory = defineTool({
   output: z.object({ selectionId: z.string(), points: z.array(PricePoint), summary: z.string(), pricesWithheld: PricesWithheld.optional() }),
   annotations: READ,
   scope: null,
+  optionalAuth: true,
   async run(args, ctx) {
     const { odds } = ctx.providers
     const access = await priceAccess(ctx)
@@ -198,6 +201,7 @@ export const getAlternateLines = defineTool({
   output: z.object({ markets: z.array(Market), pricesWithheld: PricesWithheld.optional() }),
   annotations: READ,
   scope: null,
+  optionalAuth: true,
   widget: 'event',
   async run(args, ctx) {
     const access = await priceAccess(ctx)
@@ -282,6 +286,7 @@ export const getRacecard = defineTool({
   output: z.object({ race: Race, pricesWithheld: PricesWithheld.optional() }),
   annotations: READ,
   scope: null,
+  optionalAuth: true,
   async run(args, ctx) {
     const race = await racing(ctx).getRace(args.raceId)
     if (!race) throw new Bet365Error('NOT_FOUND', 'No race with that id.')

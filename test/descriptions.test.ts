@@ -301,9 +301,9 @@ test('ChatGPT: a tool that works signed out and does more signed in lists the sc
     assert.ok(scopes.length > 0, `${def.name} names its scopes`)
     for (const s of scopes) assert.ok((ALL_SCOPES as string[]).includes(s), `${def.name}: ${s}`)
   }
-  // Account tools keep their one scope; public tools stay noauth.
+  // Account tools keep their one scope; public tools with no prices stay noauth (every price tool is optional: test/access-fixes.test.ts).
   assert.deepEqual((tools.find((t) => t.name === 'get_balance')!._meta as any).securitySchemes, [{ type: 'oauth2', scopes: ['account:read'] }])
-  assert.deepEqual((tools.find((t) => t.name === 'search_events')!._meta as any).securitySchemes, [{ type: 'noauth' }])
+  assert.deepEqual((tools.find((t) => t.name === 'list_sports')!._meta as any).securitySchemes, [{ type: 'noauth' }])
 })
 
 test("Grok: Grok Bot's OAuth callback is allowed and selects /mcp/grok", () => {

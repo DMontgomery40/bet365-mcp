@@ -75,3 +75,22 @@ test("the development consent page shows the allowance in the chosen account's c
   assert.match(html, /<option value="GB">[^<]*GBP[^<]*<\/option>/, 'each location says its currency')
   assert.match(html, /<option value="IE">[^<]*EUR[^<]*<\/option>/)
 })
+
+test('ChatGPT: every tool that shows a price declares optional sign-in, so a linked customer\'s token reaches it; tools with no prices stay noauth', async () => {
+  // ChatGPT sends the token to a tool by its declared securitySchemes (docs/research/openai.md §3.2).
+  // A price tool read without it would skip the customer's jurisdiction, odds format and time zone.
+  const tools = (await (await connect({ platform: PLATFORMS.chatgpt })).listTools()).tools
+  const schemes = (name: string) => (tools.find((t) => t.name === name)!._meta as any).securitySchemes
+  for (const name of ['search_events', 'get_event_markets', 'get_player_props', 'search_markets', 'get_futures', 'get_price_history', 'get_alternate_lines', 'get_racecard'])
+    assert.deepEqual(schemes(name), [{ type: 'noauth' }, { type: 'oauth2', scopes: ['account:read'] }], name)
+  for (const name of ['list_sports', 'get_live_scores', 'list_race_meetings', 'convert_odds', 'calculate_returns']) assert.deepEqual(schemes(name), [{ type: 'noauth' }], name)
+  // Already optional, unchanged.
+  assert.deepEqual(schemes('sports_lookup'), [{ type: 'noauth' }, { type: 'oauth2', scopes: ['account:read'] }])
+})
+
+test('the other labs list the same tools with no securitySchemes of their own', async () => {
+  for (const platform of [PLATFORMS.claude, PLATFORMS.generic]) {
+    const tools = (await (await connect({ platform })).listTools()).tools
+    assert.equal((tools.find((t) => t.name === 'get_event_markets')!._meta as any)?.securitySchemes, undefined, platform.id)
+  }
+})

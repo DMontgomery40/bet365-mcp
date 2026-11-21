@@ -69,6 +69,7 @@ export const searchEvents = defineTool({
   output: z.object({ events: z.array(EventRow), priceRegion: z.string(), inPlayPrices: z.boolean(), availability: Availability, pricesWithheld: PricesWithheld.optional() }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: null,
+  optionalAuth: true,
   widget: 'events',
   async run(args, ctx) {
     const { odds } = ctx.providers
@@ -138,6 +139,7 @@ export const getEventMarkets = defineTool({
   }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: null,
+  optionalAuth: true,
   widget: 'event',
   async run(args, ctx) {
     const { odds } = ctx.providers
@@ -218,6 +220,7 @@ export const getPlayerProps = defineTool({
   }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: null,
+  optionalAuth: true,
   widget: 'props',
   async run(args, ctx) {
     const { odds } = ctx.providers
