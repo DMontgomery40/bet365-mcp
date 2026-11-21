@@ -157,3 +157,22 @@ test('a slip of several singles says no cash out on its receipt, as its offer do
   assert.equal(offer.available, false)
   assert.equal(bet.cashOut?.available, offer.available, 'the receipt offers a cash out the provider refuses')
 })
+
+// ── 5. A loss limit the sandbox confirms is a loss limit it keeps ───────────────────────────────
+
+test('a daily loss limit counts stakes less returns in the day, reports what is left, and stops a stake that could go over it', async () => {
+  await customer('l1')
+  const c = caller('l1')
+  await providers.saferGambling.restrict(c, { kind: 'limit', type: 'loss', period: 'day', amount: gbp(1_500) })
+  const assistant = await connect({ token: tokenFor('l1') })
+  const { p } = await quoteAndRequest(assistant, ['E1|ml|away'], 10)
+  const bet = (await approveLink(p.structuredContent!.approveUrl)).bet
+  const offer = await providers.betting.getCashOutOffer(c, bet.betId)
+  await providers.betting.cashOut(c, { betId: bet.betId, offerId: offer.offerId, idempotencyKey: 'l1-cash-out' })
+  const lost = 1_000 - offer.amount!.minor
+  assert.ok(lost > 0, 'cashed out for less than the stake')
+  const limit = (await providers.saferGambling.getStatus(c)).limits.find((l) => l.type === 'loss')!
+  assert.deepEqual([limit.used?.minor, limit.remaining?.minor], [lost, 1_500 - lost])
+  await assert.rejects(providers.saferGambling.assertCanBet(c, gbp(1_500 - lost + 1)), { code: 'LIMIT_REACHED', message: /daily loss limit/ })
+  await providers.saferGambling.assertCanBet(c, gbp(1_500 - lost))
+})

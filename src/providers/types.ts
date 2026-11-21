@@ -261,9 +261,16 @@ export type Restriction =
 
 export interface SaferGamblingProvider {
   getStatus(c: Caller): Promise<SaferGambling>
-  /** Throw SELF_EXCLUDED, TIMED_OUT or LIMIT_REACHED if this stake can't be bet now. */
+  /**
+   * Throw SELF_EXCLUDED, TIMED_OUT or LIMIT_REACHED if this stake can't be bet now: LIMIT_REACHED
+   * when it is over what is left of a wager limit, or of a loss limit (net losses over its period:
+   * the stake could be lost). getStatus gives each such limit's `used` and `remaining`.
+   */
   assertCanBet(c: Caller, stake: Money): Promise<void>
-  /** Tighten only: lower a limit or start a time-out. Raising limits stays in bet365's own app. */
+  /**
+   * Tighten only: lower a limit or start a time-out. Raising limits stays in bet365's own app.
+   * Every limit this confirms is enforced (assertCanBet and at commit, PlaceBetInput).
+   */
   restrict(c: Caller, r: Restriction): Promise<SaferGambling>
 }
 

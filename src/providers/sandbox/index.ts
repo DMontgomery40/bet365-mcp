@@ -787,11 +787,13 @@ export class SandboxSaferGambling implements SaferGamblingProvider {
     const s = await this.state(c)
     const a = await loadAccount(c)
     const stakes = await stakesOf(c.userId)
-    const limits = s.limits.map((l) => {
-      if (l.type !== 'wager' || !l.amount) return l
-      const used = stakedWithin(stakes, PERIOD_MS[l.period])
+    const limits = await Promise.all(s.limits.map(async (l) => {
+      if ((l.type !== 'wager' && l.type !== 'loss') || !l.amount) return l
+      // A loss limit counts net losses on the statement: stakes less returns in the period, so an
+      // open bet's stake counts as lost until it pays out.
+      const used = l.type === 'wager' ? stakedWithin(stakes, PERIOD_MS[l.period]) : Math.max(0, -(await new SandboxAccounts().getActivitySummary(c, l.period)).net.minor)
       return { ...l, used: money(used, a.currency), remaining: money(Math.max(0, l.amount.minor - used), a.currency) }
-    })
+    }))
     const timeOut = s.timeOutUntil && Date.parse(s.timeOutUntil) > Date.now() ? s.timeOutUntil : undefined
     return { limits, timeOutUntil: timeOut, selfExcluded: s.selfExcluded, realityCheckMinutes: s.realityCheckMinutes, helpline: helplineFor(a.jurisdiction), toolsUrl: bet365Links().saferGambling }
   }
@@ -800,8 +802,8 @@ export class SandboxSaferGambling implements SaferGamblingProvider {
     if (st.selfExcluded) throw new Bet365Error('SELF_EXCLUDED')
     if (st.timeOutUntil) throw new Bet365Error('TIMED_OUT', `The account is on a time-out until ${st.timeOutUntil}.`)
     for (const l of st.limits)
-      if (l.type === 'wager' && l.remaining && stake.minor > l.remaining.minor)
-        throw new Bet365Error('LIMIT_REACHED', `This stake would go over the ${{ day: 'daily', week: 'weekly', month: 'monthly' }[l.period]} wager limit (${l.remaining.display} left).`)
+      if (l.type !== 'deposit' && l.remaining && stake.minor > l.remaining.minor)
+        throw new Bet365Error('LIMIT_REACHED', `This stake would go over the ${{ day: 'daily', week: 'weekly', month: 'monthly' }[l.period]} ${l.type} limit (${l.remaining.display} left).`)
   }
   async restrict(c: Caller, r: Restriction) {
     // Under the lock from a fresh read, so two restrictions at once both stick.

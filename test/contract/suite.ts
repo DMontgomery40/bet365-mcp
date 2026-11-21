@@ -1131,6 +1131,15 @@ export function providerContract(name: string, subject: ContractSubject): void {
         await refused(() => p.saferGambling.assertCanBet(c, money(2 * s + 1, currency)), ['LIMIT_REACHED'], 'a stake over what is left of the limit')
         await p.saferGambling.assertCanBet(c, money(2 * s, currency))
       })
+
+      clause('safer.loss-limit', 'with a loss limit, assertCanBet throws LIMIT_REACHED for a stake that could lose more than the limit allows, and allows one within it', [], async () => {
+        const c = await customer()
+        const currency = await currencyOf(c)
+        const s = stakeMinor()
+        await p.saferGambling.restrict(c, { kind: 'limit', type: 'loss', period: 'day', amount: money(2 * s, currency) })
+        await refused(() => p.saferGambling.assertCanBet(c, money(2 * s + 1, currency)), ['LIMIT_REACHED'], 'a stake that could lose more than the loss limit')
+        await p.saferGambling.assertCanBet(c, money(2 * s, currency))
+      })
     })
 
     // ── Promotions and location ───────────────────────────────────────────────────────────────
