@@ -12,7 +12,8 @@ const PRODUCT = { claude: 'Claude (claude.ai)', chatgpt: 'ChatGPT', grok: 'Grok 
 const readme = readFileSync(join(dir, 'README.md'), 'utf8')
 const instruction = /The judge instruction:\s*```text\n([\s\S]*?)\n```/.exec(readme)?.[1]
 if (!instruction) throw new Error('The judge instruction was not found in test/triggering/README.md')
-const prompts = JSON.parse(readFileSync(join(dir, 'prompts.json'), 'utf8')) as { id: string; text: string }[]
+const file = JSON.parse(readFileSync(join(dir, 'prompts.json'), 'utf8')) as { prompts: { id: string; text: string }[] }
+const prompts = file.prompts
 const messages = JSON.stringify(prompts.map(({ id, text }) => ({ id, text })), null, 1)
 
 mkdirSync(join(dir, 'judge-input'), { recursive: true })
