@@ -28,7 +28,7 @@ const SCRIPT = path.join(ROOT, 'scripts/build-plugins.mjs')
 const generatorPath: string = new URL('../scripts/build-plugins.mjs', import.meta.url).href
 const gen = (await import(generatorPath)) as Generator
 
-const SKILLS = ['bet365-alerts', 'bet365-betting-review', 'bet365-getting-started', 'bet365-placing-a-bet', 'bet365-team-news']
+const SKILLS = ['bet365-alerts', 'bet365-betting-review', 'bet365-getting-started', 'bet365-placing-a-bet', 'bet365-sports-questions', 'bet365-team-news']
 /** Being added to the server alongside this work: allowed whether or not ALL_TOOLS lists them yet. */
 const ALERT_TOOLS = ['create_alert', 'list_alerts', 'delete_alert']
 const CATEGORIES = ['Productivity', 'Creativity', 'Developer Tools', 'Business & Operations', 'Data & Analytics', 'Communication', 'Education & Research', 'Security', 'Finance', 'Healthcare', 'Travel', 'Entertainment', 'Other']
@@ -62,7 +62,7 @@ function assertSkillsCopied(pkg: string) {
   for (const name of SKILLS) assert.equal(committed(pkg, `skills/${name}/SKILL.md`).toString('utf8'), skillText(name), `${pkg}: ${name} is an exact copy`)
 }
 
-test('there are exactly the five skills, one folder each', () => {
+test('there are exactly the six skills, one folder each', () => {
   const folders = readdirSync(path.join(ROOT, 'skills'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort()
   assert.deepEqual(folders, SKILLS)
 })

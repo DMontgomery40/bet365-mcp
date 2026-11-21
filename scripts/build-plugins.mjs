@@ -28,7 +28,7 @@ export const DISPLAY_NAME = 'bet365'
 export const AUTHOR = 'bet365'
 /** The team's status wording. Every manifest description starts with it. */
 export const STATUS = 'Internal prototype with synthetic accounts, not registered with any directory.'
-export const SUMMARY = `${STATUS} Connects an AI assistant to bet365: odds, bet slips, bets the customer approves on bet365, cash out, a betting review, alerts, the account and safer gambling tools.`
+export const SUMMARY = `${STATUS} Connects an AI assistant to bet365: fixtures and live scores with bet365's card beside the answer, odds, bet slips, bets the customer approves on bet365, cash out, a betting review, alerts, the account and safer gambling tools.`
 
 /** The skill ChatGPT runs when someone chooses setup after installing. */
 const ONBOARDING_SKILL = 'bet365-getting-started'
@@ -213,15 +213,16 @@ function chatgptFiles({ url, origin, version, skills, icon }) {
           onboardingSkill: `./skills/${ONBOARDING_SKILL}/SKILL.md`,
           interface: {
             displayName: DISPLAY_NAME,
-            shortDescription: 'Odds, bets and your account',
+            shortDescription: 'Scores, odds and your account',
             longDescription: [
               STATUS,
-              'For a bet365 customer who wants to use their account from a chat. It shows bet365 odds and markets, prices a bet slip, and asks for a bet that the customer then approves on bet365. It also covers cash out, a review of settled bets, alerts that bet365 sends through its own app, the balance and statement, and safer gambling tools.',
+              'For a bet365 customer who wants to use their account from a chat. It answers questions about fixtures, kick-off times and live scores, and shows bet365\'s card for that game or player, with its prices, beside the answer; the customer can turn the card off. It shows bet365 odds and markets, prices a bet slip, and asks for a bet that the customer then approves on bet365. It also covers cash out, a review of settled bets, alerts that bet365 sends through its own app, the balance and statement, and safer gambling tools.',
               'Limits: the assistant never approves a bet; the customer does that on bet365. Betting needs the assistant allowance the customer switches on in bet365. Deposits, withdrawals and raising limits stay in bet365\'s own app. What is available depends on where the customer is.',
             ].join(' '),
             developerName: AUTHOR,
             category: 'Entertainment',
             capabilities: [
+              "Answer questions on fixtures and live scores, with bet365's card for that game or player",
               'Show bet365 odds and markets, pre-match and in-play',
               'Price a bet slip without placing it',
               'Ask for a bet that the customer approves on bet365',
@@ -230,9 +231,10 @@ function chatgptFiles({ url, origin, version, skills, icon }) {
               'Set alerts that bet365 delivers through its own app',
               'Show the balance, statement and assistant allowance',
               'Lower a limit or start a time-out',
+              "Turn off bet365's cards on sports answers when the customer asks",
             ],
             websiteURL: `${origin}/`,
-            defaultPrompt: ["What are the odds for tonight's games?", 'How have my bets gone this year?', 'What can I do with bet365 here?'],
+            defaultPrompt: ['Who plays in the Premier League this weekend?', 'How have my bets gone this year?', 'What can I do with bet365 here?'],
             logo: `./assets/${ICON}`,
           },
         },

@@ -1,11 +1,13 @@
 ---
 name: bet365-placing-a-bet
-description: Use when a bet365 customer asks for odds or prices, wants to build or price a bet slip (a single, a parlay or accumulator, a same game parlay or bet builder), asks to place a bet, wants to check, cancel, cash out or edit a bet, or asks why a bet did not go through. Typical requests are what are the odds on the game tonight, how much would I get back, put 10 on Arsenal, place it, did my bet go on, cash me out, take a leg out of my bet, and why was my bet refused.
+description: Use when a bet365 customer asks for odds or prices, wants to build or price a bet slip (a single, a parlay or accumulator, a same game parlay or bet builder), asks to place a bet, wants to check, cancel, cash out or edit a bet, or asks why a bet did not go through. Typical requests are what are the odds on the game tonight, how much would I get back, put 10 on Arsenal, place it, did my bet go on, cash me out, take a leg out of my bet, and why was my bet refused. Not for a plain question about a sport, a team, a player, a fixture or a score that does not ask for odds, which the sports questions skill covers.
 ---
 
 # Placing a bet with bet365
 
 Use the bet365 connector's tools for everything here. Answer what the customer asks and carry out what they ask for. Do not suggest bets.
+
+This skill covers odds, bet slips and bets. Questions about a sport, a team, a player, a fixture or a score in general are covered by the bet365-sports-questions skill. If the customer asks for the prices on a bet365 card from `sports_lookup`, give them as text with `get_event_markets` or `get_player_props`, using the fixture id from that result.
 
 ## From a question to a bet
 

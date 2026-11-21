@@ -1,13 +1,13 @@
 ---
 name: bet365-team-news
-description: Use ONLY when the customer asks for news about a game or event they are looking at on bet365. Typical requests are any team news, anything I should know before this game, check the rumours, any injuries or late changes, is the game still on, or the sentence a bet365 event card button sends, which begins Check the latest team news for. Do not use it when the customer only asks for odds, prices, a bet slip or their account, and never start it yourself. It reports only what an official or a named source has said, and gives no betting advice.
+description: Use ONLY when the customer asks for news about a game or event they are looking at on bet365. Typical requests are any team news, anything I should know before this game, check the rumours, any injuries or late changes, is the game still on, or the sentence a bet365 card's team news button sends, which begins Check the latest team news for. Do not use it when the customer only asks for odds, prices, a bet slip or their account, and never start it yourself. It reports only what an official or a named source has said, and gives no betting advice.
 ---
 
 # Team news before a game
 
-Use this only when the customer asks for it: "any team news?", "anything I should know before this game?", "check the rumours", or the event card button's sentence "Check the latest team news for <event>". Never start it yourself. Never add news to an odds answer or a bet slip when nobody asked for news.
+Use this only when the customer asks for it: "any team news?", "anything I should know before this game?", "check the rumours", or the sentence a bet365 card's team news button sends, "Check the latest team news for <event>". Never start it yourself. Never add news to an odds answer or a bet slip when nobody asked for news.
 
-This does not use the bet365 connector's tools. Use your own search tools: web search, and on Grok X search as well. If you have no search tool here, say that you cannot check news in this chat.
+This does not use the bet365 connector's tools. Do not call `sports_lookup` for it: a team-news answer does not need a card. Use your own search tools: web search, and on Grok X search as well. If you have no search tool here, say that you cannot check news in this chat.
 
 ## What you may use
 

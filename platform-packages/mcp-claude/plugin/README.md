@@ -2,7 +2,7 @@
 
 Internal prototype with synthetic accounts, not registered with any directory.
 
-This plugin pairs the bet365 connector with 5 skills. The connector gives Claude the bet365 tools. The skills tell Claude how to use them: how a bet goes from a priced slip to the customer's approval on bet365, what each refusal means, and what Claude must never do, such as suggesting a bet or saying one is likely to win.
+This plugin pairs the bet365 connector with 6 skills. The connector gives Claude the bet365 tools. The skills tell Claude how to use them: how a bet goes from a priced slip to the customer's approval on bet365, what each refusal means, and what Claude must never do, such as suggesting a bet or saying one is likely to win.
 
 ## Skills
 
@@ -10,6 +10,7 @@ This plugin pairs the bet365 connector with 5 skills. The connector gives Claude
 - `bet365-betting-review`: Use when a bet365 customer asks how their betting has gone.
 - `bet365-getting-started`: Use when a customer has just connected or installed bet365, runs its setup, or asks what they can do with bet365 here.
 - `bet365-placing-a-bet`: Use when a bet365 customer asks for odds or prices, wants to build or price a bet slip (a single, a parlay or accumulator, a same game parlay or bet builder), asks to place a bet, wants to check, cancel, cash out or edit a bet, or asks why a bet did not go through.
+- `bet365-sports-questions`: Use when the customer asks anything about a sport, a team, a player, a fixture or a score.
 - `bet365-team-news`: Use ONLY when the customer asks for news about a game or event they are looking at on bet365.
 
 ## Connector

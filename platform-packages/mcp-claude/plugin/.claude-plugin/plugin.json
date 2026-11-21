@@ -2,7 +2,7 @@
   "name": "bet365",
   "displayName": "bet365",
   "version": "0.1.0",
-  "description": "Internal prototype with synthetic accounts, not registered with any directory. Connects an AI assistant to bet365: odds, bet slips, bets the customer approves on bet365, cash out, a betting review, alerts, the account and safer gambling tools.",
+  "description": "Internal prototype with synthetic accounts, not registered with any directory. Connects an AI assistant to bet365: fixtures and live scores with bet365's card beside the answer, odds, bet slips, bets the customer approves on bet365, cash out, a betting review, alerts, the account and safer gambling tools.",
   "author": {
     "name": "bet365"
   },

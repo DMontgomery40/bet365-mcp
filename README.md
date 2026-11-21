@@ -16,10 +16,12 @@ The development sandbox demonstrates these flows with synthetic accounts. There 
 
 | | |
 |---|---|
-| `src/tools/` | 45 MCP tools (44 on hosts that show cards) (sports and odds, betting, account, alerts, promotions, safer gambling and gambling-harm support) with schemas, annotations, scopes and cards |
+| `src/tools/` | 47 MCP tools (sports questions and odds, betting, account, alerts, promotions, safer gambling and gambling-harm support) with schemas, annotations, scopes and cards. `/mcp`, `/mcp/claude` and `/mcp/chatgpt`, which show cards, list 46 (`stop_suggestions` is only for hosts without cards); `/mcp/grok` lists all 47 |
+| `src/tools/lookup.ts` | `sports_lookup`, which answers a question about a sport, a team, a player, a fixture or a score with the facts and shows bet365's card for that game or player, and `stop_sports_cards`, which turns the cards off for a signed-in customer |
 | `src/canonical/` | The canonical data model, the field table bet365 engineers map against (`fields.ts`), and the mapping helper (`map.ts`) |
 | `src/providers/` | The seven seams bet365 wires: odds, account, betting, promotions, safer gambling, location, alerts. Includes the development stand-ins and the `internal` stubs |
 | `src/betting/` | Sandbox quoting, approval and placement logic, with checks to reproduce in an owned integration |
+| `src/sportsCards.ts` | When the sports card carries bet365's markets and when they are left off, the customer's switch to stop the cards, and the quiet period after `gambling_harm_support` |
 | `src/suggestions.ts` | The rules for the occasional offers on hosts without cards: a betting review, and a team-news check (off unless bet365 allows it per customer) |
 | `src/jurisdiction/` | Research matrix and explicit reviewed overrides required for internal wagering, cash out and promotions |
 | `src/platforms/` | One profile per AI platform (Claude, ChatGPT, Grok, generic), each served at its own endpoint, with alternatives kept as commented-out options |

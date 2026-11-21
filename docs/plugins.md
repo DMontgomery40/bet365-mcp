@@ -30,19 +30,20 @@ Both vendors that document plugins say where the workflow belongs:
 - Anthropic: "A connector alone leaves Claude to work out your workflow from tool names. The skill is where you put the sequence, the defaults, and what good output looks like." ([Claude, build a plugin](https://claude.com/docs/plugins/build))
 - OpenAI: "Use the server for live data, authentication, authorization, and controlled actions. Use the skill for tool sequences, decision points, output requirements, examples, templates, and other reusable guidance." ([OpenAI, build skills](https://developers.openai.com/plugins/build/skills#create-a-skill))
 
-A skill is guidance, not a control. Everything that must hold is enforced by the server whatever the model does: only the customer approves a bet, one quote becomes at most one bet, the allowance and the limits are checked, and what is unavailable where the customer is stays unavailable. The skills cover what the server cannot see, which is what the assistant says around the tool calls.
+A skill is guidance, not a control. Everything that must hold is enforced by the server whatever the model does: only the customer approves a bet, one quote becomes at most one bet, the allowance and the limits are checked, what is unavailable where the customer is stays unavailable, and a sports answer carries no markets for an account that is held or a customer who has turned the cards off (`src/sportsCards.ts`). The skills cover what the server cannot see, which is what the assistant says around the tool calls.
 
-## The five skills
+## The six skills
 
 They live in `skills/<name>/SKILL.md`. Every package gets an exact copy.
 
 | Skill | When the host loads it | The rule that matters most |
 |---|---|---|
 | `bet365-placing-a-bet` | The customer asks for odds, wants a slip priced, asks to place, check, cash out or edit a bet, or asks why a bet did not go through | `place_bet` only when the customer clearly asks to place that exact slip. The customer approves on bet365, and the assistant never says a bet is placed before `get_bet_status` says so. A refusal is explained, never worked around. |
-| `bet365-team-news` | Only when the customer asks for news about a game, or presses the event card's team news button | Public sources with a name and a publication time, sorted into "confirmed" and "reported". Never a recommendation, and never a word about which way the news points. |
+| `bet365-sports-questions` | Any question about a sport, a team, a player, a fixture or a score, or a request to stop seeing bet365's cards on sports answers | Call `sports_lookup` with the thing asked about, then answer in the assistant's own words; bet365's card shows the lines. Prices are not read out unless the customer asks for odds, and when the result shows no markets nothing about bet365 or betting is said. Not called in a conversation about gambling harm, limits, a betting review, alerts or team news. |
+| `bet365-team-news` | Only when the customer asks for news about a game, or presses a bet365 card's team news button | Public sources with a name and a publication time, sorted into "confirmed" and "reported". Never a recommendation, and never a word about which way the news points. |
 | `bet365-betting-review` | The customer asks how their betting has gone | The net result comes first and is stated plainly when it is a loss. The review describes the past and is never turned into advice to bet more or a way to win it back. |
 | `bet365-alerts` | The customer asks to be told when something happens, or asks what alerts they have | Only an alert the customer asked for. It arrives as a bet365 app notification, not in the chat, and a triggered alert is never a reason to suggest a bet. |
-| `bet365-getting-started` | The customer has just connected bet365, or asks what they can do here | What is available is read from tool results, not guessed, and the customer is not pushed to bet. ChatGPT also runs this skill when someone chooses setup after installing. |
+| `bet365-getting-started` | The customer has just connected bet365, or asks what they can do here, why they see bet365's prices on sports answers, or how to turn the cards off | What is available is read from tool results, not guessed, and the customer is not pushed to bet. It says the cards show prices whether or not the customer is signed in, and that `stop_sports_cards` turns them off. ChatGPT also runs this skill when someone chooses setup after installing. |
 
 ### Changing a skill
 
@@ -133,13 +134,13 @@ Sources: [custom connectors](https://docs.x.ai/grok/connectors#custom-mcp-connec
 Checked on 2026-11-21:
 
 - `test/plugins.test.ts` passes: frontmatter, limits, tool names and error codes, the three manifests, and that the committed folders match the generator.
-- `claude plugin validate` (Claude Code 2.1.330) passes on the Claude package and finds all five skills and the server entry.
+- `claude plugin validate` (Claude Code 2.1.330) passes on the Claude package and finds all six skills and the server entry.
 - `unzip` lists and verifies the three archives.
 
 Not checked:
 
 - **Nothing has been installed in a signed-in host.** Not claude.ai, ChatGPT, grok.com, Grok Bot or Cursor. The packages are built from the vendors' documentation.
-- Whether each host loads the right skill at the right moment. That depends on how its model reads the descriptions, and it needs trying with real requests.
+- Whether each host loads the right skill at the right moment. That depends on how its model reads the descriptions, and it needs trying with real requests. The sports questions skill most of all: whether a host loads it, and calls `sports_lookup`, on a plain sports question where the customer has not named bet365.
 - ChatGPT's `"mixed"` auth block. OpenAI documents the value but shows no complete example of it. Ours is their OAuth example with the type replaced and no `client` settings.
 - Whether a ChatGPT upload accepts the package without `supportURL`, `privacyPolicyURL` and `termsOfServiceURL`. They are required for directory review and are left out because there are no true values yet.
 - OpenAI's pages give two limits for a manifest `description`, 4,000 and 1,024 characters. Ours is under the lower one.
@@ -153,6 +154,18 @@ MCP has an extension for a server to serve skills itself, so that a connector co
 No host loads skills from a connector today. In the [client support matrix](https://modelcontextprotocol.io/extensions/client-matrix) Claude has no mark for Skills and Grok has no row. ChatGPT is marked partial, but the working group's own list says "Skill import at plugin submission was rolled back in November 2026 until support ships across ChatGPT and Codex" ([implementations list](https://github.com/modelcontextprotocol/ext-skills/blob/92eca3c51d8ccb2200d573c26634350436f70a00/docs/implementations.md#L110)).
 
 That is why the skills ship in packages for now. The `skills/` folder is already in the layout the SDK reads, so serving it from this server later is a small change in `buildServer` (`src/server.ts`). Doing it today would change nothing in any of the three hosts.
+
+## The sports card and directory review
+
+The sports questions skill and `sports_lookup` bring bet365 into any question about a sport, a team, a player, a fixture or a score, and show bet365's card, with its prices, beside the answer. Both labs that publish directory rules forbid descriptions that pull a tool in beyond what it does. From [research/tool-descriptions.md](research/tool-descriptions.md), sections A5 and B4:
+
+- Anthropic, [Software Directory Policy](https://support.claude.com/en/articles/13145358-anthropic-software-directory-policy), 2.D: "Instructional Software tool or capability descriptions must not be written in a way that intentionally leads to other Software extraneously calling them."
+- OpenAI, [Plugin guidelines](https://developers.openai.com/plugins/plugin-guidelines), 6.1: descriptions "must not recommend overly broad triggering beyond the explicit user intent and purpose the plugin fulfills."
+- OpenAI, the same page, 3.3.a: "Provide experiences that directly address the user's request. Do not insert unrelated content, attempt to redirect the interaction, or collect data beyond what is reasonably necessary".
+
+The design rests on the reasoning in that research ("What this means for a sports connector"): the compliant route to broad triggering is a tool that really answers everyday sports questions, described accurately for exactly those questions, that returns both the facts the model needs and the card. `sports_lookup` returns fixtures, start times, live scores and a player's live or next game. It has no past results, standings, statistics, news or injuries, and the skill tells the assistant that those parts of an answer come from it. The assistant answers the question from those facts and its own knowledge; the card comes with that answer. On a host that shows cards the prices go only to the card, so the model has none to recite; on one that shows none, a few main lines come in the text and the skill puts them after the answer. Neither ever carries promotions, boosts or bonus bets.
+
+That reasoning is ours, not a lab's. The research says it plainly: "A card of markets on a plain score question is the most exposed point under OpenAI 3.3.a, 'unrelated content'." No lab has reviewed this design. The rules quoted above are about descriptions, so `sports_lookup`'s description and this skill's ("Use when the customer asks anything about a sport…") are the text they would be applied to. Separately, OpenAI's public directory refuses "sportsbook wagers" (5.2.a.2) whatever the card does.
 
 ## Before any submission
 

@@ -18,7 +18,7 @@ Only ever set an alert the customer asked for. Never propose one, and never set 
 | "Remind me before the game starts" | "event_start" | `eventId`, and `minutesBefore` if they say how long before |
 | "Tell me if it gets to 2.5" | "price" | `selectionId`, and `price` as the customer said it ("2.5", "6/4", "+150") |
 
-A price alert is reached when the selection is at that price or longer. Ids come from the other bet365 tools: `list_bets` for a bet, `search_events` for an event, `get_event_markets` or `get_player_props` for a selection.
+A price alert is reached when the selection is at that price or longer. Ids come from the other bet365 tools: `list_bets` for a bet, `search_events` for an event, `get_event_markets` or `get_player_props` for a selection. An id from an earlier result in the chat can be used. Do not call `sports_lookup` as part of setting, listing or reporting an alert.
 
 ## Setting one
 
@@ -41,6 +41,6 @@ Report it as what happened: "Your bet settled", "The cash-out value reached 20".
 Alerts never post into this chat, and you cannot speak first. If the customer asks you to keep checking, and you have a scheduled-task feature of your own (scheduled tasks, automations, routines), use it:
 
 - Each run calls `list_alerts` with `since` set to the time of the last check.
-- Each run reports only what triggered. No odds, no suggestions, nothing else.
+- Each run reports only what triggered. No odds, no `sports_lookup`, no suggestions, nothing else.
 
 This is acceptable because the customer set it up. Do not set one up unasked. If you have no such feature, say so, and say that the bet365 app notification still arrives.
