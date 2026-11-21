@@ -149,6 +149,55 @@ test('where a card is served, prices go to the card only: none in the structured
   }
 })
 
+test('where a card is served, structuredContent has no lines, prices note, account notes or notice, and no selection ids', async () => {
+  for (const args of [{ teamName: 'broncos' }, { playerName: 'Bo Nix' }, { leagueName: 'NFL' }, { eventId: 'E3' }]) {
+    await customer('sc-card', 'GB')
+    const signedIn = await lookup(await connect({ token: tokenFor('sc-card') }), args)
+    for (const r of [signedIn, await lookup(await connect(), args)]) {
+      const s = r.structuredContent!
+      assert.equal(s.markets.shownOn, 'card', JSON.stringify(args))
+      for (const k of ['mainLines', 'pricesNote', 'accountNotes', 'stopNotice']) assert.equal(s[k], undefined, `${JSON.stringify(args)}: no ${k} with a card`)
+      const structured = JSON.stringify(s)
+      assert.doesNotMatch(structured, /"price"|"decimal"|"american"|"fractional"|"selections"|\[E\d\|/)
+      for (const ms of Object.values(card(r)!.markets)) for (const m of ms) for (const sel of m.selections) assert.ok(!structured.includes(sel.id), `no selection id ${sel.id}`)
+    }
+  }
+})
+
+test('where no card is served, structuredContent carries the same lines, prices line and first-time notice as the text, for a host that gives the model only structuredContent', async () => {
+  const TEXT_NOTICE = "The customer can ask to stop seeing bet365's prices with sports answers: stop_sports_cards turns them off."
+  await customer('sc1', 'GB')
+  const grok = await connect({ platform: PLATFORMS.grok, token: tokenFor('sc1', 'grok') })
+  for (const [args, first] of [[{ teamName: 'broncos' }, true], [{ playerName: 'Bo Nix' }, false], [{ sport: 'american football' }, false]] as const) {
+    const r = await lookup(grok, args)
+    const s = r.structuredContent!
+    const text = r.content[0].text
+    assert.equal(s.markets.shownOn, 'text')
+    assert.ok(Array.isArray(s.mainLines) && s.mainLines.length, JSON.stringify(args))
+    assert.equal(s.mainLines.length, s.markets.count)
+    assert.ok(text.includes(`bet365's main lines:\n${s.mainLines.join('\n')}\n${s.pricesNote}`), `${JSON.stringify(args)}: the same lines and prices line as the text`)
+    assert.ok(s.pricesNote.startsWith(`Prices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id.`), s.pricesNote)
+    assert.ok(s.mainLines.some((l: string) => /\[E\d\|/.test(l)), 'the selection ids, as in the text')
+    // The first-time notice, once, in both.
+    if (first) {
+      assert.equal(s.stopNotice, TEXT_NOTICE)
+      assert.ok(text.includes(TEXT_NOTICE))
+    } else {
+      assert.equal(s.stopNotice, undefined)
+      assert.ok(!text.includes(TEXT_NOTICE))
+    }
+    assert.equal(sportsLookup.output!.safeParse(s).success, true, 'matches the declared outputSchema')
+  }
+  assert.match((await lookup(grok, { teamName: 'broncos' })).structuredContent!.mainLines[0], /^Money Line: Raiders 9\/2 \[E1\|ml\|away\]/)
+
+  // Not signed in: the lines and prices line, with no notice.
+  const anon = await direct({ teamName: 'broncos' }, { cards: false })
+  assert.equal(anon.structuredContent!.markets.shownOn, 'text')
+  assert.ok(anon.content[0].text.includes(anon.structuredContent!.mainLines.join('\n')))
+  assert.equal(anon.structuredContent!.stopNotice, undefined)
+  assert.equal(anon.structuredContent!.accountNotes, undefined)
+})
+
 test('where no card is served, the text carries the main lines in the customerâ€™s odds format, with selection ids, and where to get more', async () => {
   await customer('n1', 'GB') // fractional
   const grok = await connect({ platform: PLATFORMS.grok, token: tokenFor('n1', 'grok') })
@@ -157,7 +206,10 @@ test('where no card is served, the text carries the main lines in the customerâ€
   assert.equal(r.structuredContent!.markets.shownOn, 'text')
   assert.match(r.content[0].text, /Money Line: Raiders 9\/2 \[E1\|ml\|away\], Broncos 4\/25 \[E1\|ml\|home\]/)
   assert.match(r.content[0].text, /More: get_event_markets with eventId E1, get_player_props/)
-  assert.doesNotMatch(JSON.stringify(r.structuredContent), /"price"|E1\|ml/)
+  // The lines are also in structuredContent's mainLines and pricesNote (tested below); nowhere else in it.
+  const { mainLines, pricesNote, accountNotes, stopNotice, ...facts } = r.structuredContent!
+  assert.ok(mainLines.length && pricesNote)
+  assert.doesNotMatch(JSON.stringify(facts), /"price"|E1\|ml/)
   const player = await lookup(grok, { playerName: 'Bo Nix' })
   assert.match(player.content[0].text, /Bo Nix TD Passes Over\/Under 1\.5: Over 1\.5 5\/4 \[E1\|prop:nix:td\|over\]/)
   assert.match(player.content[0].text, /get_player_props for Bo Nix's other markets/)
@@ -228,6 +280,9 @@ async function factsOnly(id: string, reason: string) {
     assert.equal(card(r), undefined, `${reason}: no card data, so the card shows the facts only`)
     assert.doesNotMatch(r.content[0].text, QUIET, `${reason}: nothing about betting`)
     assert.doesNotMatch(JSON.stringify(r), /"price"|E1\|ml/)
+    for (const k of ['mainLines', 'pricesNote', 'accountNotes', 'stopNotice']) assert.equal(r.structuredContent![k], undefined, `${reason}: no ${k}`)
+    const { markets: _shown, ...rest } = r.structuredContent!
+    assert.doesNotMatch(JSON.stringify(rest), QUIET, `${reason}: nothing about betting in structuredContent beyond markets.shownOn "none"`)
   }
 }
 
@@ -480,6 +535,10 @@ test('the lookup, its lines and the first-time notice follow the answer negotiat
     assert.match(r.content[0].text, /bet365's main lines:\nMoney Line: Raiders .* \[E1\|ml\|away\]/, label)
     assert.match(r.content[0].text, TEXT_NOTICE, label)
     assert.doesNotMatch(r.content[0].text, CARD_NOTICE, label)
+    // What a host that gives the model only structuredContent (Claude Code) passes on: the same lines and notice.
+    assert.ok(r.content[0].text.includes(r.structuredContent!.mainLines.join('\n')), label)
+    assert.match(r.structuredContent!.mainLines[0], /^Money Line: Raiders .* \[E1\|ml\|away\]/, label)
+    assert.match(r.structuredContent!.stopNotice, TEXT_NOTICE, label)
   }
   // A Claude Code style client on /mcp/claude: no MCP Apps declared, so the lines come as text.
   await customer('neg1')
@@ -494,6 +553,8 @@ test('the lookup, its lines and the first-time notice follow the answer negotiat
   assert.ok(card(grok)!.markets.E1.length, 'the card carries the markets')
   assert.doesNotMatch(grok.content[0].text, /E1\|ml/)
   assert.match(grok.content[0].text, CARD_NOTICE)
+  assert.equal(grok.structuredContent!.mainLines, undefined)
+  assert.equal(grok.structuredContent!.stopNotice, undefined)
   // The hosted Claude apps declaring MCP Apps get the card too.
   await customer('neg4')
   assert.equal((await lookup(await clientWith(PLATFORMS.claude, APPS, tokenFor('neg4', 'claude')), { teamName: 'broncos' })).structuredContent!.markets.shownOn, 'card')

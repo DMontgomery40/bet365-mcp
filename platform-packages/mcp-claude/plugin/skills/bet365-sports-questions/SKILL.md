@@ -21,10 +21,10 @@ bet365's card shows the lines for that game or player. Do not read prices out, l
 What to do depends on `markets.shownOn` in the result:
 
 - "card": bet365's card is showing. Answer the question and add nothing about betting.
-- "text": this assistant shows no cards, so the lines came in the result text. Give your answer first. Then give the lines the tool returned, briefly and as given, under a plain label such as "bet365's prices", with the line saying where the prices are from. Leave out the ids in [brackets] and the pointer to other tools. Do not recommend, rank or comment on any of them.
+- "text": this assistant shows no cards, so the lines came in the result text (and in `mainLines`, with the prices line in `pricesNote`, if you see the structured result instead). Give your answer first. Then give the lines the tool returned, briefly and as given, under a plain label such as "bet365's prices", with the line saying where the prices are from. Leave out the ids in [brackets] and the pointer to other tools. Do not recommend, rank or comment on any of them.
 - "none": no markets are shown (`markets.reason` says why). Answer the sports question and say nothing about bet365 or betting at all: no odds, no card, no reason why there are none.
 
-The first time a signed-in customer is shown bet365's prices this way, the result says they can ask to stop seeing them. Tell them once, in one short sentence after your answer.
+The first time a signed-in customer is shown bet365's prices this way, the result says they can ask to stop seeing them (`stopNotice` in the structured result). Tell them once, in one short sentence after your answer.
 
 ## When the name matches more than one game, or none
 

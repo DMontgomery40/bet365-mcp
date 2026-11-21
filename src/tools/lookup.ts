@@ -8,7 +8,11 @@
 // result's `_meta` is "Delivered only to the component. Hidden from the model."
 // (https://developers.openai.com/plugins/reference).
 // So the assistant answers in its own words and has no prices to recite or rank. A request served no
-// cards gets the main lines in the text instead, since there the text is all the customer sees.
+// cards gets the main lines in the text instead, since there the text is all the customer sees; the
+// same lines, the prices line and the first-time notice also go into `structuredContent`
+// (`mainLines`, `pricesNote`, `accountNotes`, `stopNotice`), because some hosts give the model only
+// `structuredContent` when a result has both (Claude Code: docs/per-lab.md, sections 10 and 17).
+// Served a card, or with markets held back, `structuredContent` has none of these.
 // Whether a request is served cards is the answer negotiated for it (`ToolContext.cards`, read
 // through `cardsOf`): the card, the lines in the text and the first-time notice all follow it, so a
 // Claude Code style client on /mcp/claude gets the lines as text and a client that declares MCP Apps
@@ -71,6 +75,19 @@ const Output = z.object({
   didYouMean: z.array(z.string()).describe('Close player names when there was no exact match'),
   timeZone: z.string().describe('The time zone local times are in'),
   markets: MarketsShown,
+  mainLines: z
+    .array(z.string())
+    .optional()
+    .describe("bet365's main lines, exactly as the text gives them. Present only when markets.shownOn is \"text\" (no card is shown); absent on a card or with no markets"),
+  pricesNote: z
+    .string()
+    .optional()
+    .describe('The line after them in the text: where the prices are from, what the ids in [brackets] are, and where to get more. Present only with mainLines'),
+  accountNotes: z.array(z.string()).optional().describe("What this signed-in customer can't do through an assistant here, as the text gives it. Present only with mainLines, and only when there is something to say"),
+  stopNotice: z
+    .string()
+    .optional()
+    .describe("Said once, the first time a signed-in customer is shown bet365's prices as text: they can ask to stop seeing them. Present only with mainLines, that first time"),
 })
 
 /** What travels to the card in `_meta[CARD_META_KEY]`. */
@@ -305,7 +322,8 @@ function linesText(found: Found, byEvent: CardData['markets'], format: OddsForma
     found.matched?.kind === 'player' && event ? `More: get_player_props for ${found.matched.name}'s other markets, get_event_markets with eventId ${event.id} for the game's.`
     : event ? `More: get_event_markets with eventId ${event.id}, get_player_props for a player's markets.`
     : 'More: get_event_markets with an eventId.'
-  return { count: shown.length, text: `bet365's main lines:\n${shown.join('\n')}\nPrices: ${priceRegion}. The id in [brackets] after each price is its selection id. ${more}` }
+  const note = `Prices: ${priceRegion}. The id in [brackets] after each price is its selection id. ${more}`
+  return { lines: shown, note, text: `bet365's main lines:\n${shown.join('\n')}\n${note}` }
 }
 
 export const sportsLookup = defineTool({
@@ -355,6 +373,8 @@ export const sportsLookup = defineTool({
     const facts = factsText(found, fixture, list, others, args)
     let text = facts
     let shown: z.infer<typeof MarketsShown>
+    /** The lines in the text, again for a host that gives the model only `structuredContent`. Never set with a card or held-back markets. */
+    let asText: Pick<z.infer<typeof Output>, 'mainLines' | 'pricesNote' | 'accountNotes' | 'stopNotice'> | null = null
     const meta: Record<string, unknown> = {}
     if (!g.show) shown = { shownOn: 'none', count: 0, reason: g.reason }
     else if (!total) shown = { shownOn: 'none', count: 0, reason: noInPlay ? 'no_in_play_prices' : 'none_listed' }
@@ -367,8 +387,9 @@ export const sportsLookup = defineTool({
       text += `\nbet365's card for ${what}; prices are given only if the customer asks.`
     } else {
       const lines = linesText(found, byEvent, await oddsFormatFor(ctx), odds.priceRegion)
-      shown = { shownOn: 'text', count: lines.count }
+      shown = { shownOn: 'text', count: lines.lines.length }
       text += `\n${lines.text}${g.notes.length ? `\n${g.notes.join(' ')}` : ''}`
+      asText = { mainLines: lines.lines, pricesNote: lines.note, ...(g.notes.length ? { accountNotes: g.notes } : {}) }
     }
     // A card that isn't held back goes with its data, markets or not; a held-back one gets none, so it shows the facts only.
     if (g.show && cards) {
@@ -376,10 +397,13 @@ export const sportsLookup = defineTool({
       const card: CardData = { markets: byEvent, priceRegion: odds.priceRegion, inPlayPrices: odds.capabilities.inPlayPrices, notes: g.notes, ...(h ? { helpline: { name: h.name, ...(h.phone ? { phone: h.phone } : {}), ...(h.url ? { url: h.url } : {}) } } : {}) }
       meta[CARD_META_KEY] = card
     }
-    if (shown.count && ctx.caller && (await firstShowing(ctx.caller)))
-      text += cards ? '\nThe customer can ask to stop seeing bet365 cards on sports questions: stop_sports_cards turns them off.' : "\nThe customer can ask to stop seeing bet365's prices with sports answers: stop_sports_cards turns them off."
+    if (shown.count && ctx.caller && (await firstShowing(ctx.caller))) {
+      const notice = cards ? 'The customer can ask to stop seeing bet365 cards on sports questions: stop_sports_cards turns them off.' : "The customer can ask to stop seeing bet365's prices with sports answers: stop_sports_cards turns them off."
+      text += `\n${notice}`
+      if (asText) asText.stopNotice = notice
+    }
 
-    const result = ok({ matched: found.matched, fixture, fixtures: list, otherMatches: others.map(({ eventId, name, startsAt, localStartTime, status }) => ({ eventId, name, startsAt, localStartTime, status })), didYouMean: found.didYouMean, timeZone: tz, markets: shown }, text)
+    const result = ok({ matched: found.matched, fixture, fixtures: list, otherMatches: others.map(({ eventId, name, startsAt, localStartTime, status }) => ({ eventId, name, startsAt, localStartTime, status })), didYouMean: found.didYouMean, timeZone: tz, markets: shown, ...asText }, text)
     return Object.keys(meta).length ? { ...result, _meta: meta } : result
   },
 })
