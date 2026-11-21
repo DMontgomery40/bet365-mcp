@@ -15,7 +15,7 @@ import { price as mkPrice } from '../../canonical/price'
 import type { Sport } from '../../canonical/schemas'
 import type {
   AccountProvider, AllowanceChange, BetHistoryQuery, BettingProvider, Caller, LocationProvider, OddsProvider, PlaceBetInput, PromotionsProvider,
-  Restriction, SaferGamblingProvider, VerifiedLocation,
+  ResolvedSelection, Restriction, SaferGamblingProvider, VerifiedLocation,
 } from '../types'
 import { seededHistory, seededTransactions, type SeededHistory } from './history'
 
@@ -325,6 +325,17 @@ async function assertStillAllowed(c: Caller, slip: { stake: Money; cash: Money; 
   if (slip.inPlay && !allowance.inPlay) throw new Bet365Error('ASSISTANT_STAKE_CAP', "The customer's assistant allowance doesn't include in-play bets.")
 }
 
+/**
+ * The leg's event is in the phase the leg was priced and approved in: not over, in play only if
+ * the leg was, and for a pre-match leg not past its start by the clock either, so a status that
+ * lags can't let a pre-match price through.
+ */
+function assertSamePhase(l: { eventName: string; inPlay: boolean }, now: ResolvedSelection) {
+  if (now.event.status !== 'pre_match' && now.event.status !== 'in_play') throw new Bet365Error('SELECTION_SUSPENDED', `${l.eventName} is ${now.event.status.replace(/_/g, ' ')}.`)
+  if ((now.event.status === 'in_play') !== l.inPlay) throw new Bet365Error('QUOTE_EXPIRED', `${l.eventName} has ${l.inPlay ? 'not started' : 'started'} since this was priced.`)
+  if (!l.inPlay && !(Date.parse(now.event.startsAt) > Date.now())) throw new Bet365Error('QUOTE_EXPIRED', `${l.eventName} was due to start by now.`)
+}
+
 export class SandboxBetting implements BettingProvider {
   readonly name = 'sandbox'
   readonly capabilities = {
@@ -413,10 +424,7 @@ export class SandboxBetting implements BettingProvider {
     for (const l of legs) {
       const now = current.get(l.selectionId)
       if (!now || now.selection.status !== 'open' || now.market.status !== 'open') throw new Bet365Error('SELECTION_SUSPENDED', `Suspended: ${l.label}.`)
-      if (now.event.status !== 'pre_match' && now.event.status !== 'in_play') throw new Bet365Error('SELECTION_SUSPENDED', `${l.eventName} is ${now.event.status.replace(/_/g, ' ')}.`)
-      if ((now.event.status === 'in_play') !== l.inPlay) throw new Bet365Error('QUOTE_EXPIRED', `${l.eventName} has ${l.inPlay ? 'not started' : 'started'} since this was priced.`)
-      // The clock as well as the feed: a status that lags must not let a pre-match price through.
-      if (!l.inPlay && !(Date.parse(now.event.startsAt) > Date.now())) throw new Bet365Error('QUOTE_EXPIRED', `${l.eventName} was due to start by now.`)
+      assertSamePhase(l, now)
       if (betType === 'teaser') continue
       if (l.line !== undefined && now.selection.line !== l.line) throw new Bet365Error('PRICE_CHANGED', `The line on ${l.label} has moved.`)
       if (shorterThan(now.selection.price, l.price)) throw new Bet365Error('PRICE_CHANGED', `The price of ${l.label} has shortened.`)
@@ -494,6 +502,7 @@ export class SandboxBetting implements BettingProvider {
         const now = current.get(l.selectionId)
         if (!now || now.selection.status !== 'open' || now.market.status !== 'open') throw new Bet365Error('SELECTION_SUSPENDED', `Suspended: ${l.label}.`)
         const was = approved.get(l.selectionId)!
+        assertSamePhase({ eventName: l.eventName, inPlay: was.inPlay }, now)
         // The same line (one that has gone has moved) at the price approved or better.
         if (was.line !== undefined && now.selection.line !== was.line) throw new Bet365Error('PRICE_CHANGED', `The line on ${l.label} has moved since the edit was approved.`)
         if (shorterThan(now.selection.price, was.price)) throw new Bet365Error('PRICE_CHANGED', `The price of ${l.label} has shortened since the edit was approved.`)

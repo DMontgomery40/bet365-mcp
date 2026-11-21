@@ -211,6 +211,9 @@ export interface BettingProvider {
    *    `keptLegs`, or its line differs (a line that has gone counts as moved); or if the edited bet
    *    would return less than `minReturn`.
    *  - STAKE_TOO_HIGH if the value is above `maxValue`.
+   *  - As for PlaceBetInput.legs, a kept leg whose event is no longer in the phase approved
+   *    (`keptLegs[].inPlay`): SELECTION_SUSPENDED if the event is over; QUOTE_EXPIRED if a leg
+   *    approved pre-match has started, by the feed or by its start time on the clock.
    *  - The account, safer-gambling and allowance checks of PlaceBetInput, at the commit, on the
    *    value staked again (it is not new money for the day's allowance).
    * Without this method edit_bet is unavailable: the server never cashes out and re-stakes in two
@@ -219,8 +222,8 @@ export interface BettingProvider {
   editBet?(c: Caller, input: {
     betId: string
     removeSelectionIds: string[]
-    /** The legs the customer approved keeping, at the prices and lines they were shown. Each is restaked at that price or better. */
-    keptLegs: Pick<QuotedLeg, 'selectionId' | 'price' | 'line'>[]
+    /** The legs the customer approved keeping, at the prices and lines they were shown, in play or not. Each is restaked at that price or better, in that phase. */
+    keptLegs: Pick<QuotedLeg, 'selectionId' | 'price' | 'line' | 'inPlay'>[]
     /** The bet's value the customer approved: the least the edit may carry over. */
     minValue: Money
     /** The return the customer was shown: the least the edited bet may return. */

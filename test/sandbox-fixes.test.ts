@@ -8,9 +8,11 @@ import type { Caller, PlaceBetInput } from '../src/providers/types'
 import { approveLink, call, connect, customer, odds, providers, quoteAndRequest, reset, sandbox, tokenFor } from './helpers'
 
 const realResolve = odds.resolveSelections.bind(odds)
+const events = structuredClone(odds.events)
 beforeEach(() => {
   reset()
   odds.resolveSelections = realResolve
+  odds.events = structuredClone(events)
 })
 
 const caller = (userId: string): Caller => ({ userId, scopes: [] })
@@ -75,4 +77,41 @@ test('a time-out or self-exclusion that starts before an edit commits stops the 
     assert.equal((await providers.betting.getBet(caller(id), bet.betId))!.status, 'open')
     assert.equal(await providers.betting.findByIdempotencyKey(caller(id), input.idempotencyKey), null)
   }
+})
+
+// ── 2. Edit Bet never re-stakes a leg in another phase from the one approved ────────────────────
+
+test('an edit approved on a pre-match leg is refused once that event has started, finished, or passed its start time', async () => {
+  const later = (eventId: string, change: object) => Object.assign(odds.events.find((e) => e.id === eventId)!, change)
+  const past = new Date(Date.now() - 60_000).toISOString()
+  for (const [id, change, code] of [
+    ['p1', { status: 'in_play', startsAt: past }, 'QUOTE_EXPIRED'],
+    ['p2', { status: 'finished', startsAt: past }, 'SELECTION_SUSPENDED'],
+    ['p3', { startsAt: past }, 'QUOTE_EXPIRED'],
+  ] as const) {
+    odds.events = structuredClone(events)
+    await customer(id)
+    const c = await connect({ token: tokenFor(id) })
+    const { p } = await quoteAndRequest(c, ['E1|ml|away', 'E2|ml|home'], 5)
+    const bet = (await approveLink(p.structuredContent!.approveUrl)).bet
+    const offer = await providers.betting.getCashOutOffer(caller(id), bet.betId)
+    const keptLegs = bet.legs.filter((l) => l.selectionId === 'E1|ml|away')
+    assert.equal(keptLegs[0].inPlay, false)
+    later('E1', change)
+    const input = { betId: bet.betId, removeSelectionIds: ['E2|ml|home'], keptLegs, minValue: offer.amount!, minReturn: gbp(0), maxValue: gbp(1_000_000), idempotencyKey: `edit-${id}` }
+    await assert.rejects(providers.betting.editBet!(caller(id), input), { code }, `E1 ${JSON.stringify(change)}`)
+    assert.equal((await providers.betting.getBet(caller(id), bet.betId))!.status, 'open')
+  }
+})
+
+test('an edit approved on a leg already in play goes ahead in play', async () => {
+  await customer('p4')
+  const c = await connect({ token: tokenFor('p4') })
+  const { p } = await quoteAndRequest(c, ['E1|ml|away', 'E2|ml|home'], 5)
+  const bet = (await approveLink(p.structuredContent!.approveUrl)).bet
+  Object.assign(odds.events.find((e) => e.id === 'E1')!, { status: 'in_play', startsAt: new Date(Date.now() - 60_000).toISOString() })
+  const offer = await providers.betting.getCashOutOffer(caller('p4'), bet.betId)
+  const keptLegs = bet.legs.filter((l) => l.selectionId === 'E1|ml|away').map((l) => ({ ...l, inPlay: true }))
+  const edited = await providers.betting.editBet!(caller('p4'), { betId: bet.betId, removeSelectionIds: ['E2|ml|home'], keptLegs, minValue: offer.amount!, minReturn: gbp(0), maxValue: gbp(1_000_000), idempotencyKey: 'edit-p4' })
+  assert.equal(edited.legs[0].inPlay, true)
 })

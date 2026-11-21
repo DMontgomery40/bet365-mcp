@@ -828,7 +828,7 @@ export function providerContract(name: string, subject: ContractSubject): void {
       const editInput = (bet: Bet, remove: string, extra: { minValue?: Money; minReturn?: Money; maxValue?: Money; idempotencyKey?: string } = {}) => ({
         betId: bet.betId,
         removeSelectionIds: [remove],
-        keptLegs: bet.legs.filter((l) => l.selectionId !== remove).map((l) => ({ selectionId: l.selectionId, price: l.price, line: l.line })),
+        keptLegs: bet.legs.filter((l) => l.selectionId !== remove).map((l) => ({ selectionId: l.selectionId, price: l.price, line: l.line, inPlay: l.inPlay })),
         minValue: money(1, bet.stake.currency),
         minReturn: money(1, bet.stake.currency),
         maxValue: money(1_000_000_00, bet.stake.currency),
@@ -906,7 +906,7 @@ export function providerContract(name: string, subject: ContractSubject): void {
         const kept = [others.find((r) => r.selection.line !== undefined), others.find((r) => r.selection.line === undefined)].filter((r): r is ResolvedSelection => !!r)
         for (const r of kept) {
           const bet = (await place(c, [r, b])).bet
-          const input = { ...editInput(bet, b.selection.id), keptLegs: [{ selectionId: r.selection.id, price: r.selection.price, line: (r.selection.line ?? 0) + 0.5 }] }
+          const input = { ...editInput(bet, b.selection.id), keptLegs: [{ selectionId: r.selection.id, price: r.selection.price, line: (r.selection.line ?? 0) + 0.5, inPlay: false }] }
           const before = { ...(await snapshot(c)), bet: await stateOf(c, bet.betId) }
           await refused(() => p.betting.editBet!(c, input), ['PRICE_CHANGED'], r.selection.line === undefined ? 'an edit keeping a leg whose line has gone' : 'an edit keeping a leg on another line')
           assert.deepEqual(await stateOf(c, bet.betId), before.bet)
@@ -923,6 +923,16 @@ export function providerContract(name: string, subject: ContractSubject): void {
         await refused(() => edit(c, bet, b.selection.id, { idempotencyKey, minReturn: bet.potentialReturn }), ['PRICE_CHANGED'], 'an edit returning less than minReturn')
         assert.deepEqual(await stateOf(c, bet.betId), before.bet)
         await nothingPlaced(c, before, idempotencyKey)
+      })
+
+      clause('edit.started', 'editBet keeping a leg approved pre-match whose event has since started is refused, and changes nothing', ['editBet', 'parlay', 'startEvent'], async () => {
+        const { c, a, b, bet } = await parlay()
+        const input = editInput(bet, b.selection.id)
+        await hooks.startEvent!(a.event.id)
+        const before = { ...(await snapshot(c)), bet: await stateOf(c, bet.betId) }
+        await refused(() => p.betting.editBet!(c, input), ['SELECTION_SUSPENDED', 'PRICE_CHANGED', 'QUOTE_EXPIRED', 'CASH_OUT_UNAVAILABLE'], 'an edit re-staking a pre-match leg after its start')
+        assert.deepEqual(await stateOf(c, bet.betId), before.bet)
+        await nothingPlaced(c, before, input.idempotencyKey)
       })
 
       clause('edit.restricted-at-commit', 'editBet after a time-out has started since approval is refused with TIMED_OUT, and changes nothing', ['editBet', 'parlay'], async () => {
@@ -1366,7 +1376,7 @@ export function providerContract(name: string, subject: ContractSubject): void {
           assert.ok(isBet365Error(e), `getCashOutOffer threw ${String(e)}`)
         }
         await refused(() => p.betting.cashOut(d, { betId: bet.betId, offerId: offer.offerId, idempotencyKey: newKey() }), ['CASH_OUT_UNAVAILABLE', 'NOT_FOUND'], "cashing out another customer's bet")
-        if (p.betting.editBet) await refused(() => p.betting.editBet!(d, { betId: bet.betId, removeSelectionIds: [bet.legs[0].selectionId], keptLegs: bet.legs.slice(1).map((l) => ({ selectionId: l.selectionId, price: l.price, line: l.line })), minValue: money(1, bet.stake.currency), minReturn: money(1, bet.stake.currency), maxValue: money(1_000_000_00, bet.stake.currency), idempotencyKey: newKey() }), ['NOT_FOUND', 'CASH_OUT_UNAVAILABLE', 'INVALID_COMBINATION'], "editing another customer's bet")
+        if (p.betting.editBet) await refused(() => p.betting.editBet!(d, { betId: bet.betId, removeSelectionIds: [bet.legs[0].selectionId], keptLegs: bet.legs.slice(1).map((l) => ({ selectionId: l.selectionId, price: l.price, line: l.line, inPlay: l.inPlay })), minValue: money(1, bet.stake.currency), minReturn: money(1, bet.stake.currency), maxValue: money(1_000_000_00, bet.stake.currency), idempotencyKey: newKey() }), ['NOT_FOUND', 'CASH_OUT_UNAVAILABLE', 'INVALID_COMBINATION'], "editing another customer's bet")
         assert.deepEqual([await cash(c), await cash(d), await stateOf(c, bet.betId)], [before.c, before.d, before.bet])
       })
 
