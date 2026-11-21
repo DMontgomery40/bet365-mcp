@@ -4,7 +4,7 @@
 import { test, beforeEach, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { APPROVAL_CLAIM_SECONDS, loadQuote } from '../src/betting/quote'
-import { approveOnPage, call, connect, customer, getStore, link, odds, placed, providers, quoteAndRequest, reset, tokenFor } from './helpers'
+import { approveOnPage, call, config, confirmGet, confirmPost, connect, customer, getStore, link, odds, placed, providers, quoteAndRequest, reset, signDevBrowserId, tokenFor } from './helpers'
 
 beforeEach(() => {
   reset()
@@ -29,6 +29,25 @@ async function until(ok: () => boolean | Promise<boolean>, what = 'the condition
 
 /** A clock the test moves: the store's expiries, quotes and links all read it; `withLock`'s timers don't. */
 const clock = () => mock.timers.enable({ apis: ['Date'], now: Date.now() })
+
+const cookie = (userId: string) => `dev_sub=${signDevBrowserId(userId, config.signingSecret)}`
+const text = (html: string) => html.replace(/<style>.*<\/style>/s, '').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim()
+
+/** The approval page as the signed-in customer sees it: its HTML, and the form fields it would post. */
+async function viewPage(userId: string, url: string) {
+  const { id, token } = link(url)
+  const html = await (await confirmGet(id, token, new Request(url, { headers: { cookie: cookie(userId) } }))).text()
+  const fields = Object.fromEntries([...html.matchAll(/<input type="hidden" name="(\w+)" value="([^"]*)">/g)].map((m) => [m[1], m[2]]))
+  return { html, text: text(html), buttons: /<button/.test(html), fields }
+}
+
+/** Pressing a button on the page as it was rendered: the fields it carried, and the decision. */
+async function press(userId: string, url: string, fields: Record<string, string>, decision = 'approve') {
+  const { id } = link(url)
+  const res = await confirmPost(id, new Request(`https://mcp.test/confirm/${id}`, { method: 'POST', headers: { cookie: cookie(userId), 'sec-fetch-site': 'same-origin' }, body: new URLSearchParams({ ...fields, decision }) }))
+  const html = await res.text()
+  return { status: res.status, html, text: text(html), buttons: /<button/.test(html) }
+}
 
 const betsOf = async (userId: string) => (await providers.betting.listBets({ userId, scopes: [], host: 't' }, { status: 'all', limit: 50 })).length
 
@@ -171,4 +190,71 @@ test('a lock that fails to release after the bet is placed does not change what 
   store.delIfEquals = real
   assert.match(res.text, /Bet placed/, res.text)
   assert.equal((await call(c, 'get_bet_status', { quoteId: q.quoteId })).structuredContent!.status, 'placed')
+})
+
+// ── 4. A used link offers no buttons ─────────────────────────────────────────────────────────
+
+test('once its link is used the page offers no buttons that would fail: it says to ask the assistant for a new link', async () => {
+  await customer('u1')
+  const c = await connect({ token: tokenFor('u1') })
+  const { q, p } = await quoteAndRequest(c, ['E1|ml|away'], 5)
+  const url = p.structuredContent!.approveUrl
+  const real = providers.betting.placeBet.bind(providers.betting)
+  const lookup = providers.betting.findByIdempotencyKey.bind(providers.betting)
+  providers.betting.placeBet = async () => {
+    throw new Error('socket hang up')
+  }
+  providers.betting.findByIdempotencyKey = async () => null
+  await approveOnPage('u1', url)
+  providers.betting.placeBet = real
+  providers.betting.findByIdempotencyKey = lookup
+
+  // Unresolved: the page says so, and approving again needs a new link.
+  const seen = await viewPage('u1', url)
+  assert.match(seen.text, /hasn't confirmed/)
+  assert.equal(seen.buttons, false, seen.text)
+  assert.match(seen.text, /new link/)
+  const fresh = (await call(c, 'place_bet', { quoteId: q.quoteId })).structuredContent!.approveUrl
+  assert.equal((await viewPage('u1', fresh)).buttons, true)
+  assert.match((await approveOnPage('u1', fresh)).text, /Bet placed/)
+})
+
+test('a bet still waiting after an approval that did not go through shows no buttons on the used link', async () => {
+  await customer('u2')
+  const c = await connect({ token: tokenFor('u2') })
+  const { p } = await quoteAndRequest(c, ['E1|ml|away'], 5)
+  const url = p.structuredContent!.approveUrl
+  const where = providers.location.getVerifiedLocation.bind(providers.location)
+  providers.location.getVerifiedLocation = async () => ({ verified: false, jurisdiction: null })
+  assert.match((await approveOnPage('u2', url)).text, /location/i)
+  providers.location.getVerifiedLocation = where
+  const seen = await viewPage('u2', url)
+  assert.equal(seen.buttons, false, seen.text)
+  assert.match(seen.text, /new link/)
+})
+
+// ── 5. The terms on the page are the terms placed ────────────────────────────────────────────
+
+test('a price-change policy changed while the page was open is shown for approval, not placed under', async () => {
+  await customer('t1')
+  const c = await connect({ token: tokenFor('t1') })
+  const { q, p } = await quoteAndRequest(c, ['E1|ml|away'], 5)
+  const url = p.structuredContent!.approveUrl
+  const opened = await viewPage('t1', url)
+  assert.match(opened.text, /If any price has moved, nothing is placed/)
+
+  // Another place_bet while the page is open changes the policy.
+  const changed = await call(c, 'place_bet', { quoteId: q.quoteId, priceChange: 'accept_better' })
+  assert.equal(changed.structuredContent!.priceChange, 'accept_better')
+
+  const pressed = await press('t1', url, opened.fields)
+  assert.doesNotMatch(pressed.text, /Bet placed/)
+  assert.match(pressed.text, /changed/)
+  assert.match(pressed.text, /moved in your favour it is placed at the new price/)
+  assert.equal(pressed.buttons, true, 'the revised terms can be approved on the same link')
+  assert.equal(await betsOf('t1'), 0)
+  assert.equal((await call(c, 'get_bet_status', { quoteId: q.quoteId })).structuredContent!.status, 'pending_approval')
+
+  const again = await viewPage('t1', url)
+  assert.match((await press('t1', url, again.fields)).text, /Bet placed/)
 })

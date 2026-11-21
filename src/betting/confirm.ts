@@ -106,6 +106,8 @@ export async function loadForConfirmation(id: string, token: string): Promise<{ 
 
 /** Links work once: the first POST consumes the token. */
 const usedKey = (claims: ConfirmClaims) => `confirm-used:${claims.jti}`
+/** Whether this link's one use has been made: its page then offers no buttons. */
+export const linkUsed = async (claims: ConfirmClaims) => (await getStore().get(usedKey(claims))) !== null
 async function consume(claims: ConfirmClaims) {
   if (!(await getStore().setIfAbsent(usedKey(claims), 1, 86400))) throw new Bet365Error('DUPLICATE_REQUEST', 'This confirmation link was already used.')
 }
@@ -118,7 +120,13 @@ async function stepUpAndLocate(caller: Caller) {
 /** What an approval did. An Auto Cash Out rule is its own kind: no money moved. */
 export type ApprovedKind = Pending['kind'] | 'auto_cash_out'
 
-export async function approve(id: string, token: string): Promise<{ kind: ApprovedKind; bet: Bet; paid?: Money }> {
+/**
+ * Approve what the link is for. `shown` is what the page displayed for a bet: its price-change
+ * policy, the one term a pending bet can change (place_bet can change it until the customer first
+ * tries to approve). A bet whose policy is no longer that one is not placed (CONFIRMATION_REQUIRED),
+ * so the customer is shown it as it is now.
+ */
+export async function approve(id: string, token: string, shown?: { priceChange: string }): Promise<{ kind: ApprovedKind; bet: Bet; paid?: Money }> {
   const { pending, caller, claims } = await loadForConfirmation(id, token)
   const kind: ApprovedKind = pending.kind === 'cash_out' && pending.req.autoTarget !== undefined ? 'auto_cash_out' : pending.kind
   if (pending.kind === 'bet' && pending.rec.betId) {
@@ -139,7 +147,7 @@ export async function approve(id: string, token: string): Promise<{ kind: Approv
   await consume(claims)
   try {
     await stepUpAndLocate(caller)
-    if (pending.kind === 'bet') return { kind, bet: await executeQuote(id, caller, getProviders()) }
+    if (pending.kind === 'bet') return { kind, bet: await executeQuote(id, caller, getProviders(), shown) }
     if (pending.kind === 'edit') return { kind, bet: await executeEdit(pending.req, caller) }
     const bet = await executeCashOut(pending.req, caller)
     return { kind, bet, paid: (await loadCashOutRequest(id))?.paid }

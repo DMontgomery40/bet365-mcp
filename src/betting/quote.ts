@@ -435,12 +435,13 @@ export const approvalTried = async (rec: QuoteRecord) => !!rec.attempted || !!re
  *  - `final`: the request is finished and has to be started again. Otherwise the same request can
  *    still be approved, which repeats the same call with the same idempotency key.
  *  - `retry`: turned away before anything was tried, so there is nothing to record and the same
- *    approval link can be used again: busy with another request for the account (`withLock`).
+ *    approval link can be used again: busy with another request for the account (`withLock`), or
+ *    the terms the customer was shown are no longer the request's (CONFIRMATION_REQUIRED).
  */
 export function outcomeOf(e: unknown): { happened: 'no' | 'unknown' | 'decided'; final: boolean; retry?: true } {
   if (!isBet365Error(e) || e.code === 'UPSTREAM_UNAVAILABLE') return { happened: 'unknown', final: false }
   if (e.code === 'DUPLICATE_REQUEST') return { happened: 'decided', final: false }
-  if (e.code === 'RATE_LIMITED') return { happened: 'no', final: false, retry: true }
+  if (e.code === 'RATE_LIMITED' || e.code === 'CONFIRMATION_REQUIRED') return { happened: 'no', final: false, retry: true }
   // Nothing about the request itself was wrong: a location check to do, or a service not connected.
   if (e.code === 'LOCATION_REQUIRED' || e.code === 'NOT_WIRED') return { happened: 'no', final: false }
   return { happened: 'no', final: true }
@@ -477,7 +478,7 @@ export async function recoverPlacement(caller: Caller, rec: QuoteRecord, p: Prov
  * they are now, jurisdiction, location, account state, limits, the assistant allowance and the
  * channel ceilings.
  */
-export async function executeQuote(quoteId: string, caller: Caller, p: Providers): Promise<Bet> {
+export async function executeQuote(quoteId: string, caller: Caller, p: Providers, shown?: { priceChange: string }): Promise<Bet> {
   const loaded = await loadQuote(quoteId)
   if (!loaded || loaded.userId !== caller.userId) throw new Bet365Error('QUOTE_NOT_FOUND')
   const first = await recoverPlacement(caller, loaded, p)
@@ -499,7 +500,7 @@ export async function executeQuote(quoteId: string, caller: Caller, p: Providers
   }
   try {
     // One placement at a time per customer, so two approvals can't both fit under one allowance.
-    return await withLock(`place:${caller.userId}`, () => placeClaimed(quoteId, caller, p, held))
+    return await withLock(`place:${caller.userId}`, () => placeClaimed(quoteId, caller, p, held, shown))
   } catch (e) {
     // Only the approval that still holds the claim settles the quote. One that lost it (it ran
     // past APPROVAL_CLAIM_SECONDS, and the quote was cancelled or approved again since) leaves
@@ -550,10 +551,14 @@ export async function repriceSameGame(caller: Caller, rec: QuoteRecord, rs: Reso
   return { ...now, move: worse ? 'worse' : same ? 'same' : 'better' }
 }
 
-async function placeClaimed(quoteId: string, caller: Caller, p: Providers, held: string): Promise<Bet> {
+async function placeClaimed(quoteId: string, caller: Caller, p: Providers, held: string, shown?: { priceChange: string }): Promise<Bet> {
   const rec = (await loadQuote(quoteId))!
   // Another approval repeating a lost one may have placed it while this one waited for the lock.
   if (rec.betId) return (await p.betting.getBet(caller, rec.betId))!
+  // Read after the claim is taken, from when place_bet can no longer change the policy: what the
+  // page showed is what is placed, or nothing is.
+  if (shown && rec.pending && shown.priceChange !== rec.pending.priceChange)
+    throw new Bet365Error('CONFIRMATION_REQUIRED', "This bet's price-change rule changed while the page was open. Check it here and approve again.")
   let legs: Awaited<ReturnType<typeof recheckLegs>>
   /** The slip as it is placed: as quoted, or a same game parlay at a better price bet365 gives now. */
   let quote = rec.quote

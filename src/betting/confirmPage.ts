@@ -3,7 +3,7 @@
 // It never acts on GET: hosts and link scanners prefetch URLs. Only the Approve button's POST does.
 import { isBet365Error } from '../canonical/errors'
 import { PAGE_CSS } from '../auth/devServer'
-import { approve, cashOutUnresolved, CASH_OUT_UNRESOLVED, decline, EDIT_UNRESOLVED, loadForConfirmation, type ApprovedKind, type Pending } from './confirm'
+import { approve, cashOutUnresolved, CASH_OUT_UNRESOLVED, decline, EDIT_UNRESOLVED, linkUsed, loadForConfirmation, type ApprovedKind, type Pending } from './confirm'
 import { betOutcome, outcomeOf, quoteState, recoverPlacement, repriceSameGame, UNRESOLVED_BET } from './quote'
 import { samePrice, showPrice } from '../canonical/price'
 import { oddsFormatOf } from '../oddsFormat'
@@ -133,8 +133,13 @@ export async function confirmGet(id: string, token: string, request: Request, no
     const refused = refuseUnlessOwner(request, claims.u)
     if (refused) return refused
     const d = await describe(pending, caller)
+    // A bet's form carries the price-change policy shown above it, so approving places under that
+    // one or not at all (`approve`). A link used once has no buttons: they would only fail.
+    const shown = pending.kind === 'bet' && pending.rec.pending ? `<input type="hidden" name="p" value="${esc(pending.rec.pending.priceChange)}">` : ''
+    const used = await linkUsed(claims)
     const form = (decline = true) =>
-      `<form method="post"><input type="hidden" name="t" value="${esc(token)}"><div class="row">${decline ? '<button name="decision" value="decline">Decline</button>' : ''}<button class="go" name="decision" value="approve">Approve</button></div></form>`
+      used ? `<p>This link has been used. To approve this, ask your assistant for a new link.</p>`
+      : `<form method="post"><input type="hidden" name="t" value="${esc(token)}">${shown}<div class="row">${decline ? '<button name="decision" value="decline">Decline</button>' : ''}<button class="go" name="decision" value="approve">Approve</button></div></form>`
     // Sent to bet365 with the answer lost: say so before anything else. Approving again repeats the
     // same request, which bet365 can't act on twice; a quote past its expiry can't be approved again.
     // There is nothing to decline until bet365 answers, so there is no Decline button.
@@ -178,7 +183,8 @@ export async function confirmPost(id: string, request: Request) {
       await decline(id, token)
       return page(`<h1>Declined</h1><p>Nothing happened. You can go back to your assistant.</p>`)
     }
-    const { kind, bet, paid } = await approve(id, token)
+    // Every bet page this server renders carries `p`; one rendered before it did has none to hold to.
+    const { kind, bet, paid } = await approve(id, token, form.has('p') ? { priceChange: String(form.get('p')) } : undefined)
     return page(done(kind, bet, paid))
   } catch (e) {
     const msg = isBet365Error(e) ? e.message : 'Something went wrong.'
