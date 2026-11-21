@@ -202,7 +202,7 @@ export const getAlternateLines = defineTool({
   annotations: READ,
   scope: null,
   optionalAuth: true,
-  widget: 'event',
+  // No card: the event card shows main lines only, so it would hide the alternates asked for.
   async run(args, ctx) {
     const access = await priceAccess(ctx)
     if (!access.show) return ok({ markets: [], pricesWithheld: access.withheld }, access.withheld.message)

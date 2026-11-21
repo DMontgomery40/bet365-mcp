@@ -2,6 +2,8 @@
 // the MCP client, and holds one rule from the access review.
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
+import vm from 'node:vm'
+import { WIDGET_JS } from '../src/widgets/generated'
 import { EVERYTHING, FixtureOdds, PLATFORMS, call, configProblems, connect, customer, install, odds, providers, reset, sandbox, setProviders, tokenFor } from './helpers'
 import { price } from '../src/canonical/price'
 import { DevFeedOdds } from '../src/providers/dev-feed/odds'
@@ -250,4 +252,73 @@ test('the message of a price alert that went off is not returned while viewing o
   } finally {
     odds.prices['E1|ml|away'] = start
   }
+})
+
+/** What a card shows for one tool result: the built widget bundle run in a VM, outside any host. */
+function cardHtml(widget: string, r: { structuredContent?: Record<string, any>; _meta?: Record<string, unknown> }) {
+  const root: Record<string, any> = { innerHTML: '', addEventListener() {}, insertAdjacentHTML() {} }
+  const window: Record<string, any> = { addEventListener() {} }
+  window.parent = window
+  vm.runInNewContext(WIDGET_JS, {
+    window,
+    document: { getElementById: () => root, body: { dataset: { widget } }, documentElement: { dataset: {}, style: { setProperty() {} }, getBoundingClientRect: () => ({ height: 1 }) } },
+    setInterval: () => 0, clearInterval() {}, setTimeout: () => 0, ResizeObserver: class { observe() {} }, console,
+  })
+  window.bet365Render(r.structuredContent, false, r._meta ?? {}, r)
+  return root.innerHTML as string
+}
+/** The card a tool is bound to on ChatGPT (cards always), from its `tools/list` entry. */
+async function boundCard(name: string) {
+  const t = (await (await connect({ platform: PLATFORMS.chatgpt })).listTools()).tools.find((x) => x.name === name)!
+  return /ui:\/\/bet365\/(\w+)\.html/.exec(String((t._meta as any)?.ui?.resourceUri))?.[1]
+}
+const EMPTY = /No promotions right now/
+
+test('each card shows what its tool returned: boosts, one promotion, an opt-in, bonus bets and the assistant allowance', async () => {
+  install({ promotions: new sandbox.SandboxPromotions(odds) })
+  await customer('card1', 'GB')
+  const c = await connect({ platform: PLATFORMS.chatgpt, token: tokenFor('card1', 'chatgpt', EVERYTHING) })
+  const show = async (name: string, args: Record<string, unknown> = {}) => {
+    const r = await call(c, name, args)
+    assert.equal(r.isError, undefined, `${name}: ${r.content[0].text}`)
+    return { r, html: cardHtml((await boundCard(name))!, r) }
+  }
+  const boosts = await show('get_bet_boosts')
+  assert.ok(boosts.r.structuredContent!.boosts.length, 'the sandbox offers boosts')
+  assert.doesNotMatch(boosts.html, EMPTY, 'get_bet_boosts')
+  assert.ok(boosts.html.includes(boosts.r.structuredContent!.boosts[0].label.replace(/&/g, '&amp;')), 'the boost is on the card')
+
+  const promos = (await call(c, 'list_promotions')).structuredContent!.promotions
+  const terms = await show('get_promotion_terms', { promotionId: promos[0].id })
+  assert.doesNotMatch(terms.html, EMPTY, 'get_promotion_terms')
+  assert.ok(terms.html.includes(promos[0].title), 'the promotion is on the card')
+
+  const optIn = await show('opt_in_promotion', { promotionId: promos.find((p: any) => p.optInRequired).id })
+  assert.doesNotMatch(optIn.html, EMPTY, 'opt_in_promotion')
+  assert.ok(optIn.html.includes(optIn.r.structuredContent!.promotion.title), 'the promotion asked about is on the card')
+
+  const bonus = await show('list_bonus_bets')
+  assert.doesNotMatch(bonus.html, EMPTY, 'list_bonus_bets')
+  assert.ok(bonus.html.includes(bonus.r.structuredContent!.bonusBets[0].amount.display))
+
+  const allowance = await show('get_assistant_allowance')
+  assert.ok(allowance.html.includes(allowance.r.structuredContent!.allowance.remainingToday.display), 'what is left today is on the card')
+  assert.doesNotMatch(allowance.html, /<b><\/b>/, 'no empty balance tiles')
+})
+
+test('a boosts card with prices withheld gives the reason, not "No promotions right now"', async () => {
+  install({ promotions: new sandbox.SandboxPromotions(odds) })
+  await customer('card2', 'US-WA')
+  const r = await call(await connect({ platform: PLATFORMS.chatgpt, token: tokenFor('card2', 'chatgpt', EVERYTHING) }), 'get_bet_boosts')
+  assert.ok(r.structuredContent!.pricesWithheld)
+  const html = cardHtml('promos', r)
+  assert.doesNotMatch(html, EMPTY)
+  assert.ok(html.includes("can&#39;t show odds"), 'the reason is on the card')
+})
+
+test('get_alternate_lines has no card that would drop its alternates', async () => {
+  // The event card shows main lines only; alternate lines are given in the text.
+  assert.equal(await boundCard('get_alternate_lines'), undefined)
+  const t = (await (await connect({ platform: PLATFORMS.chatgpt })).listTools()).tools.find((x) => x.name === 'get_alternate_lines')!
+  assert.equal((t._meta as any)['openai/outputTemplate'], undefined)
 })

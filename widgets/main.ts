@@ -225,6 +225,16 @@ const VIEWS: Record<string, (d: Any, meta?: Any) => string> = {
   },
 
   balance: (d) => {
+    // get_assistant_allowance: the allowance alone, with no balance to show.
+    if (d.allowance) {
+      const a = d.allowance
+      return (
+        header('Assistant allowance') +
+        `<div class="line"><span>Betting through assistants</span><b>${!a.enabled ? 'Off' : a.paused ? 'Paused' : `${money(a.remainingToday)} left today`}</b></div>` +
+        (a.enabled ? `<div class="line"><span>Per slip</span><b>${money(a.perBet)}</b></div><div class="line"><span>Per day</span><b>${money(a.perDay)}</b></div><div class="line"><span>Used today</span><b>${money(a.usedToday)}</b></div>` : '') +
+        `<footer>Set by the customer in bet365. Every bet is approved on bet365.</footer>`
+      )
+    }
     if (d.status && !d.balance) {
       const s = d.status
       return header('Safer gambling') + (s.limits.length ? s.limits.map((l: Any) => `<div class="line"><span>${esc(({ day: 'Daily', week: 'Weekly', month: 'Monthly' } as Any)[l.period] ?? l.period)} ${esc(l.type)} limit</span><b>${money(l.amount)}</b></div>`).join('') : '<p>No limits set.</p>') + (s.timeOutUntil ? `<p class="notice">Time-out until ${esc(new Date(s.timeOutUntil).toLocaleString())}</p>` : '') + `<footer>${esc(s.helpline?.name)} ${esc(s.helpline?.phone ?? '')}</footer>`
@@ -241,12 +251,23 @@ const VIEWS: Record<string, (d: Any, meta?: Any) => string> = {
     )
   },
 
-  promos: (d) =>
-    header('Promotions') +
-    ((d.promotions ?? []).map((p: Any) => `<article class="event"><div class="teams">${esc(p.title)}${p.optInRequired ? ` <em>${p.optedIn ? 'opted in' : 'opt-in'}</em>` : ''}</div><div class="sub">${esc(p.terms?.summary)}</div></article>`).join('') || '<p>No promotions right now.</p>') +
-    (d.bonusBets ?? []).map((b: Any) => `<div class="line"><span>Bonus bet</span><b>${money(b.amount)}</b></div>`).join('') +
-    pricesFoot({ pricesWithheld: d.pricesWithheld }) +
-    `<footer>Terms apply. Age limits vary by location. Gamble responsibly.</footer>`,
+  // Bound to list_promotions (`promotions`, `bonusBets`), get_promotion_terms and opt_in_promotion
+  // (`promotion`, and the opt-in's `message`), get_bet_boosts (`boosts`) and list_bonus_bets
+  // (`bonusBets`). It says there is nothing only when nothing came back and no reason was given.
+  promos: (d) => {
+    const promo = (p: Any) => `<article class="event"><div class="teams">${esc(p.title)}${p.optInRequired ? ` <em>${p.optedIn ? 'opted in' : 'opt-in'}</em>` : ''}</div><div class="sub">${esc(p.terms?.summary)}</div></article>`
+    const boost = (b: Any) => `<article class="event"><div class="teams">${esc(b.label)}</div><div class="sub">${esc(b.eventName)} · ${odds(b.price)} boosted to <b>${odds(b.boostedPrice)}</b></div></article>`
+    const shown = [...(d.promotions ?? []).map(promo), ...(d.promotion ? [promo(d.promotion)] : []), ...(d.boosts ?? []).map(boost), ...(d.bonusBets ?? []).map((b: Any) => `<div class="line"><span>Bonus bet</span><b>${money(b.amount)}</b></div>`)]
+    const none = d.boosts ? 'No boosts right now.' : d.bonusBets && !d.promotions ? 'No bonus bets.' : 'No promotions right now.'
+    return (
+      header('Promotions') +
+      shown.join('') +
+      (d.message ? `<p class="notice">${esc(d.message)}</p>` : '') +
+      (shown.length || d.message || d.pricesWithheld ? '' : `<p>${none}</p>`) +
+      pricesFoot({ pricesWithheld: d.pricesWithheld }) +
+      `<footer>Terms apply. Age limits vary by location. Gamble responsibly.</footer>`
+    )
+  },
 }
 
 /** What a failed call said, without its leading error code: "QUOTE_EXPIRED: The quote expired." */
