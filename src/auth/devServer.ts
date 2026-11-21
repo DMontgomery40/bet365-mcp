@@ -240,7 +240,17 @@ interface RedirectableError {
   code: string
 }
 
+/**
+ * The authorization request's parameters, each read once. One given twice could be shown one way
+ * and acted on another, so such a request is refused (RFC 6749 section 3.1: "Request and response
+ * parameters MUST NOT be included more than once"). That includes `resource`, which RFC 8707 lets
+ * repeat: a token here is for exactly one endpoint.
+ */
+const SINGLE_VALUED = ['client_id', 'redirect_uri', 'response_type', 'state', 'code_challenge', 'code_challenge_method', 'scope', 'resource']
+
 async function readAuthzParams(p: URLSearchParams): Promise<{ params?: AuthzParams; client?: ClientInfo; error?: string; redirect?: RedirectableError }> {
+  const repeated = SINGLE_VALUED.filter((name) => p.getAll(name).length > 1)
+  if (repeated.includes('client_id') || repeated.includes('redirect_uri')) return { error: `${repeated.join(', ')} given more than once.` }
   const clientId = p.get('client_id') ?? ''
   const client = await resolveClient(clientId)
   if (!client) return { error: 'Unknown client. Register it first.' }
@@ -250,19 +260,22 @@ async function readAuthzParams(p: URLSearchParams): Promise<{ params?: AuthzPara
   // Until both the client and this URI are known, errors are shown and never redirected.
   if (!client.redirectUris.includes(redirectUri)) return { error: 'redirect_uri is not registered for this client.' }
   const back = (code: string, error: string) => ({ error, redirect: { redirectUri, state: p.get('state') ?? '', code } })
+  if (repeated.length) return back('invalid_request', `${repeated.join(', ')} given more than once`)
   if (p.get('response_type') !== 'code') return back('unsupported_response_type', 'response_type must be code')
   // OAuth 2.1 requires PKCE; MCP clients MUST use `S256` when capable, and this server accepts only
   // `S256` (https://www.rfc-editor.org/rfc/rfc7636.html#section-4.2).
   if (p.get('code_challenge_method') !== 'S256' || !p.get('code_challenge')) return back('invalid_request', 'PKCE with S256 is required')
   const requested = (p.get('scope') ?? '').split(/\s+/).filter(Boolean)
   const scope = requested.filter((s): s is Scope => (ALL_SCOPES as string[]).includes(s))
+  // Scopes asked for by name, none of them this server's: refused, never swapped for the default grant.
+  if (p.has('scope') && !scope.length) return back('invalid_scope', 'None of the requested scopes is supported')
   const resource = (p.get('resource') ?? defaultResourceFor(redirectUri)).replace(/\/$/, '')
   // RFC 8707's error for a resource this server does not serve (https://www.rfc-editor.org/rfc/rfc8707.html#section-2).
   if (!resources().includes(resource)) return back('invalid_target', 'Unknown resource')
-  // A client that names no scope gets what the endpoint's metadata lists: everything, or under
-  // step-up consent only the first-consent set. Naming none must never be a way to get more.
+  // A client that sends no scope parameter gets what the endpoint's metadata lists: everything, or
+  // under step-up consent only the first-consent set. Naming none must never be a way to get more.
   const unasked = platformForResource(resource)?.consent === 'step-up' ? FIRST_CONSENT_SCOPES : ALL_SCOPES
-  return { client, params: { clientId, redirectUri, state: p.get('state') ?? '', codeChallenge: p.get('code_challenge')!, scope: scope.length ? scope : unasked, resource } }
+  return { client, params: { clientId, redirectUri, state: p.get('state') ?? '', codeChallenge: p.get('code_challenge')!, scope: p.has('scope') ? scope : unasked, resource } }
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
@@ -305,8 +318,9 @@ export async function authorizePage(request: Request) {
   }
   if (!r.params) return html(`<div class="brand">bet<b>365</b></div><h1>Can't connect</h1><p>${esc(r.error ?? 'Invalid request')}</p>`, 400)
   // The consent form only works from the browser that loaded it (nonce cookie), within 10 minutes.
+  // It carries the grant exactly as shown here, signed, so what is granted is what was displayed.
   const nonce = randomId(12)
-  const csrf = sign({ typ: 'consent', p: Object.fromEntries(url.searchParams), n: nonce }, 600)
+  const csrf = sign({ typ: 'consent', g: r.params, n: nonce }, 600)
   const writes = r.params.scope.filter((s) => (WRITE_SCOPES as string[]).includes(s))
   const options = JURISDICTIONS.filter((j) => j.bet365Live === true)
     .map((j) => `<option value="${esc(j.code)}">${esc(j.name)} (${esc(j.code)})</option>`)
@@ -329,15 +343,15 @@ ${writes.includes('bets:place') ? `<label><input type="checkbox" name="allow_bet
 export async function authorizeDecision(request: Request) {
   if (!config.devSignIn) return notFound()
   const form = await request.formData()
-  const consent = verify<{ typ: string; p: Record<string, string>; n: string }>(String(form.get('csrf') ?? ''))
+  const consent = verify<{ typ: string; g?: AuthzParams; n: string }>(String(form.get('csrf') ?? ''))
   const browserNonce = /(?:^|;\s*)consent_nonce=([\w-]+)/.exec(request.headers.get('cookie') ?? '')?.[1]
-  if (consent?.typ !== 'consent' || consent.n !== browserNonce) return html('<h1>This sign-in expired</h1><p>Start again from your assistant.</p>', 400)
-  const r = await readAuthzParams(new URLSearchParams(consent.p))
-  if (!r.params) return html(`<h1>Can't connect</h1><p>${esc(r.error ?? '')}</p>`, 400)
-  const back = new URL(r.params.redirectUri)
+  if (consent?.typ !== 'consent' || !consent.g || consent.n !== browserNonce) return html('<h1>This sign-in expired</h1><p>Start again from your assistant.</p>', 400)
+  // The grant the consent page showed, checked when it was shown and signed by this server.
+  const grant = consent.g
+  const back = new URL(grant.redirectUri)
   // RFC 9207 `iss` parameter on both success and error redirects (https://www.rfc-editor.org/rfc/rfc9207.html).
   back.searchParams.set('iss', config.issuer)
-  if (r.params.state) back.searchParams.set('state', r.params.state)
+  if (grant.state) back.searchParams.set('state', grant.state)
   if (form.get('decision') !== 'allow') {
     back.searchParams.set('error', 'access_denied')
     return Response.redirect(back.toString(), 302)
@@ -352,13 +366,13 @@ export async function authorizeDecision(request: Request) {
   const existing = await getStore().get<{ jurisdiction: string }>(`acct:${sub}`)
   if (!existing) await createSandboxAccount(sub, jurisdiction, undefined, { history: true })
   // The assistant allowance: off unless the customer ticks it (bet365's app does this in production).
-  if (r.params.scope.includes('bets:place'))
+  if (grant.scope.includes('bets:place'))
     await setSandboxAllowance(sub, {
       enabled: form.get('allow_bets') === '1',
       perBetMinor: PER_BET.includes(Number(form.get('per_bet'))) ? Number(form.get('per_bet')) : 2500,
       perDayMinor: PER_DAY.includes(Number(form.get('per_day'))) ? Number(form.get('per_day')) : 10000,
     })
-  const code = sign({ typ: 'code', jti: randomId(), c: r.params.clientId, r: r.params.redirectUri, cc: r.params.codeChallenge, s: r.params.scope.join(' '), sub, aud: r.params.resource }, 300)
+  const code = sign({ typ: 'code', jti: randomId(), c: grant.clientId, r: grant.redirectUri, cc: grant.codeChallenge, s: grant.scope.join(' '), sub, aud: grant.resource }, 300)
   back.searchParams.set('code', code)
   // The browser that signed in is the one that can approve (the development stand-in for bet365's login).
   return new Response(null, { status: 302, headers: { location: back.toString(), 'set-cookie': `dev_sub=${signDevBrowserId(sub, config.signingSecret)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000` } })

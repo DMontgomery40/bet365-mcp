@@ -99,7 +99,8 @@ export const createAlert = defineTool({
       if (decimalOf(target) > LONGEST_PRICE) refuse(`${args.price} is longer than any price bet365 offers, so it could never be reached. No alert was set.`)
       const current = (await odds.resolveSelections([args.selectionId!])).get(args.selectionId!)
       if (!current) throw new Bet365Error('SELECTION_NOT_FOUND')
-      if (current.event.status !== 'pre_match') refuse(`${current.event.name} has started, so a price alert can't be set on it.`)
+      // By the clock too: a feed can still say pre-match after the start time, and the alert would expire before it was set.
+      if (current.event.status !== 'pre_match' || !(Date.parse(current.event.startsAt) > now)) refuse(`${current.event.name} has started, so a price alert can't be set on it.`)
       if (decimalOf(current.selection.price) >= decimalOf(target)) refuse(`${current.selection.label} is already ${showPrice(current.selection.price, format)}, which is ${showPrice(target, format)} or longer. No alert was set.`)
       input = {
         kind: 'price',
@@ -113,7 +114,8 @@ export const createAlert = defineTool({
       if (!args.eventId) refuse('An event alert needs an eventId.')
       const event = (await odds.getEvent(args.eventId!)) ?? refuse('No event with that id. Find it with search_events.')
       const minutesBefore = args.minutesBefore ?? 30
-      if (event.status !== 'pre_match' || Date.parse(event.startsAt) - minutesBefore * 60_000 <= now) refuse(`${event.name} starts in less than ${minutesBefore} minutes or has already started. No alert was set.`)
+      // Written as "not after" so a start time that doesn't parse refuses too.
+      if (event.status !== 'pre_match' || !(Date.parse(event.startsAt) - minutesBefore * 60_000 > now)) refuse(`${event.name} starts in less than ${minutesBefore} minutes or has already started. No alert was set.`)
       input = { kind: 'event_start', description: `${event.name} starts in ${minutesBefore} minutes`, eventId: event.id, minutesBefore, expiresAt: event.startsAt }
     } else {
       if (!args.betId) refuse('This alert needs the betId of one of the customer\'s open bets.')

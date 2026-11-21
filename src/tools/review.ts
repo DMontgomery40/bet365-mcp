@@ -5,7 +5,7 @@ import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
 import { decimalOf, money, price, shorterThan, showPrice } from '../canonical/price'
 import { IsoTime, Money, type Bet, type MarketType, type OddsFormat } from '../canonical/schemas'
-import { sportFromText, sportName } from '../canonical/sports'
+import { SPORT_CATALOG, sportFromText, sportName } from '../canonical/sports'
 import { timeZoneFor } from '../jurisdiction'
 import { recordReviewUptake } from '../suggestions'
 import { defineTool, ok, requireCaller } from './define'
@@ -129,6 +129,9 @@ export const getBettingReview = defineTool({
     const from = parseDate(args.from, 'from') ?? to - 365 * DAY
     if (from >= to) throw new Bet365Error('NOT_FOUND', 'The start date has to be before the end date.')
     const sport = sportFromText(args.sport)
+    // A sport the customer named that matches none is answered as such, never with every sport.
+    if (args.sport && !sport)
+      throw new Bet365Error('NOT_FOUND', `Found nothing for "${args.sport}": it doesn't match a sport bet365 offers, so no bets were reviewed. Ask for one of these instead: ${SPORT_CATALOG.filter((s) => s.slug !== 'other').map((s) => s.name).join(', ')}; or leave the sport out to review every sport.`)
     await recordReviewUptake(caller)
 
     // Read the period a page at a time, newest first.
@@ -150,7 +153,18 @@ export const getBettingReview = defineTool({
       }
       after = { placedAt: last.placedAt, betId: last.betId }
     }
-    const openBets = (await betting.listBets(caller, { status: 'open', limit: 50 })).length
+    // Every open bet, a page at a time as above, so the count never stops at one page.
+    const open = new Set<string>()
+    let openAfter: { placedAt: string; betId: string } | undefined
+    for (;;) {
+      const page = await betting.listBets(caller, { status: 'open', limit: PAGE, after: openAfter })
+      const fresh = page.filter((b) => !open.has(b.betId))
+      for (const b of fresh) open.add(b.betId)
+      const last = page.at(-1)
+      if (page.length < PAGE || !last || !fresh.length) break
+      openAfter = { placedAt: last.placedAt, betId: last.betId }
+    }
+    const openBets = open.size
 
     const m = (minor: number) => money(minor, account.currency)
     const sum = (list: Bet[], f: (b: Bet) => number) => list.reduce((s, b) => s + f(b), 0)

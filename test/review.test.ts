@@ -380,7 +380,7 @@ test('offers and calls arriving at once: one offer, and a stop or a quiet period
     await withHistory(id)
     const g = await grok(id)
     await Promise.all([offered(g), call(g, 'stop_suggestions'), lookedUp(g, 'E3')])
-    assert.equal((await getStore().get<any>(`suggest:${id}`)).off, true, id)
+    assert.equal(await getStore().get<any>(`suggest-off:${id}`), true, id)
   }
   // The same for the quiet period after gambling-harm support.
   for (const id of ['r6', 'r7', 'r8']) {
@@ -441,6 +441,6 @@ test('the quiet period after a safer-gambling tool is kept when the lock cannot 
   } finally {
     store.setIfAbsent = setIfAbsent
   }
-  assert.ok(Date.parse((await getStore().get<any>('suggest:q7')).quietUntil) - Date.now() > 29 * DAY)
+  assert.ok(Date.parse((await getStore().list<string>('suggest-quiet:q7'))[0]) - Date.now() > 29 * DAY)
   assert.equal((await offered(q7)).suggestion, undefined)
 })

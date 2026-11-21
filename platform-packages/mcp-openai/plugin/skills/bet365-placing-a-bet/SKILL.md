@@ -48,6 +48,8 @@ A refused call returns an error whose text starts with a code. Say plainly what 
 | `BET_REJECTED`, `CONFIRMATION_DECLINED` | bet365 did not accept it, or the customer declined | Nothing was placed. Do not request it again unless they ask. |
 | `CASH_OUT_UNAVAILABLE` | Cash out or Edit Bet is not available on this bet now | Say so. |
 | `DUPLICATE_REQUEST` | Already handled | Check with `get_bet_status`. |
+| `RATE_LIMITED` | Too many requests from this account through the assistant this minute; nothing was done | Tell the customer how long to wait, from the message. Do not retry in a loop, and do not switch to another tool to get round it. |
+| `RESULT_TOO_LARGE` | The answer was too large to send | Ask for less: fewer events or markets, a shorter period, or a smaller limit. |
 | `UPSTREAM_UNAVAILABLE`, `NOT_WIRED` | bet365 did not answer, or the service is not connected | Do not say that nothing happened. Check `get_bet_status`. If it is still unknown, tell them to check My Bets in bet365. |
 
 ## Rules that do not change

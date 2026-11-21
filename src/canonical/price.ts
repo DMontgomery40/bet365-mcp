@@ -134,7 +134,10 @@ export const decimalOf = (p: Price) => toNumber(ratioOf(p))
 
 const payout = (stake: Money, r: Ratio) => {
   if (!Number.isInteger(stake.minor) || stake.minor < 0) throw new RangeError(`stake must be whole minor units, got ${stake.minor}`)
-  return money(Number((BigInt(stake.minor) * r.n) / r.d), stake.currency)
+  const minor = (BigInt(stake.minor) * r.n) / r.d
+  // Beyond this a number can't hold every whole minor unit: refuse rather than pay a rounded figure.
+  if (minor > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError(`a return of ${minor} minor units is too large to be paid exactly`)
+  return money(Number(minor), stake.currency)
 }
 
 /** What a stake returns at a price, stake included, rounded down to the cent as books do. */
@@ -176,7 +179,8 @@ export const parlayDecimal = (legs: Price[]) => toNumber(product(legs))
 const SYMBOL: Record<string, string> = { USD: '$', CAD: 'CA$', GBP: '£', EUR: '€', AUD: 'A$', MXN: 'MX$' }
 
 export function money(minor: number, currency: string): Money {
-  if (!Number.isInteger(minor)) throw new RangeError(`money must be integer minor units, got ${minor}`)
+  // Safe integers only: a total added up past MAX_SAFE_INTEGER (several returns on one slip) is no longer exact.
+  if (!Number.isSafeInteger(minor)) throw new RangeError(`money must be integer minor units no larger than ${Number.MAX_SAFE_INTEGER}, got ${minor}`)
   const sign = minor < 0 ? '-' : ''
   const abs = Math.abs(minor)
   const whole = Math.floor(abs / 100).toLocaleString('en-US')

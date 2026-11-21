@@ -375,12 +375,15 @@ export const stopSuggestions = defineTool({
   input: z.object({}),
   output: z.object({ stopped: z.boolean(), message: z.string() }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  // Any signed-in connection can say no to offers: it must never need a permission the customer didn't grant.
-  scope: 'account:read',
+  // Any signed-in connection can say no to offers, whatever it was granted: with a scope, a token
+  // without it would be refused (or sent to agree to more) just for saying no. So no scope, and so
+  // no sign-in challenge either: someone not signed in is never shown an offer to stop.
+  scope: null,
   // Only hosts without cards ever carry the offer, so only they list the way to stop it.
   textHostsOnly: true,
   async run(_args, ctx) {
-    const caller = requireCaller(ctx, 'account:read')
+    if (!ctx.caller) throw new Bet365Error('NOT_SIGNED_IN')
+    const caller = ctx.caller
     await stopOffers(caller)
     const message = 'No more offers of extra help. The customer can still ask for anything directly.'
     return ok({ stopped: true, message }, message)

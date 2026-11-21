@@ -47,7 +47,16 @@ test('a parlay pays the stake times every true leg price, rounded down once', ()
   assert.equal(parlayReturn(money(100_000, 'USD'), Array.from({ length: 5 }, () => price(1.91))).minor, 2_541_949) // 1000 × 1.91^5 = 25,419.49...
   assert.equal(parlayReturn(money(1000, 'USD'), [priceFromAmerican('-110'), priceFromAmerican('-110')]).minor, 3644) // 10 × (21/11)² = 36.446
   const twenty = Array.from({ length: 20 }, () => priceFromFractional('10/11'))
-  assert.ok(parlayReturn(money(100, 'GBP'), twenty).minor > 0, 'twenty legs do not overflow')
+  assert.equal(parlayReturn(money(100, 'GBP'), twenty).minor, 41_355_396, 'twenty legs, exactly: 100 × 21^20 / 11^20 = 41,355,396.4...')
+  // At the edge of what a number holds exactly (Number.MAX_SAFE_INTEGER = 9,007,199,254,740,991),
+  // a return is exact; past it, it is refused rather than rounded.
+  const sevens = (n: number) => Array.from({ length: n }, () => price(7))
+  assert.equal(parlayReturn(money(5, 'GBP'), sevens(18)).minor, 8_142_067_989_552_245) // 5 × 7^18
+  assert.throws(() => parlayReturn(money(6, 'GBP'), sevens(18)), RangeError) // 9,770,481,587,462,694
+  assert.throws(() => parlayReturn(money(11, 'GBP'), sevens(19)), /125387847039104573 minor units is too large/)
+  assert.equal(returnFor(money(6_004_799_503_160_661, 'GBP'), priceFromFractional('1/2')).minor, Number.MAX_SAFE_INTEGER)
+  assert.throws(() => returnFor(money(6_004_799_503_160_662, 'GBP'), priceFromFractional('1/2')), RangeError)
+  assert.throws(() => money(Number.MAX_SAFE_INTEGER + 1, 'GBP'), RangeError)
 })
 
 test('prices compare by their true value, and odds read as people write them', () => {

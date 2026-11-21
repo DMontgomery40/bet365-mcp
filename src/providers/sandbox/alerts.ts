@@ -1,9 +1,13 @@
 // Development stand-in for bet365's alerts service. The real one watches continuously and sends a
 // push from the bet365 app. This one has no background worker (the server is a set of stateless
 // request handlers), so it checks every waiting alert whenever the alerts are read, and "tells the
-// customer" by writing to the alert log. It keeps the same promises the real one must (see
-// AlertsProvider in ../types.ts): one-shot, deleted on self-exclusion, held during a time-out and
-// while the customer has that kind of alert switched off.
+// customer" by writing to the alert log. It keeps the promises the real one must (see
+// AlertsProvider in ../types.ts) as far as reading on demand allows: one-shot; held during a
+// time-out and while the customer has that kind of alert switched off; and the alerts and their log
+// deleted on self-exclusion or account closure, but only when the alerts are read while the
+// exclusion or closure is in force. One that begins and ends between two reads is never seen here,
+// and the alerts survive it. That is a limit of a stand-in with no worker, not a design to copy:
+// the real service owes the deletion at the moment of the exclusion or closure, whatever is read.
 import { Bet365Error } from '../../canonical/errors'
 import { decimalOf, showPrice } from '../../canonical/price'
 import type { Alert, AlertEvent, AlertKind } from '../../canonical/schemas'
@@ -62,17 +66,19 @@ export class SandboxAlerts implements AlertsProvider {
   /** Bring every alert up to date: what the real service does all the time, done here on read. */
   private async check(c: Caller): Promise<Alert[]> {
     return withLock(`alerts:${c.userId}`, async () => {
-      // Self-exclusion first, whether or not anything is waiting: the alerts and the record of
-      // what was sent both go, and nothing may start arriving again when the exclusion ends.
+      // Self-exclusion or a closed account first, whether or not anything is waiting: the alerts
+      // and the record of what was sent both go, and nothing may start arriving again when the
+      // exclusion ends or the account is reopened.
       const safer = await this.safer.getStatus(c)
-      if (safer.selfExcluded) {
+      const status = (await this.accounts.getAccount(c)).status
+      if (safer.selfExcluded || status === 'closed') {
         await getStore().del(k.alerts(c.userId))
         await getStore().del(k.log(c.userId))
         return []
       }
       const alerts = await this.load(c)
       if (!alerts.length) return alerts
-      const held = !!safer.timeOutUntil || (await this.accounts.getAccount(c)).status !== 'active'
+      const held = !!safer.timeOutUntil || status !== 'active'
       // Kinds the customer may no longer be sent (consent withdrawn since the alert was set) wait too.
       const allowed = held ? [] : await this.kindsFor(c)
       // One alert, one message: an alert already in the log is never written to it again, even if
@@ -117,7 +123,8 @@ export class SandboxAlerts implements AlertsProvider {
       const now = (await this.odds.resolveSelections([a.selectionId!])).get(a.selectionId!)
       if (!now) return undefined
       if (now.event.status !== 'pre_match') return null
-      if (now.selection.status !== 'open' || decimalOf(now.selection.price) < decimalOf(a.price!)) return undefined
+      // A price is only there to be had when its market is open as well as the selection.
+      if (now.market.status !== 'open' || now.selection.status !== 'open' || decimalOf(now.selection.price) < decimalOf(a.price!)) return undefined
       return `${now.selection.label} (${now.event.name}) is now ${showPrice(now.selection.price, (await this.accounts.getAccount(c)).oddsFormat)}.`
     }
     if (a.kind === 'event_start') {

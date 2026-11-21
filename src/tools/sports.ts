@@ -3,7 +3,7 @@
 // depends on the connected odds service.
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
-import { decimalOf, money, moneyFromMajor, parlayPrice, parlayReturn, parsePrice, returnFor, showPrice } from '../canonical/price'
+import { decimalOf, money, moneyFromMajor, parlayPrice, parlayReturn, parsePrice, returnFor, shorterThan, showPrice } from '../canonical/price'
 import { Boost, Event, Market, Meeting, PricePoint, Race, SportSummary } from '../canonical/schemas'
 import { SPORT_CATALOG, sportFromText, sportName } from '../canonical/sports'
 import { norm } from '../lib/names'
@@ -125,7 +125,8 @@ export const getPriceHistory = defineTool({
     const first = points[0].price
     const last = points.at(-1)!.price
     const format = await oddsFormatFor(ctx)
-    const dir = last.decimal < first.decimal ? 'shortened' : last.decimal > first.decimal ? 'drifted' : 'held'
+    // The true prices, not the rounded decimals: -201 to -202 is a move although both show 1.50.
+    const dir = shorterThan(last, first) ? 'shortened' : shorterThan(first, last) ? 'drifted' : 'held'
     const summary = `${dir === 'held' ? 'Held' : dir[0].toUpperCase() + dir.slice(1)} from ${showPrice(first, format)} to ${showPrice(last, format)} since ${points[0].at.slice(0, 16).replace('T', ' ')} UTC (${points.length} readings).`
     return ok({ selectionId: args.selectionId, points, summary }, summary)
   },
