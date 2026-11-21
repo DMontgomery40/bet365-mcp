@@ -21,11 +21,9 @@ import { WIDGETS, widgetUri } from './widgets'
 import pkg from '../package.json'
 
 // Server `instructions` travel in `server/discover` on 2026-07-28 (and `initialize` for 2025-era
-// clients); hosts may inject them into the model's prompt or ignore them. Each profile holds its
-// own (`PlatformProfile.instructions`), ordered and sized for what that lab documents: ChatGPT's
-// lead with the rules and the sports sequence inside the first 512 characters, Claude's lead with
-// the categories Claude Code's tool search reads, and Grok and the generic endpoint use the MCP
-// specification's form (test/descriptions.test.ts holds each).
+// clients); hosts may inject them into the model's prompt or ignore them. Every profile sends the
+// same short text (`src/platforms/text.ts`), inside each lab's documented limits
+// (test/descriptions.test.ts holds them). Tool descriptions are the same on every endpoint too.
 // Longer workflow skills ship in per-host plugin packages rather than over MCP: the SDK implements
 // the Beta Skills extension (`io.modelcontextprotocol/skills`, SEP-2640), but none of Claude,
 // ChatGPT, or Grok documents loading skills from a remote connector as of November 2026 (docs/research/mcp-protocol.md, H6-H7).
@@ -156,7 +154,7 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
       def.name,
       {
         title: def.title,
-        description: describeTool(platform, def),
+        description: describeTool(def),
         inputSchema: def.input,
         outputSchema: def.output,
         annotations: { title: def.title, ...def.annotations },

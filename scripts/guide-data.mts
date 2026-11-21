@@ -123,10 +123,10 @@ const tools = TOOLS.map((def) => ({
   title: def.title,
   group: def.group,
   file: files.get(def.name),
-  // What /mcp serves; `served` has every endpoint's text, rendered from `guide` by each profile.
-  description: describeTool(PLATFORMS.generic, def),
+  // What every endpoint serves, from `guide`; `served` keeps one entry per endpoint.
+  description: describeTool(def),
   guide: def.guide,
-  served: Object.fromEntries(platformOrder.map((id) => [id, describeTool(PLATFORMS[id], def)])),
+  served: Object.fromEntries(platformOrder.map((id) => [id, describeTool(def)])),
   scope: def.scope,
   ...(def.extraScopes ? { extraScopes: extraScopeRules(def) } : {}),
   annotations: { readOnlyHint: def.annotations.readOnlyHint, destructiveHint: def.annotations.destructiveHint, idempotentHint: def.annotations.idempotentHint, openWorldHint: def.annotations.openWorldHint },
@@ -361,7 +361,7 @@ const data = {
   },
   env: { example: envExample(), readInCode: envReadInCode() },
   arithmetic,
-  // What /mcp sends; each profile's own is in `platforms[].instructions`.
+  // What every endpoint sends (`platforms[].instructions` has each profile's copy).
   serverInstructions: { text: PLATFORMS.generic.instructions, length: PLATFORMS.generic.instructions.length },
   tests: testNames(),
   contract: contract(),

@@ -14,42 +14,17 @@
 import type { PlatformProfile } from './types'
 // All sets are imported so any commented-out choice works when uncommented.
 import { ALL_TOOLS, NO_BETTING_TOOLS, ODDS_TOOLS } from './tools'
-import { CATEGORIES, HOUSEKEEPING, MCP_FORM_INSTRUCTIONS, RULES, SPORTS_SEQUENCE, join, quoted } from './text'
+import { INSTRUCTIONS } from './text'
 
 export const claude: PlatformProfile = {
   id: 'claude',
   name: 'Claude',
 
   // Server instructions: the hosted apps document nothing about them. Claude Code: "Only tool names
-  // and server instructions load at session start", and they "help Claude understand when to search
-  // for your tools"; write "What category of tasks your tools handle; When Claude should search for
-  // your tools; Key capabilities your server provides", "put critical details near the start", cut
-  // at 4,096 characters (https://code.claude.com/docs/en/mcp; docs/research/tool-descriptions.md,
-  // A2). The tool search docs say the same: "Add a system prompt section describing available tool
-  // categories" (https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool).
-  // So the categories and when to search for them lead, then the sports sequence, then the rules.
-  instructions: [
-    `bet365 tools for ${CATEGORIES}.`,
-    'Search them when the customer asks about a sport, team, player, fixture or score, or about their bets, bet365 account, alerts or gambling limits.',
-    SPORTS_SEQUENCE.full,
-    RULES.join(' '),
-    HOUSEKEEPING,
-  ].join('\n'),
-  // instructions: MCP_FORM_INSTRUCTIONS, // the MCP specification's form, as /mcp and /mcp/grok
-
-  // Descriptions: "state precisely what the tool does and when to invoke it"
-  // (https://claude.com/docs/connectors/building/review-criteria); "put the words Claude would
-  // search for near the start", since tool search "reads only the part within the shorter limit"
-  // of 4,096 characters (https://code.claude.com/docs/en/mcp); tool search matches "tool names,
-  // descriptions, argument names, and argument descriptions", so "Use keywords in descriptions that
-  // match how users describe tasks"
-  // (https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool); and "Aim for
-  // at least 3–4 sentences", covering "When it should be used (and when it shouldn't)" and "what
-  // information the tool does not return"
-  // (https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools). So: what it
-  // returns first, with the search words, then when, with the customer's phrasings, then caveats,
-  // what it does not cover and what to call next: three to five sentences for most tools.
-  describe: (g) => join(g.returns, `Use it when ${g.when}, for example ${quoted(g.examples)}`, g.caveats, `It does not cover ${g.notFor}`, g.next),
+  // and server instructions load at session start", they "help Claude understand when to search for
+  // your tools", and they are cut at 4,096 characters (https://code.claude.com/docs/en/mcp). The
+  // shared text leads with what the connector covers, which is what tool search needs.
+  instructions: INSTRUCTIONS,
 
   // No Anthropic policy names gambling. The Software Directory Policy Section 4 (modified 2026-10-27:
   // https://support.claude.com/en/articles/13145358-anthropic-software-directory-policy) says "Unless

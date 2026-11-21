@@ -362,5 +362,5 @@ test('gambling harm support: tells the assistant what to ask, then what to do', 
   const meetings = await call(anon, 'gambling_harm_support', { need: 'meetings', jurisdiction: 'GB' })
   assert.match(meetings.structuredContent!.steps.join(' '), /Ask which town/)
   const desc = (await anon.listTools()).tools.find((t) => t.name === 'gambling_harm_support')!.description!
-  assert.match(desc, /Not for general help/)
+  assert.match(desc, /worried about their own or someone else's gambling/)
 })

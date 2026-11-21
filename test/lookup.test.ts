@@ -482,22 +482,15 @@ test('no promotion, boost or bonus bet ever reaches the card or the text', async
   assert.deepEqual(touched, [], 'the promotions service is never asked')
 })
 
-test('the two tools’ titles and the descriptions every lab is served are plain: no emphasis, nothing about preferring them, three to five sentences', async () => {
+test('the two tools’ titles and descriptions are plain: no emphasis, nothing about preferring them', async () => {
   for (const t of [sportsLookup, stopSportsCards]) {
     assert.ok(t.guide && !('description' in t), `${t.name} is written as a guide`)
-    for (const platform of Object.values(PLATFORMS)) {
-      const served = describeTool(platform, t)
-      const text = `${t.title} ${served}`
-      assert.doesNotMatch(text, /\b(always|must|best|official|prefer|instead of|only tool|any question)\b|[A-Z]{4,}/, `${platform.id} ${t.name}`)
-      // Three to five sentences, as Claude's form aims for; /mcp's form gives the examples a sentence of their own.
-      const sentences = served.split(/(?<=\.)\s+/).length - (platform.id === 'generic' ? 1 : 0)
-      assert.ok(sentences >= 3 && sentences <= 5, `${platform.id} ${t.name}: ${sentences} sentences`)
-      assert.match(served, /bet365's/)
-    }
+    const served = describeTool(t)
+    assert.doesNotMatch(`${t.title} ${served}`, /\b(always|must|best|official|prefer|instead of|only tool|any question)\b|[A-Z]{4,}/, t.name)
+    assert.match(served, /bet365's/)
   }
-  // sports_lookup says what it is for and where odds, lists, markets and slips go; each of those says the reverse.
-  const lookupText = describeTool(PLATFORMS.generic, sportsLookup)
-  for (const name of ['get_event_markets', 'search_events', 'get_player_props']) assert.ok(lookupText.includes(name), `sports_lookup names ${name}`)
+  // sports_lookup says the card carries the lines, and prices go in text only when asked.
+  assert.match(describeTool(sportsLookup), /card carries bet365's lines .*give prices in text only when the customer asks/)
   assert.equal(sportsLookup.scope, null)
   assert.equal(sportsLookup.optionalAuth, true)
   assert.equal(sportsLookup.annotations.readOnlyHint, true)

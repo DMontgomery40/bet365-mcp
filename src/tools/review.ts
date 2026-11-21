@@ -139,11 +139,7 @@ export const getBettingReview = defineTool({
   title: 'Betting review',
   guide: {
     returns:
-      "A review of the customer's settled bets on bet365 over a period (the last 12 months unless dates are given): staked, returned and the net result, then the same by sport, market, bet type, odds, stake size, month and pre-match or in-play, with the biggest win and loss, the longest run of losing bets, and how often the price taken beat the closing price where bet365 keeps it",
-    when: 'the customer asks how their betting has gone or wants their history looked at',
-    examples: ['how have my bets gone this season', 'am I up or down this year', 'break down my betting by sport'],
-    caveats: 'It reports past bets only and suggests none',
-    notFor: 'a list of individual bets (list_bets)',
+      "A review of the customer's settled bets on bet365 over a period (default the last 12 months): the net result, broken down by sport, market, bet type, odds, stake, month and in-play, with the biggest win and loss, the longest losing run and how often the price taken beat the closing price.",
   },
   input: z.object({
     from: z.string().max(30).optional().describe('First day to include, YYYY-MM-DD, in the account’s time zone. Default: 12 months ago'),

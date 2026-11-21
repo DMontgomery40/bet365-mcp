@@ -87,21 +87,17 @@ export const createAlert = defineTool({
   title: 'Set an alert',
   guide: {
     returns:
-      'An alert that bet365 sends the customer through its own app, once, when something happens: one of their bets settles (bet_settled), a bet\'s cash out value reaches an amount (cash_out_value), a game is about to start (event_start), or a selection reaches a price or longer (price)',
-    when: 'the customer asks to be told when one of those happens, and only then',
-    examples: ['tell me when the Chiefs game starts', "let me know if my parlay's cash out hits £50", 'alert me if Arsenal drift to 3.0'],
-    caveats:
-      'Never suggest one; nothing is posted in this chat and nothing is bet. bet_settled and cash_out_value need betId, event_start needs eventId and price needs selectionId; which kinds this customer may set is in list_alerts',
-    notFor: 'reminders about anything outside bet365',
+      "Sets a one-time alert that bet365 sends through its own app when one of the customer's bets settles, a bet's cash out value reaches an amount, a game is about to start, or a selection reaches a price.",
+    rules: 'Only when the customer asks for one. Nothing is posted in this chat and nothing is bet.',
   },
   input: z.object({
     kind: AlertKind,
-    betId: z.string().min(1).max(100).optional().describe('The bet id, or the bet reference from the receipt'),
-    eventId: z.string().min(1).max(200).optional().describe('For event_start: the game\'s event id, exactly as search_events returned it'),
-    selectionId: z.string().min(1).max(200).optional().describe('For price: the selection id, exactly as get_event_markets or get_player_props returned it'),
-    price: z.string().min(1).max(20).optional().describe('For price: the odds to reach, as the customer said them: "2.5", "6/4" or "+150"'),
+    betId: z.string().min(1).max(100).optional().describe('For bet_settled and cash_out_value: the bet id or receipt reference'),
+    eventId: z.string().min(1).max(200).optional().describe('For event_start: the event id from search_events'),
+    selectionId: z.string().min(1).max(200).optional().describe('For price: the selection id from get_event_markets or get_player_props'),
+    price: z.string().min(1).max(20).optional().describe('For price: the odds to reach, e.g. "2.5", "6/4", "+150"'),
     amount: z.number().positive().max(10_000_000).optional().describe("For cash_out_value: the value to reach, in the account's currency"),
-    minutesBefore: z.number().int().min(5).max(1440).optional().describe('For event_start: how long before the start. Default 30'),
+    minutesBefore: z.number().int().min(5).max(1440).optional().describe('For event_start: minutes before the start. Default 30'),
   }),
   output: z.object({ alert: Alert, alreadySet: z.boolean().describe('True when the customer already had this exact alert'), delivery: z.string().describe('How bet365 will tell the customer'), message: z.string() }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -199,12 +195,8 @@ export const listAlerts = defineTool({
   name: 'list_alerts', group: 'Alerts',
   title: 'Alerts',
   guide: {
-    returns: "The customer's alerts on bet365: those waiting, those that have triggered since a given time (default the last 7 days), and which kinds they may set",
-    when: 'the customer asks what alerts they have or whether any have gone off',
-    examples: ['what alerts do I have', 'did any of my alerts go off today'],
-    caveats: 'A triggered alert is something to report, never a reason to suggest a bet',
-    notFor: 'setting an alert (create_alert, when the customer asks)',
-    next: 'Remove one with delete_alert and its id',
+    returns:
+      "The customer's bet365 alerts: those waiting, those triggered since a given time (default the last 7 days), and which kinds they may set.",
   },
   input: z.object({ since: z.string().max(40).optional().describe('Only alerts that triggered at or after this time, ISO 8601, e.g. 2026-11-20T09:00:00Z') }),
   output: z.object({
@@ -246,11 +238,7 @@ export const deleteAlert = defineTool({
   name: 'delete_alert', group: 'Alerts',
   title: 'Remove an alert',
   guide: {
-    returns: "Removes one of the customer's alerts",
-    when: 'the customer asks to cancel or remove an alert',
-    examples: ['cancel that alert', 'remove my price alert'],
-    caveats: 'Takes the id list_alerts gives; safe to repeat',
-    notFor: 'setting an alert (create_alert, when the customer asks)',
+    returns: "Removes one of the customer's bet365 alerts.",
   },
   input: z.object({ alertId: z.string().min(1).max(100).describe('The alert id, exactly as list_alerts returned it') }),
   output: z.object({ removed: z.boolean(), message: z.string() }),

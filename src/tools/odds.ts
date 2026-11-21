@@ -50,21 +50,14 @@ export const searchEvents = defineTool({
   name: 'search_events', group: 'Sports and odds',
   title: 'Search events',
   guide: {
-    returns:
-      "Upcoming and live games on bet365, found by team, league or sport: who plays whom, the competition, the start time in the customer's time zone (UTC when not signed in) or LIVE once it has started, and the headline odds",
-    when: "the customer wants games listed with their odds, by team, league or sport, or a game's event id to get its odds or price a bet",
-    examples: ['NBA games tonight with odds', "list this weekend's Premier League games", 'find the Broncos game so I can bet on it'],
-    caveats:
-      "With no filters it lists what starts soonest, and a full page means there may be more, so narrow it by team, league or sport; a question about when a team plays or what is on, asked without odds, is for sports_lookup, which answers with the facts and bet365's card",
-    notFor: 'final scores of finished games, league tables, team news or injuries, which a news or results source covers',
-    next: "For one game's odds, or its score once it is live, pass its event id to get_event_markets; for a player in it, use get_player_props",
+    returns: 'Live and upcoming games on bet365 by team, league or sport, with start times, event ids and headline odds.',
   },
   input: z.object({
-    query: z.string().max(100).optional().describe('A team, or both teams, as the customer said them, e.g. "Broncos", "man city", "Lakers Kings"'),
-    sport: z.string().max(40).optional().describe('Any sport as the customer said it: "soccer", "NFL", "tennis", "darts"…'),
+    query: z.string().max(100).optional().describe('A team, or both teams, e.g. "Broncos", "Lakers Kings"'),
+    sport: z.string().max(40).optional().describe('A sport in the customer\'s words, e.g. "NFL", "soccer"'),
     league: z.string().max(50).optional().describe('A league or competition, e.g. "NFL", "NBA", "Premier League"'),
-    status: z.enum(['upcoming_and_live', 'in_play', 'all']).optional().describe('upcoming_and_live (default): games not yet finished; in_play: only games live now; all: finished games too'),
-    limit: z.number().int().min(1).max(30).optional().describe('How many games to list, 1 to 30. Default 12'),
+    status: z.enum(['upcoming_and_live', 'in_play', 'all']).optional().describe('Default upcoming_and_live; all includes finished games'),
+    limit: z.number().int().min(1).max(30).optional().describe('Games to list. Default 12'),
   }),
   output: z.object({ events: z.array(EventRow), priceRegion: z.string(), inPlayPrices: z.boolean(), availability: Availability, pricesWithheld: PricesWithheld.optional() }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -110,19 +103,12 @@ export const getEventMarkets = defineTool({
   name: 'get_event_markets', group: 'Sports and odds',
   title: 'Get event odds',
   guide: {
-    returns:
-      "bet365's current odds for one game, pre-match or live: the money line or match result, spread and total by default, or any market types asked for, with the start time, or the live score once it has started",
-    when: 'the customer asks for the odds, the line or the spread on a game, or who is favourite to win it',
-    examples: ['what are the odds on Chiefs v Bills', "what's the spread on the Lakers game", "who's favourite in Arsenal's game tonight"],
-    caveats:
-      "Give an event id from search_events, or just a team name for that team's next or live game (if the name matches more than one game, the result names the others); a question about a game asked without odds, such as when it starts or the score, is for sports_lookup, which answers with the facts and bet365's card",
-    notFor: "a player's markets (get_player_props), team news or injuries",
-    next: 'Selection ids in the result go to quote_bet_slip when the customer asks to price a bet; quote only prices returned here',
+    returns: "bet365's current odds for one game, pre-match or live, by event id or team: the main lines by default, or the market types asked for.",
   },
   input: z.object({
-    eventId: z.string().max(200).optional().describe('The game\'s event id, exactly as search_events or get_live_scores returned it. Give this or team'),
-    team: z.string().max(100).optional().describe('Instead of eventId: a team as the customer said it, e.g. "Chiefs", "man utd"; gives that team\'s next or live game'),
-    sport: z.string().max(40).optional().describe('With team: the sport, for teams that share a name, e.g. "NFL", "soccer"'),
+    eventId: z.string().max(200).optional().describe('Event id from search_events or get_live_scores; or give team'),
+    team: z.string().max(100).optional().describe('A team, for its next or live game, e.g. "Chiefs"'),
+    sport: z.string().max(40).optional().describe('With team: its sport, where teams share a name'),
     marketTypes: z.array(MarketType).max(10).optional().describe('Default: moneyline, result_1x2, spread, total'),
     includeAlternates: z.boolean().optional().describe('Include alternate spreads and totals (default false)'),
   }),
@@ -194,19 +180,12 @@ export const getPlayerProps = defineTool({
   name: 'get_player_props', group: 'Sports and odds',
   title: 'Get player props',
   guide: {
-    returns:
-      "A player's markets on bet365 for their next or live game, with odds (points, rebounds, touchdowns, passing yards, shots, goalscorer and so on), and which game that is and when it starts",
-    when: "the customer asks for a player's props or player odds, or wants a player's markets for a bet slip",
-    examples: ['LeBron props tonight', 'Haaland anytime goalscorer odds', 'Bo Nix passing yards line'],
-    caveats:
-      "Give the name as the customer said it: misspelled or misheard names are matched and close matches suggested, and it finds only players bet365 lists markets for in upcoming games; a question about a player asked without odds, such as when they next play, is for sports_lookup, which answers with the facts and bet365's card",
-    notFor: 'player news, injuries or season statistics',
-    next: 'Selection ids in the result go to quote_bet_slip when the customer asks to price a bet',
+    returns: "A player's markets on bet365 for their next or live game, such as points, touchdowns or goalscorer, with odds.",
   },
   input: z.object({
-    player: z.string().min(2).max(80).describe('The player as the customer said it, e.g. "LeBron James", "bo nix", "Haaland"'),
-    team: z.string().max(100).optional().describe('The player\'s team, for players who share a name, e.g. "Broncos"'),
-    eventId: z.string().max(200).optional().describe('A game\'s event id from search_events, for the player\'s markets in that game'),
+    player: z.string().min(2).max(80).describe('The player\'s name as the customer said it, e.g. "bo nix"; misspellings are matched'),
+    team: z.string().max(100).optional().describe('The player\'s team, where players share a name'),
+    eventId: z.string().max(200).optional().describe('Only markets in this game: its event id'),
     stat: z.string().max(60).optional().describe('Only markets on this stat, e.g. "passing yards", "touchdown", "points"'),
   }),
   output: z.object({

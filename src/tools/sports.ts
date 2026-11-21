@@ -13,18 +13,14 @@ import { PricesWithheld, priceAccess } from '../prices'
 import { defineTool, oddsFormatFor, ok, type ToolContext } from './define'
 import { marketLine, selectionText } from './odds'
 
-const SportText = z.string().max(40).optional().describe('Any sport, as the customer said it: "soccer", "NFL", "horse racing", "the dogs", "darts", "F1"…')
+const SportText = z.string().max(40).optional().describe('A sport in the customer\'s words, e.g. "NFL", "soccer", "the dogs"')
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const
 
 export const listSports = defineTool({
   name: 'list_sports', group: 'Sports and odds',
   title: 'Sports and competitions',
   guide: {
-    returns: 'Every sport bet365 covers, with its competitions and how many games are open and live in each right now',
-    when: "the customer asks what sports or leagues are on, what's live, or which competitions bet365 has",
-    examples: ['what sports are on today', 'is there any tennis on', 'which football leagues does bet365 have'],
-    notFor: "a single game's details or odds",
-    next: 'Search a sport or league it names with search_events, or see the games in play with get_live_scores',
+    returns: 'Every sport bet365 covers, with its competitions and how many games are open and live in each.',
   },
   input: z.object({ sport: SportText }),
   output: z.object({ sports: z.array(SportSummary), note: z.string().optional() }),
@@ -57,15 +53,9 @@ export const getLiveScores = defineTool({
   name: 'get_live_scores', group: 'Sports and odds',
   title: 'Live scores',
   guide: {
-    returns: 'Live scores for games in play right now on bet365: each game, its competition, the score and the game clock where available',
-    when: 'the customer wants every game in play right now listed with its score, across sports or in one sport',
-    examples: ['anything on live right now', 'all the live scores', "what's in play in the tennis"],
-    caveats:
-      "It lists every game in play, or every one in a sport, with no team filter; the score of one team's or player's game is for sports_lookup, which answers with the facts and bet365's card",
-    notFor: 'games that have not started or have finished, or match statistics',
-    next: "For a live game's odds, pass its event id to get_event_markets",
+    returns: 'Scores and game clocks for every game in play on bet365, or every one in a sport.',
   },
-  input: z.object({ sport: SportText, limit: z.number().int().min(1).max(50).optional().describe('How many games to list, 1 to 50. Default 30') }),
+  input: z.object({ sport: SportText, limit: z.number().int().min(1).max(50).optional().describe('Games to list. Default 30') }),
   output: z.object({ events: z.array(Event), inPlayPrices: z.boolean() }),
   annotations: READ,
   scope: null,
@@ -83,18 +73,13 @@ export const searchMarkets = defineTool({
   name: 'search_markets', group: 'Sports and odds',
   title: 'Search markets',
   guide: {
-    returns: 'Specific bets on upcoming games on bet365, found by what they are, with odds: anytime touchdown, first goalscorer, over 2.5 goals, both teams to score, receiving yards and so on',
-    when: 'the customer names a kind of bet rather than a game, or wants it across several games',
-    examples: ['anytime touchdown odds this week', 'both teams to score in the Premier League', 'first goalscorer prices tonight'],
-    caveats: 'Narrow it with a sport or a team; it looks through the next few games, not the whole season',
-    notFor: "one game's full list of markets (get_event_markets)",
-    next: 'Selection ids in the result go to quote_bet_slip when the customer asks to price a bet',
+    returns: "One kind of bet, such as anytime touchdown or both teams to score, across bet365's next few games, with odds.",
   },
   input: z.object({
-    query: z.string().min(2).max(80).describe('The kind of bet in the customer\'s words, e.g. "anytime touchdown", "first goalscorer", "over 2.5 goals"'),
+    query: z.string().min(2).max(80).describe('The kind of bet, e.g. "anytime touchdown", "over 2.5 goals"'),
     sport: SportText,
     team: z.string().max(100).optional().describe('Only games with this team, e.g. "Chiefs"'),
-    limit: z.number().int().min(1).max(40).optional().describe('How many markets to list, 1 to 40. Default 20'),
+    limit: z.number().int().min(1).max(40).optional().describe('Markets to list. Default 20'),
   }),
   output: z.object({ results: z.array(z.object({ event: Event, market: Market })), pricesWithheld: PricesWithheld.optional() }),
   annotations: READ,
@@ -126,11 +111,7 @@ export const getFutures = defineTool({
   name: 'get_futures', group: 'Sports and odds',
   title: 'Futures and outrights',
   guide: {
-    returns: 'Outright odds on bet365 for who wins a championship, league, tournament or award, top scorer and the like',
-    when: 'the customer asks who is favourite to win a competition, or the odds on a team or player winning it',
-    examples: ["who's favourite to win the Super Bowl", 'Premier League winner odds', 'odds on the Chiefs winning it all'],
-    notFor: "league tables or standings, or a single game's odds",
-    next: 'Selection ids in the result go to quote_bet_slip when the customer asks to price a bet',
+    returns: 'Outright odds on bet365 for who wins a championship, league, tournament or award.',
   },
   input: z.object({ sport: SportText, query: z.string().max(80).optional().describe('Competition or team, e.g. "NBA Championship", "Premier League", "Chiefs"') }),
   output: z.object({ markets: z.array(Market), priceRegion: z.string(), pricesWithheld: PricesWithheld.optional() }),
@@ -155,11 +136,7 @@ export const getPriceHistory = defineTool({
   name: 'get_price_history', group: 'Sports and odds',
   title: 'Price history',
   guide: {
-    returns: "How one selection's price on bet365 has moved: shortened, drifted or held, from what to what, since when",
-    when: 'the customer asks whether odds have moved or how a price has changed',
-    examples: ['have the Chiefs odds moved', 'has that price shortened since this morning'],
-    caveats: 'Takes a selection id from get_event_markets or get_player_props',
-    notFor: 'where a price will go next: it reports past moves only',
+    returns: "How one selection's price on bet365 has moved: from what to what, and since when.",
   },
   input: z.object({ selectionId: z.string().min(1).max(200).describe('A selection id, exactly as get_event_markets or get_player_props returned it') }),
   output: z.object({ selectionId: z.string(), points: z.array(PricePoint), summary: z.string(), pricesWithheld: PricesWithheld.optional() }),
@@ -187,12 +164,7 @@ export const getAlternateLines = defineTool({
   name: 'get_alternate_lines', group: 'Sports and odds',
   title: 'Alternate lines',
   guide: {
-    returns: 'Every alternate spread (handicap) or total (over/under) bet365 offers on one game, not just the main line, with odds',
-    when: 'the customer asks for other spreads, handicaps or totals than the main one',
-    examples: ['alternate spreads for the Chiefs game', 'what other totals are there', 'Arsenal -1.5 handicap odds'],
-    caveats: 'Takes an event id from search_events',
-    notFor: 'the main lines on their own (get_event_markets has them)',
-    next: 'Selection ids in the result go to quote_bet_slip when the customer asks to price a bet',
+    returns: 'Every alternate spread (handicap) or total (over/under) bet365 offers on one game, with odds.',
   },
   input: z.object({
     eventId: z.string().min(1).max(200).describe('The game\'s event id, exactly as search_events returned it'),
@@ -217,12 +189,8 @@ export const getBetBoosts = defineTool({
   name: 'get_bet_boosts', group: 'Sports and odds',
   title: 'Bet boosts',
   guide: {
-    returns: 'Boosted prices on bet365 right now: the selection, its usual price and the boosted price',
-    when: 'the customer asks about boosts, boosted odds or offers, and only then',
-    examples: ['any boosts today', 'what boosted odds are there on the NFL'],
-    caveats: 'Never bring boosts up unprompted',
-    notFor: 'ordinary odds (get_event_markets)',
-    next: 'When the customer asks, quote one with quote_bet_slip and its boostId',
+    returns: 'Boosted prices on bet365 now: each selection with its usual and boosted price.',
+    rules: 'Only when the customer asks about boosts or offers.',
   },
   input: z.object({ sport: SportText, eventId: z.string().max(200).optional().describe('Only boosts on this game: its event id from search_events') }),
   output: z.object({ boosts: z.array(Boost), message: z.string().optional().describe('Why no boosts are shown, where boosts are not available to this customer through an assistant'), pricesWithheld: PricesWithheld.optional() }),
@@ -255,14 +223,10 @@ export const listRaceMeetings = defineTool({
   name: 'list_race_meetings', group: 'Sports and odds',
   title: 'Race meetings',
   guide: {
-    returns: "Horse and greyhound race meetings for today or a given day, with each race's off time and race id",
-    when: 'the customer asks what racing is on, which meetings are running, or what time a race is off',
-    examples: ['what racing is on today', 'what time is the first race at Cheltenham', 'any greyhounds tonight'],
-    notFor: 'results of races already run',
-    next: 'Pass a race id to get_racecard for its runners and odds',
+    returns: "Horse and greyhound race meetings for a day, with each race's off time and race id.",
   },
   input: z.object({
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('The day, YYYY-MM-DD, e.g. "2026-11-21". Default today'),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD. Default today'),
     country: z.string().max(40).optional().describe('Only meetings in this country, e.g. "UK", "Ireland", "USA"'),
   }),
   output: z.object({ meetings: z.array(Meeting) }),
@@ -278,12 +242,7 @@ export const getRacecard = defineTool({
   name: 'get_racecard', group: 'Sports and odds',
   title: 'Racecard',
   guide: {
-    returns: "One race's card on bet365: the runners and their numbers, jockeys, trainers, form, fixed odds, non-runners and each-way terms, with the off time",
-    when: 'the customer asks who is running or riding in a race, or the odds on a runner',
-    examples: ["who's running in the 3:30 at Ascot", "who's favourite in the next race", 'racecard for the Gold Cup'],
-    caveats: 'Takes a race id from list_race_meetings',
-    notFor: 'results of races already run',
-    next: 'Runner ids go to quote_bet_slip when the customer asks to price a bet',
+    returns: "One race's card on bet365: runners, jockeys, trainers, form, fixed odds, non-runners and each-way terms.",
   },
   input: z.object({ raceId: z.string().min(1).max(200).describe('A race id, exactly as list_race_meetings returned it') }),
   output: z.object({ race: Race, pricesWithheld: PricesWithheld.optional() }),
@@ -314,12 +273,9 @@ export const convertOdds = defineTool({
   name: 'convert_odds', group: 'Sports and odds',
   title: 'Convert odds',
   guide: {
-    returns: 'The same odds in American (+150 / -120), decimal (2.50) and fractional (6/4) form, with the implied probability',
-    when: 'the customer asks what odds mean in another format, or what chance they imply',
-    examples: ['what is 6/4 in decimal', 'what does +150 mean', "what's the implied probability of 2.5"],
-    notFor: 'a current price on bet365: it is a calculator',
+    returns: 'Converts odds between American, decimal and fractional, with the implied probability.',
   },
-  input: z.object({ odds: z.string().min(1).max(20).describe('The odds as the customer gave them, e.g. "+150", "-120", "2.5", "6/4"') }),
+  input: z.object({ odds: z.string().min(1).max(20).describe('The odds, e.g. "+150", "2.5", "6/4"') }),
   output: z.object({ american: z.string(), decimal: z.number(), fractional: z.string(), impliedProbability: z.number() }),
   annotations: { ...READ, openWorldHint: false },
   scope: null,
@@ -335,11 +291,7 @@ export const calculateReturns = defineTool({
   name: 'calculate_returns', group: 'Sports and odds',
   title: 'Returns calculator',
   guide: {
-    returns: 'What a stake would return, and the profit, at given odds, for a single or a parlay (accumulator) of independent legs',
-    when: 'the customer asks what they would win at some odds',
-    examples: ['what would £10 at 6/4 pay', 'how much does a $20 three-leg parlay at -110 each return'],
-    caveats: 'A calculator only: it prices nothing on bet365 and places nothing',
-    notFor: 'a real price for a bet slip (quote_bet_slip gives that)',
+    returns: 'Works out the return and profit on a stake at given odds, for a single or a parlay of independent legs, without bet365 prices.',
   },
   input: z.object({
     stake: z.number().positive().max(1_000_000).describe('The stake in major units, e.g. 10 for £10 or $10'),

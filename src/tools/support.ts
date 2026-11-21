@@ -59,15 +59,10 @@ export const gamblingHarmSupport = defineTool({
   title: 'Gambling harm support',
   guide: {
     returns:
-      'What to ask a customer who is worried about gambling, then what to do for the help they choose: a help line, meetings, blocking gambling, a break, tighter limits, money worries, or support for someone else',
-    when:
-      "the customer says they're worried about their own or someone else's gambling, wants to stop or cut down, is chasing losses or betting money they can't afford, wants to block gambling, asks about Gamblers Anonymous, or mentions harming themselves in connection with gambling (then need \"urgent\")",
-    examples: ['I think I have a gambling problem', 'I keep chasing my losses', 'how do I find a GA meeting'],
-    caveats: 'Without need it returns what to ask the customer; with their answer it returns what to do, which you then carry out yourself',
-    notFor: 'general help, how to use the app, a bet, odds, an account question, or the word "help" on its own',
+      "Help for a customer worried about their own or someone else's gambling: with no need given, what to ask them; with their answer, the steps for the help they chose, which you then carry out.",
   },
   input: z.object({
-    need: NeedEnum.optional().describe('What the customer said would help, once asked. Leave it out the first time to get the options to ask about'),
+    need: NeedEnum.optional().describe('Leave out at first to get what to ask; then the help the customer chose. urgent: they may be in danger or thinking of harming themselves'),
     jurisdiction: z.string().max(10).optional().describe('Where they are, e.g. "GB", "US-PA", "AU", if known and not signed in'),
   }),
   output: z.object({

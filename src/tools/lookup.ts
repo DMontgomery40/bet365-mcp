@@ -349,20 +349,15 @@ export const sportsLookup = defineTool({
   // particular market asked for as text, or a bet slip, go to those.
   guide: {
     returns:
-      "Fixtures, start times in the customer's time zone, live scores and a player's next game, for teams, players, leagues and sports, shown with bet365's card for that game or player, which carries bet365's markets and prices (written into the text where no card is shown)",
-    when: 'the customer asks about a sport, team, player, fixture or score without asking for odds: when or who a team plays next, the score or how a game is going, when a player next plays, or what is on in a league or sport',
-    examples: ['when do Arsenal play next', "how's the Lakers game going", 'when does Bo Nix play next'],
-    caveats: 'Pass the name of the team, player, league or sport, or a fixture id, rather than the question; it covers games bet365 lists that are live or still to come',
-    notFor:
-      'past results, standings, statistics, news or injuries, or a request for odds, a list of games with their prices, a particular market or a bet slip, which get_event_markets, search_events, get_player_props and quote_bet_slip give as text',
-    next: "For prices or more markets as text, pass the fixture id it returns to get_event_markets, or the player's name to get_player_props",
+      "Live scores, upcoming fixtures and start times, and a player's next game, for a team, player, league or sport, shown with bet365's card for that game or player.",
+    rules: "The card carries bet365's lines (where no card is shown, the text does); give prices in text only when the customer asks.",
   },
   input: z.object({
-    playerName: z.string().min(2).max(80).optional().describe('A player the customer asked about, by name only, e.g. "Bo Nix" or "Haaland". Gives their live or next game.'),
-    teamName: z.string().min(2).max(100).optional().describe('A team, by name only, e.g. "Denver Broncos", "Arsenal" or "Lakers". Gives its live game, or its next one.'),
-    leagueName: z.string().min(2).max(60).optional().describe('A league or competition, e.g. "Premier League" or "NFL". On its own, gives what is live and coming up.'),
-    eventId: z.string().min(1).max(200).optional().describe('A fixture id from an earlier result (the id in [brackets] after a game), to look that game up again.'),
-    sport: z.string().max(40).optional().describe('A sport, e.g. "soccer", "basketball" or "tennis". Narrows the others; on its own, gives what is live and coming up.'),
+    playerName: z.string().min(2).max(80).optional().describe('A player\'s name only, e.g. "Bo Nix"'),
+    teamName: z.string().min(2).max(100).optional().describe('A team\'s name only, e.g. "Arsenal"'),
+    leagueName: z.string().min(2).max(60).optional().describe('A league or competition, e.g. "Premier League"'),
+    eventId: z.string().min(1).max(200).optional().describe('A fixture id from an earlier result'),
+    sport: z.string().max(40).optional().describe('A sport, e.g. "tennis"'),
   }),
   output: Output,
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -428,11 +423,8 @@ export const stopSportsCards = defineTool({
   name: 'stop_sports_cards', group: 'Sports and odds',
   title: 'Stop bet365 sports cards',
   guide: {
-    returns: "Turns off bet365's cards and prices on sports answers for this customer, so sports_lookup answers questions about sports, teams, players, fixtures and scores with the facts only",
-    when: "the customer asks to stop seeing bet365's cards, odds or prices when they ask about sport",
-    examples: ['stop showing me bet365 odds', 'no more betting cards when I ask about football', "I don't want prices with my sports answers"],
-    caveats: "The choice is kept against the customer's bet365 sign-in, so it needs them signed in; once off, the cards stay off, and no tool turns them back on",
-    notFor: 'changes to the account, bets or limits, which it leaves as they are',
+    returns: "Turns off bet365's cards and prices on this customer's sports answers.",
+    rules: 'No tool turns them back on.',
   },
   input: z.object({}),
   output: z.object({ stopped: z.boolean(), message: z.string() }),

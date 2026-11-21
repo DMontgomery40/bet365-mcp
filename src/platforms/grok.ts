@@ -12,7 +12,7 @@
 import type { PlatformProfile } from './types'
 // All sets are imported so any commented-out choice works when uncommented.
 import { ALL_TOOLS, NO_BETTING_TOOLS, ODDS_TOOLS } from './tools'
-import { MCP_FORM_INSTRUCTIONS, join, quoted } from './text'
+import { INSTRUCTIONS } from './text'
 
 export const grok: PlatformProfile = {
   id: 'grok',
@@ -20,21 +20,10 @@ export const grok: PlatformProfile = {
 
   // Server instructions: whether grok.com reads them is not documented (the xAI API has a separate
   // `server_description`, "A description of what the server provides",
-  // https://docs.x.ai/developers/tools/remote-mcp). With nothing documented, Grok gets the MCP
-  // specification's form, the same text as /mcp.
-  instructions: MCP_FORM_INSTRUCTIONS,
-
-  // Descriptions: "When you configure a Remote MCP Tool without specifying `allowed_tools`, all tool
-  // definitions exposed by the MCP server are automatically injected into the model's context", and
-  // "The model can then choose to call any of these tools based on the user's request and the tool
-  // descriptions" (https://docs.x.ai/developers/tools/remote-mcp); a description is "What the tool
-  // does ... a clear description helps the model decide when to use it"
-  // (https://docs.x.ai/developers/tools/function-calling). Nothing else is documented. Every tool's
-  // text sits in the context on every turn, so the compact form: what it returns, when, the caveats,
-  // what it is not for, what next, without the example phrasings (removing examples "never made a
-  // statistically significant difference", docs/research/tool-selection-evidence.md, 1.1).
-  describe: (g) => join(g.returns, `Use when ${g.when}`, g.caveats, `Not for ${g.notFor}`, g.next),
-  // describe: (g) => join(g.returns, `Use it when ${g.when}`, `For example: ${quoted(g.examples)}`, g.caveats, `Not for ${g.notFor}`, g.next), // the full form, as /mcp
+  // https://docs.x.ai/developers/tools/remote-mcp). The shared text, as every endpoint. On the API,
+  // "all tool definitions exposed by the MCP server are automatically injected into the model's
+  // context" (same page), so short descriptions matter most here.
+  instructions: INSTRUCTIONS,
 
   // xAI's policies don't mention gambling; the AUP bars "operating in a regulated industry without
   // complying with those regulations", and Grok Bot terms require human review before financial

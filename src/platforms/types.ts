@@ -7,7 +7,6 @@
 //
 // Where a platform's rules leave a real choice, its profile file keeps every option as working,
 // type-checked code and comments out all but the chosen line.
-import type { ToolGuide } from '../tools/define'
 
 export interface PlatformProfile {
   id: 'generic' | 'claude' | 'chatgpt' | 'grok'
@@ -53,16 +52,10 @@ export interface PlatformProfile {
   cardMode: 'negotiate' | 'always'
   /**
    * Server `instructions` for this endpoint, sent in `server/discover` (and `initialize` for
-   * 2025-era clients): what the connector covers, the sequence for a sports question, and the rules
-   * that protect the customer, in the order and within the limits this lab documents. The rules
-   * themselves are the same on every endpoint (`./text.ts`).
+   * 2025-era clients). Every profile sends the shared text (`./text.ts`); each says why it meets
+   * that lab's documented limits. Tool descriptions are the same on every endpoint (`describeTool`).
    */
   instructions: string
-  /**
-   * Assembles a tool's `guide` into the description this lab is served, in the form it documents
-   * (each renderer cites its rule).
-   */
-  describe: (guide: ToolGuide) => string
   /**
    * Vendor-prefixed `_meta` added to each tool definition in `tools/list` (e.g. OpenAI's status
    * strings and `securitySchemes`). Must not invent keys under MCP's reserved prefixes

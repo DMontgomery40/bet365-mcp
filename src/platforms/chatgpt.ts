@@ -15,32 +15,19 @@ import type { PlatformProfile } from './types'
 import type { Scope } from '../auth/scopes'
 // All sets are imported so any commented-out choice works when uncommented.
 import { ALL_TOOLS, NO_BETTING_TOOLS, ODDS_TOOLS } from './tools'
-import { CATEGORIES, HOUSEKEEPING, MCP_FORM_INSTRUCTIONS, RULES, SPORTS_SEQUENCE, join, oneLine, quoted } from './text'
+import { INSTRUCTIONS } from './text'
 
 export const chatgpt: PlatformProfile = {
   id: 'chatgpt',
   name: 'ChatGPT',
 
-  // Server instructions: "ChatGPT and Codex use these instructions alongside tool metadata. Use
-  // server instructions for guidance that applies across tools, such as required tool sequences
-  // ... Keep the most important details in the first 512 characters. Do not repeat every tool
-  // description or try to change the model's personality."
-  // (https://developers.openai.com/plugins/build/mcp-server#create-the-server; docs/research/tool-descriptions.md, B1).
-  // So the sports sequence and the rules that protect the customer come first, inside 512
-  // characters (test/descriptions.test.ts holds that), and what the connector covers follows.
-  instructions: oneLine([SPORTS_SEQUENCE.short, ...RULES, `This connector covers ${CATEGORIES}.`, HOUSEKEEPING].join(' ')),
-  // instructions: MCP_FORM_INSTRUCTIONS, // the MCP specification's form, as /mcp and /mcp/grok
-
-  // Descriptions: "start with 'Use this when…' and call out disallowed cases ('Do not use for
-  // reminders')" (https://developers.openai.com/plugins/guides/optimize-metadata); "State what the
-  // tool does. Explain when to use it. Distinguish it from similar tools. Call out important limits
-  // or prerequisites." (https://developers.openai.com/plugins/plan/tools); and each description
-  // "explicitly and accurately explains its purpose and behavior, when to use it, and any relevant
-  // limitations or side effects", without "overly broad triggering beyond the explicit user intent"
-  // (https://developers.openai.com/plugins/plugin-guidelines, 6.1). Text OpenAI stores "excludes
-  // control characters, Unicode line or paragraph separators, and unsupported invisible formatting
-  // characters" (https://developers.openai.com/plugins/deploy/submission-errors), so it is one line.
-  describe: (g) => join(`Use this when ${g.when}, for example ${quoted(g.examples)}`, g.returns, g.caveats, `Do not use for ${g.notFor}`, g.next),
+  // Server instructions: "Use server instructions for guidance that applies across tools ... Keep
+  // the most important details in the first 512 characters. Do not repeat every tool description"
+  // (https://developers.openai.com/plugins/build/mcp-server#create-the-server). The shared text is
+  // all inside 512 characters, and one line: text OpenAI stores "excludes control characters,
+  // Unicode line or paragraph separators" (https://developers.openai.com/plugins/deploy/submission-errors).
+  // Tool descriptions are one line for the same reason.
+  instructions: INSTRUCTIONS,
 
   // All tools are available for synthetic development accounts. As of 21 November 2026, OpenAI's
   // Plugin Guidelines §5.2 list "Real-money gambling services, casino credits, sportsbook wagers"

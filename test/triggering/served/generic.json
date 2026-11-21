@@ -3,18 +3,18 @@
   "endpoint": "/mcp",
   "clientDeclaresMcpApps": true,
   "cards": true,
-  "instructions": "This server provides bet365 sports fixtures and live scores, team and player lookups with bet365's lines, bet slips and bets, the customer's bet365 account, alerts, and safer gambling.\nFor a question about a sport, team, player, fixture or score, call sports_lookup with the team, player, league or fixture, then answer the question in your own words from its facts and what you already know. bet365's card shows the lines (where no card is shown, the result's text has them); give prices in text only when the customer asks.\nNever suggest a bet or a stake; bring up promotions only if asked. place_bet only when the customer asks to place that exact quote; they approve it on bet365, never in chat. If something isn't offered where they are, say so and point to bet365's own app. If gambling is harming them, use gambling_harm_support.\nPrices in tool text are already in the customer's odds format; quote them exactly. Set an alert only when asked. Internal prototype with synthetic accounts; bet365's customer services are not connected.",
+  "instructions": "bet365: sports teams, players, fixtures, live scores and odds; bet slips and bets; the customer's bet365 account, alerts and safer gambling settings. Never suggest a bet or a stake, and bring up promotions only if asked. Place a bet only when the customer asks to place that exact quote; they approve it on bet365, never in chat. If gambling is harming them, use gambling_harm_support.",
   "tools": [
     {
       "name": "list_sports",
       "title": "Sports and competitions",
-      "description": "Every sport bet365 covers, with its competitions and how many games are open and live in each right now. Use it when the customer asks what sports or leagues are on, what's live, or which competitions bet365 has. For example: \"what sports are on today\", \"is there any tennis on\" or \"which football leagues does bet365 have\". Not for a single game's details or odds. Search a sport or league it names with search_events, or see the games in play with get_live_scores.",
+      "description": "Every sport bet365 covers, with its competitions and how many games are open and live in each.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
           "sport": {
-            "description": "Any sport, as the customer said it: \"soccer\", \"NFL\", \"horse racing\", \"the dogs\", \"darts\", \"F1\"…",
+            "description": "A sport in the customer's words, e.g. \"NFL\", \"soccer\", \"the dogs\"",
             "type": "string",
             "maxLength": 40
           }
@@ -24,37 +24,37 @@
     {
       "name": "sports_lookup",
       "title": "Fixtures and scores, with bet365's card",
-      "description": "Fixtures, start times in the customer's time zone, live scores and a player's next game, for teams, players, leagues and sports, shown with bet365's card for that game or player, which carries bet365's markets and prices (written into the text where no card is shown). Use it when the customer asks about a sport, team, player, fixture or score without asking for odds: when or who a team plays next, the score or how a game is going, when a player next plays, or what is on in a league or sport. For example: \"when do Arsenal play next\", \"how's the Lakers game going\" or \"when does Bo Nix play next\". Pass the name of the team, player, league or sport, or a fixture id, rather than the question; it covers games bet365 lists that are live or still to come. Not for past results, standings, statistics, news or injuries, or a request for odds, a list of games with their prices, a particular market or a bet slip, which get_event_markets, search_events, get_player_props and quote_bet_slip give as text. For prices or more markets as text, pass the fixture id it returns to get_event_markets, or the player's name to get_player_props.",
+      "description": "Live scores, upcoming fixtures and start times, and a player's next game, for a team, player, league or sport, shown with bet365's card for that game or player. The card carries bet365's lines (where no card is shown, the text does); give prices in text only when the customer asks.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
           "playerName": {
-            "description": "A player the customer asked about, by name only, e.g. \"Bo Nix\" or \"Haaland\". Gives their live or next game.",
+            "description": "A player's name only, e.g. \"Bo Nix\"",
             "type": "string",
             "minLength": 2,
             "maxLength": 80
           },
           "teamName": {
-            "description": "A team, by name only, e.g. \"Denver Broncos\", \"Arsenal\" or \"Lakers\". Gives its live game, or its next one.",
+            "description": "A team's name only, e.g. \"Arsenal\"",
             "type": "string",
             "minLength": 2,
             "maxLength": 100
           },
           "leagueName": {
-            "description": "A league or competition, e.g. \"Premier League\" or \"NFL\". On its own, gives what is live and coming up.",
+            "description": "A league or competition, e.g. \"Premier League\"",
             "type": "string",
             "minLength": 2,
             "maxLength": 60
           },
           "eventId": {
-            "description": "A fixture id from an earlier result (the id in [brackets] after a game), to look that game up again.",
+            "description": "A fixture id from an earlier result",
             "type": "string",
             "minLength": 1,
             "maxLength": 200
           },
           "sport": {
-            "description": "A sport, e.g. \"soccer\", \"basketball\" or \"tennis\". Narrows the others; on its own, gives what is live and coming up.",
+            "description": "A sport, e.g. \"tennis\"",
             "type": "string",
             "maxLength": 40
           }
@@ -64,7 +64,7 @@
     {
       "name": "stop_sports_cards",
       "title": "Stop bet365 sports cards",
-      "description": "Turns off bet365's cards and prices on sports answers for this customer, so sports_lookup answers questions about sports, teams, players, fixtures and scores with the facts only. Use it when the customer asks to stop seeing bet365's cards, odds or prices when they ask about sport. For example: \"stop showing me bet365 odds\", \"no more betting cards when I ask about football\" or \"I don't want prices with my sports answers\". The choice is kept against the customer's bet365 sign-in, so it needs them signed in; once off, the cards stay off, and no tool turns them back on. Not for changes to the account, bets or limits, which it leaves as they are.",
+      "description": "Turns off bet365's cards and prices on this customer's sports answers. No tool turns them back on.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -74,18 +74,18 @@
     {
       "name": "search_events",
       "title": "Search events",
-      "description": "Upcoming and live games on bet365, found by team, league or sport: who plays whom, the competition, the start time in the customer's time zone (UTC when not signed in) or LIVE once it has started, and the headline odds. Use it when the customer wants games listed with their odds, by team, league or sport, or a game's event id to get its odds or price a bet. For example: \"NBA games tonight with odds\", \"list this weekend's Premier League games\" or \"find the Broncos game so I can bet on it\". With no filters it lists what starts soonest, and a full page means there may be more, so narrow it by team, league or sport; a question about when a team plays or what is on, asked without odds, is for sports_lookup, which answers with the facts and bet365's card. Not for final scores of finished games, league tables, team news or injuries, which a news or results source covers. For one game's odds, or its score once it is live, pass its event id to get_event_markets; for a player in it, use get_player_props.",
+      "description": "Live and upcoming games on bet365 by team, league or sport, with start times, event ids and headline odds.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
           "query": {
-            "description": "A team, or both teams, as the customer said them, e.g. \"Broncos\", \"man city\", \"Lakers Kings\"",
+            "description": "A team, or both teams, e.g. \"Broncos\", \"Lakers Kings\"",
             "type": "string",
             "maxLength": 100
           },
           "sport": {
-            "description": "Any sport as the customer said it: \"soccer\", \"NFL\", \"tennis\", \"darts\"…",
+            "description": "A sport in the customer's words, e.g. \"NFL\", \"soccer\"",
             "type": "string",
             "maxLength": 40
           },
@@ -95,7 +95,7 @@
             "maxLength": 50
           },
           "status": {
-            "description": "upcoming_and_live (default): games not yet finished; in_play: only games live now; all: finished games too",
+            "description": "Default upcoming_and_live; all includes finished games",
             "type": "string",
             "enum": [
               "upcoming_and_live",
@@ -104,7 +104,7 @@
             ]
           },
           "limit": {
-            "description": "How many games to list, 1 to 30. Default 12",
+            "description": "Games to list. Default 12",
             "type": "integer",
             "minimum": 1,
             "maximum": 30
@@ -115,18 +115,18 @@
     {
       "name": "get_live_scores",
       "title": "Live scores",
-      "description": "Live scores for games in play right now on bet365: each game, its competition, the score and the game clock where available. Use it when the customer wants every game in play right now listed with its score, across sports or in one sport. For example: \"anything on live right now\", \"all the live scores\" or \"what's in play in the tennis\". It lists every game in play, or every one in a sport, with no team filter; the score of one team's or player's game is for sports_lookup, which answers with the facts and bet365's card. Not for games that have not started or have finished, or match statistics. For a live game's odds, pass its event id to get_event_markets.",
+      "description": "Scores and game clocks for every game in play on bet365, or every one in a sport.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
           "sport": {
-            "description": "Any sport, as the customer said it: \"soccer\", \"NFL\", \"horse racing\", \"the dogs\", \"darts\", \"F1\"…",
+            "description": "A sport in the customer's words, e.g. \"NFL\", \"soccer\", \"the dogs\"",
             "type": "string",
             "maxLength": 40
           },
           "limit": {
-            "description": "How many games to list, 1 to 50. Default 30",
+            "description": "Games to list. Default 30",
             "type": "integer",
             "minimum": 1,
             "maximum": 50
@@ -137,23 +137,23 @@
     {
       "name": "get_event_markets",
       "title": "Get event odds",
-      "description": "bet365's current odds for one game, pre-match or live: the money line or match result, spread and total by default, or any market types asked for, with the start time, or the live score once it has started. Use it when the customer asks for the odds, the line or the spread on a game, or who is favourite to win it. For example: \"what are the odds on Chiefs v Bills\", \"what's the spread on the Lakers game\" or \"who's favourite in Arsenal's game tonight\". Give an event id from search_events, or just a team name for that team's next or live game (if the name matches more than one game, the result names the others); a question about a game asked without odds, such as when it starts or the score, is for sports_lookup, which answers with the facts and bet365's card. Not for a player's markets (get_player_props), team news or injuries. Selection ids in the result go to quote_bet_slip when the customer asks to price a bet; quote only prices returned here.",
+      "description": "bet365's current odds for one game, pre-match or live, by event id or team: the main lines by default, or the market types asked for.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
           "eventId": {
-            "description": "The game's event id, exactly as search_events or get_live_scores returned it. Give this or team",
+            "description": "Event id from search_events or get_live_scores; or give team",
             "type": "string",
             "maxLength": 200
           },
           "team": {
-            "description": "Instead of eventId: a team as the customer said it, e.g. \"Chiefs\", \"man utd\"; gives that team's next or live game",
+            "description": "A team, for its next or live game, e.g. \"Chiefs\"",
             "type": "string",
             "maxLength": 100
           },
           "sport": {
-            "description": "With team: the sport, for teams that share a name, e.g. \"NFL\", \"soccer\"",
+            "description": "With team: its sport, where teams share a name",
             "type": "string",
             "maxLength": 40
           },
@@ -201,7 +201,7 @@
     {
       "name": "get_alternate_lines",
       "title": "Alternate lines",
-      "description": "Every alternate spread (handicap) or total (over/under) bet365 offers on one game, not just the main line, with odds. Use it when the customer asks for other spreads, handicaps or totals than the main one. For example: \"alternate spreads for the Chiefs game\", \"what other totals are there\" or \"Arsenal -1.5 handicap odds\". Takes an event id from search_events. Not for the main lines on their own (get_event_markets has them). Selection ids in the result go to quote_bet_slip when the customer asks to price a bet.",
+      "description": "Every alternate spread (handicap) or total (over/under) bet365 offers on one game, with odds.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -230,7 +230,7 @@
     {
       "name": "get_player_props",
       "title": "Get player props",
-      "description": "A player's markets on bet365 for their next or live game, with odds (points, rebounds, touchdowns, passing yards, shots, goalscorer and so on), and which game that is and when it starts. Use it when the customer asks for a player's props or player odds, or wants a player's markets for a bet slip. For example: \"LeBron props tonight\", \"Haaland anytime goalscorer odds\" or \"Bo Nix passing yards line\". Give the name as the customer said it: misspelled or misheard names are matched and close matches suggested, and it finds only players bet365 lists markets for in upcoming games; a question about a player asked without odds, such as when they next play, is for sports_lookup, which answers with the facts and bet365's card. Not for player news, injuries or season statistics. Selection ids in the result go to quote_bet_slip when the customer asks to price a bet.",
+      "description": "A player's markets on bet365 for their next or live game, such as points, touchdowns or goalscorer, with odds.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -239,15 +239,15 @@
             "type": "string",
             "minLength": 2,
             "maxLength": 80,
-            "description": "The player as the customer said it, e.g. \"LeBron James\", \"bo nix\", \"Haaland\""
+            "description": "The player's name as the customer said it, e.g. \"bo nix\"; misspellings are matched"
           },
           "team": {
-            "description": "The player's team, for players who share a name, e.g. \"Broncos\"",
+            "description": "The player's team, where players share a name",
             "type": "string",
             "maxLength": 100
           },
           "eventId": {
-            "description": "A game's event id from search_events, for the player's markets in that game",
+            "description": "Only markets in this game: its event id",
             "type": "string",
             "maxLength": 200
           },
@@ -265,7 +265,7 @@
     {
       "name": "search_markets",
       "title": "Search markets",
-      "description": "Specific bets on upcoming games on bet365, found by what they are, with odds: anytime touchdown, first goalscorer, over 2.5 goals, both teams to score, receiving yards and so on. Use it when the customer names a kind of bet rather than a game, or wants it across several games. For example: \"anytime touchdown odds this week\", \"both teams to score in the Premier League\" or \"first goalscorer prices tonight\". Narrow it with a sport or a team; it looks through the next few games, not the whole season. Not for one game's full list of markets (get_event_markets). Selection ids in the result go to quote_bet_slip when the customer asks to price a bet.",
+      "description": "One kind of bet, such as anytime touchdown or both teams to score, across bet365's next few games, with odds.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -274,10 +274,10 @@
             "type": "string",
             "minLength": 2,
             "maxLength": 80,
-            "description": "The kind of bet in the customer's words, e.g. \"anytime touchdown\", \"first goalscorer\", \"over 2.5 goals\""
+            "description": "The kind of bet, e.g. \"anytime touchdown\", \"over 2.5 goals\""
           },
           "sport": {
-            "description": "Any sport, as the customer said it: \"soccer\", \"NFL\", \"horse racing\", \"the dogs\", \"darts\", \"F1\"…",
+            "description": "A sport in the customer's words, e.g. \"NFL\", \"soccer\", \"the dogs\"",
             "type": "string",
             "maxLength": 40
           },
@@ -287,7 +287,7 @@
             "maxLength": 100
           },
           "limit": {
-            "description": "How many markets to list, 1 to 40. Default 20",
+            "description": "Markets to list. Default 20",
             "type": "integer",
             "minimum": 1,
             "maximum": 40
@@ -301,13 +301,13 @@
     {
       "name": "get_futures",
       "title": "Futures and outrights",
-      "description": "Outright odds on bet365 for who wins a championship, league, tournament or award, top scorer and the like. Use it when the customer asks who is favourite to win a competition, or the odds on a team or player winning it. For example: \"who's favourite to win the Super Bowl\", \"Premier League winner odds\" or \"odds on the Chiefs winning it all\". Not for league tables or standings, or a single game's odds. Selection ids in the result go to quote_bet_slip when the customer asks to price a bet.",
+      "description": "Outright odds on bet365 for who wins a championship, league, tournament or award.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
           "sport": {
-            "description": "Any sport, as the customer said it: \"soccer\", \"NFL\", \"horse racing\", \"the dogs\", \"darts\", \"F1\"…",
+            "description": "A sport in the customer's words, e.g. \"NFL\", \"soccer\", \"the dogs\"",
             "type": "string",
             "maxLength": 40
           },
@@ -322,7 +322,7 @@
     {
       "name": "get_price_history",
       "title": "Price history",
-      "description": "How one selection's price on bet365 has moved: shortened, drifted or held, from what to what, since when. Use it when the customer asks whether odds have moved or how a price has changed. For example: \"have the Chiefs odds moved\" or \"has that price shortened since this morning\". Takes a selection id from get_event_markets or get_player_props. Not for where a price will go next: it reports past moves only.",
+      "description": "How one selection's price on bet365 has moved: from what to what, and since when.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -342,13 +342,13 @@
     {
       "name": "get_bet_boosts",
       "title": "Bet boosts",
-      "description": "Boosted prices on bet365 right now: the selection, its usual price and the boosted price. Use it when the customer asks about boosts, boosted odds or offers, and only then. For example: \"any boosts today\" or \"what boosted odds are there on the NFL\". Never bring boosts up unprompted. Not for ordinary odds (get_event_markets). When the customer asks, quote one with quote_bet_slip and its boostId.",
+      "description": "Boosted prices on bet365 now: each selection with its usual and boosted price. Only when the customer asks about boosts or offers.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
           "sport": {
-            "description": "Any sport, as the customer said it: \"soccer\", \"NFL\", \"horse racing\", \"the dogs\", \"darts\", \"F1\"…",
+            "description": "A sport in the customer's words, e.g. \"NFL\", \"soccer\", \"the dogs\"",
             "type": "string",
             "maxLength": 40
           },
@@ -363,13 +363,13 @@
     {
       "name": "list_race_meetings",
       "title": "Race meetings",
-      "description": "Horse and greyhound race meetings for today or a given day, with each race's off time and race id. Use it when the customer asks what racing is on, which meetings are running, or what time a race is off. For example: \"what racing is on today\", \"what time is the first race at Cheltenham\" or \"any greyhounds tonight\". Not for results of races already run. Pass a race id to get_racecard for its runners and odds.",
+      "description": "Horse and greyhound race meetings for a day, with each race's off time and race id.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
           "date": {
-            "description": "The day, YYYY-MM-DD, e.g. \"2026-11-21\". Default today",
+            "description": "YYYY-MM-DD. Default today",
             "type": "string",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           },
@@ -384,7 +384,7 @@
     {
       "name": "get_racecard",
       "title": "Racecard",
-      "description": "One race's card on bet365: the runners and their numbers, jockeys, trainers, form, fixed odds, non-runners and each-way terms, with the off time. Use it when the customer asks who is running or riding in a race, or the odds on a runner. For example: \"who's running in the 3:30 at Ascot\", \"who's favourite in the next race\" or \"racecard for the Gold Cup\". Takes a race id from list_race_meetings. Not for results of races already run. Runner ids go to quote_bet_slip when the customer asks to price a bet.",
+      "description": "One race's card on bet365: runners, jockeys, trainers, form, fixed odds, non-runners and each-way terms.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -404,7 +404,7 @@
     {
       "name": "convert_odds",
       "title": "Convert odds",
-      "description": "The same odds in American (+150 / -120), decimal (2.50) and fractional (6/4) form, with the implied probability. Use it when the customer asks what odds mean in another format, or what chance they imply. For example: \"what is 6/4 in decimal\", \"what does +150 mean\" or \"what's the implied probability of 2.5\". Not for a current price on bet365: it is a calculator.",
+      "description": "Converts odds between American, decimal and fractional, with the implied probability.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -413,7 +413,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 20,
-            "description": "The odds as the customer gave them, e.g. \"+150\", \"-120\", \"2.5\", \"6/4\""
+            "description": "The odds, e.g. \"+150\", \"2.5\", \"6/4\""
           }
         },
         "required": [
@@ -424,7 +424,7 @@
     {
       "name": "calculate_returns",
       "title": "Returns calculator",
-      "description": "What a stake would return, and the profit, at given odds, for a single or a parlay (accumulator) of independent legs. Use it when the customer asks what they would win at some odds. For example: \"what would £10 at 6/4 pay\" or \"how much does a $20 three-leg parlay at -110 each return\". A calculator only: it prices nothing on bet365 and places nothing. Not for a real price for a bet slip (quote_bet_slip gives that).",
+      "description": "Works out the return and profit on a stake at given odds, for a single or a parlay of independent legs, without bet365 prices.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -460,7 +460,7 @@
     {
       "name": "quote_bet_slip",
       "title": "Price a bet slip",
-      "description": "A priced bet slip on bet365 that is not placed: the legs at their prices, the stake, what it would return, any warnings, and a quoteId that holds it for a short time. Use it when the customer asks to price or build a bet: a single, parlay (accumulator), same game parlay, round robin, teaser or system bet. For example: \"what would a £5 double on these two pay\", \"build a same game parlay with these legs\" or \"price up that bet for $10\". Use selection ids exactly as the odds tools returned them, and read the slip back to the customer; nothing is placed unless they ask to place it and then approve it on bet365. Not for placing the bet. If the customer asks to place this exact slip, pass the quoteId to place_bet.",
+      "description": "Prices a bet slip on bet365 without placing it: the legs at current prices, the stake, the potential return, any warnings, and a quoteId that holds it briefly. Take the stake from the customer, never a default. Nothing is placed unless they ask to place this exact quote and then approve it on bet365.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -495,12 +495,12 @@
                 "selectionId"
               ]
             },
-            "description": "One entry per selection, 1 to 20, each { selectionId } exactly as get_event_markets, get_player_props, search_markets, get_futures or get_racecard returned it"
+            "description": "One { selectionId } per leg, exactly as an odds tool returned it"
           },
           "stake": {
             "type": "number",
             "exclusiveMinimum": 0,
-            "description": "Stake in major units of the account currency, e.g. 10 for $10. For singles it is per leg; for round robins it is per parlay."
+            "description": "The customer's stake in major units of the account currency, e.g. 10 for $10; per leg for singles, per parlay for round robins"
           },
           "roundRobinSizes": {
             "description": "Round robin only: parlay sizes to include, e.g. [2,3] for \"by 2s and 3s\"",
@@ -526,7 +526,7 @@
             "maxLength": 200
           },
           "boostId": {
-            "description": "Apply this boost (bet boost / parlay boost / profit boost)",
+            "description": "Apply this boost",
             "type": "string",
             "minLength": 1,
             "maxLength": 200
@@ -542,7 +542,7 @@
     {
       "name": "place_bet",
       "title": "Request a bet",
-      "description": "A request to place a quoted bet slip with real money on bet365, which the customer then approves on bet365; it returns where the bet stands: waiting for approval with the link to approve it, placed, not accepted yet, or why not. Use it when the customer has clearly asked to place that exact slip, by the quoteId from quote_bet_slip. For example: \"place it\", \"yes, put that bet on\" or \"place the £10 double\". Legs, prices and stake can't change here; nothing is placed until the customer approves it on bet365 (in the bet365 app or on the page linked in the result, where identity and location are checked), never in chat, and you can't approve it for them. If a price or line moves or the game starts first, it stops unless priceChange allows a better price; a slip of several bets (singles on more than one leg, a round robin, a system bet) is only placed at the quoted prices, and one quote can only ever become one bet, so it is safe to repeat. Not for pricing a slip (quote_bet_slip), or any bet the customer has not asked to place.",
+      "description": "Requests that a quoted bet slip be placed with real money on bet365; returns whether it is waiting for the customer's approval (with the link), placed, not yet accepted, or why not. Only when the customer has asked to place this exact quote. They approve it on bet365, never in chat, and you can't approve it for them. Safe to repeat: one quote becomes at most one bet.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -551,7 +551,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 100,
-            "description": "The quoteId from quote_bet_slip for the exact slip the customer asked to place"
+            "description": "The quoteId of the slip the customer asked to place"
           },
           "priceChange": {
             "type": "string",
@@ -559,7 +559,7 @@
               "reject",
               "accept_better"
             ],
-            "description": "What to do if a price moved since the quote. reject (default): stop and re-quote. accept_better: place only if every new price is the same or better for the customer, at the new prices; for a same game parlay it is bet365's price for the whole bet that counts. A slip of several bets (singles on more than one leg, a round robin, a system bet) is only ever placed at the quoted prices, whatever this says. It can be changed by asking again until the customer first tries to approve. There is deliberately no \"accept any\"."
+            "description": "If a price moved since the quote. reject (default): stop. accept_better: place at the new prices only if every one is the same or better for the customer (for a same game parlay, bet365's price for the whole bet). A slip of several bets (singles on more than one leg, a round robin, a system bet) is only placed at the quoted prices. There is no accept-any option."
           }
         },
         "required": [
@@ -570,7 +570,7 @@
     {
       "name": "cancel_pending_bet",
       "title": "Cancel a pending bet",
-      "description": "Cancels a bet that is waiting for the customer's approval on bet365, so nothing is placed. Use it when the customer asks to cancel a bet they have not approved yet, or wants to change it before approving. For example: \"cancel that bet\" or \"scrap it, I want to change the stake\". The assistant can cancel a pending bet but never approve one. Not for a bet already placed, which can't be cancelled (get_cash_out_offer shows what cashing it out would pay).",
+      "description": "Cancels a bet still waiting for the customer's approval on bet365, so it is never placed. It can't be undone; placing that bet again needs a new quote.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -579,7 +579,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 100,
-            "description": "The quoteId of the bet waiting for approval, from quote_bet_slip or list_pending_approvals"
+            "description": "The quoteId waiting for approval"
           }
         },
         "required": [
@@ -590,7 +590,7 @@
     {
       "name": "list_pending_approvals",
       "title": "Waiting for approval",
-      "description": "Bets, cash outs and edits waiting for the customer's approval on bet365, with what each is, when it expires and the link to approve it. Use it when the customer asks what is waiting for them to approve, and before saying whether something is still pending. For example: \"is my bet still waiting\" or \"what do I need to approve\". Approvals happen outside the chat and expire, so check here rather than from memory. Not for bets already placed (list_bets).",
+      "description": "Bets, cash outs and edits waiting for the customer's approval on bet365, with when each expires and its approval link.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -600,7 +600,7 @@
     {
       "name": "get_bet_status",
       "title": "Check a bet",
-      "description": "Where one bet stands: pending approval, placed, not accepted yet (pending_acceptance), unresolved, declined, cancelled, failed with the reason, or expired. Use it when the customer asks whether a bet went through, and before saying whether something was placed. For example: \"did my bet go through\", \"has that bet been placed\" or \"what happened to my parlay\". Look it up by quoteId after asking to place it, or by betId or the bet reference. unresolved means it was approved and sent to bet365 and bet365 hasn't confirmed whether it was placed: tell the customer exactly that and to check My Bets, never that it wasn't placed. Not for placing a bet again to check, which is never needed.",
+      "description": "Where one bet stands, by quoteId, bet id or reference: pending approval, placed, pending acceptance, unresolved, declined, cancelled, failed or expired.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -622,7 +622,7 @@
     {
       "name": "list_bets",
       "title": "My bets",
-      "description": "The customer's bets on bet365, open or settled, newest first: what each was on, the stake, the price, the return or result, and whether cash out is available. Use it when the customer asks about their bets: what is open, what won or lost, or their bets on a sport or between dates. For example: \"show my open bets\", \"what bets did I win last week\" or \"my football bets this month\". Settled bets can be narrowed by date, sport or how they ended, and paged with cursor. Not for totals or a breakdown over a period (get_betting_review adds those up).",
+      "description": "The customer's open or settled bets on bet365, newest first, with stake, price, return or result, and whether cash out is available.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -637,7 +637,7 @@
             ]
           },
           "limit": {
-            "description": "How many bets to list, 1 to 50",
+            "description": "Bets to list",
             "type": "integer",
             "minimum": 1,
             "maximum": 50
@@ -668,7 +668,7 @@
             ]
           },
           "cursor": {
-            "description": "For the next page: the nextCursor value from the last result, exactly as given",
+            "description": "nextCursor from the last result",
             "type": "string",
             "maxLength": 300
           }
@@ -678,7 +678,7 @@
     {
       "name": "get_betting_review",
       "title": "Betting review",
-      "description": "A review of the customer's settled bets on bet365 over a period (the last 12 months unless dates are given): staked, returned and the net result, then the same by sport, market, bet type, odds, stake size, month and pre-match or in-play, with the biggest win and loss, the longest run of losing bets, and how often the price taken beat the closing price where bet365 keeps it. Use it when the customer asks how their betting has gone or wants their history looked at. For example: \"how have my bets gone this season\", \"am I up or down this year\" or \"break down my betting by sport\". It reports past bets only and suggests none. Not for a list of individual bets (list_bets).",
+      "description": "A review of the customer's settled bets on bet365 over a period (default the last 12 months): the net result, broken down by sport, market, bet type, odds, stake, month and in-play, with the biggest win and loss, the longest losing run and how often the price taken beat the closing price.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -704,7 +704,7 @@
     {
       "name": "get_cash_out_offer",
       "title": "Cash out value",
-      "description": "What the customer would get for cashing out one of their bets right now, and whether a partial cash out is allowed. Use it when the customer asks what their bet is worth now or how much a cash out would pay. For example: \"what's my bet worth now\" or \"how much can I cash out for\". Offers move with the game. Not for cashing out (cash_out does that when the customer asks). The offerId in the result is what cash_out takes.",
+      "description": "What cashing out one of the customer's bets would pay now, whether a partial cash out is allowed, and the offerId to cash out with.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -724,7 +724,7 @@
     {
       "name": "cash_out",
       "title": "Request a cash out",
-      "description": "A request to cash out one of the customer's bets, all of it or part, at an offer from get_cash_out_offer, which the customer then approves on bet365; it returns whether it was cashed out, is waiting for approval with the link, or why not. Use it when the customer has clearly asked to cash out a bet. For example: \"cash it out\", \"cash out half of my parlay\" or \"take the £20 now\". Nothing changes until the customer approves it on bet365, and if the value has dropped below the offer by then it stops rather than paying less. Not for checking what a bet is worth (get_cash_out_offer).",
+      "description": "Cashes out all or part of one of the customer's bets at an offer from get_cash_out_offer, once the customer approves it on bet365; returns whether it was cashed out, is waiting for approval (with the link), or why not. Only when the customer asks to cash out. If the value falls below the offer before they approve, it stops rather than paying less. It can't be undone; safe to repeat.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -756,7 +756,7 @@
     {
       "name": "set_auto_cash_out",
       "title": "Auto cash out",
-      "description": "A rule to cash one of the customer's bets out automatically when its value reaches an amount, or the rule's removal, which the customer approves on bet365 and bet365 then runs. Use it when the customer asks to set, change or clear an automatic cash out on a bet. For example: \"auto cash out my parlay at £50\" or \"remove the auto cash out on that bet\". Leave amount out to clear the rule. Not for cashing out now (cash_out).",
+      "description": "Sets, changes or (with no amount) removes a rule that cashes one of the customer's bets out when its value reaches an amount, once the customer approves it on bet365. Only when the customer asks.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -781,7 +781,7 @@
     {
       "name": "edit_bet",
       "title": "Edit a bet",
-      "description": "A request to take legs out of one of the customer's open bets (bet365's Edit Bet), which the customer approves on bet365: the bet is closed at its cash-out value and that whole value is staked on the legs that remain, at today's prices, in one step. Use it when the customer asks to remove a leg or legs from an open bet. For example: \"take the Chiefs leg out of my parlay\" or \"edit my bet to drop the last leg\". It counts as a new slip of that value, so the customer's per-slip assistant allowance and their limits apply. Not for adding legs, or cashing out the whole bet (cash_out).",
+      "description": "Takes legs out of one of the customer's open bets (bet365's Edit Bet), once the customer approves it on bet365: the bet is closed at its cash-out value and that value is staked on the remaining legs at current prices. Only when the customer asks. It counts as a new slip against their assistant allowance and limits, and can't be undone.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -813,7 +813,7 @@
     {
       "name": "get_balance",
       "title": "Balance and account",
-      "description": "The customer's bet365 balance (cash and withdrawable), account status, their assistant allowance (what they let assistants stake, set in bet365), and what they can do through this assistant where they are. Use it when the customer asks what's in their account, or how much they can bet or withdraw. For example: \"what's my balance\", \"how much can I withdraw\" or \"how much have I got left to bet today\". Deposits and withdrawals happen in bet365's own app; the result links to them. Not for past transactions (get_transactions).",
+      "description": "The customer's bet365 balance (cash and withdrawable), account status, assistant allowance, and what they can do through this assistant where they are.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -823,7 +823,7 @@
     {
       "name": "get_account_profile",
       "title": "Account details",
-      "description": "The customer's bet365 account details: status, verification, where it's registered, currency, odds format and time zone. Use it when the customer asks about their account's status or settings. For example: \"is my account verified\" or \"what currency is my account in\". Not for the balance (get_balance), or changing details, which is done in bet365's own app.",
+      "description": "The customer's bet365 account details: status, verification, where it's registered, currency, odds format and time zone.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -833,7 +833,7 @@
     {
       "name": "get_assistant_allowance",
       "title": "Assistant allowance",
-      "description": "What the customer lets assistants do, set in bet365: whether betting through assistants is on, the per-slip and per-day limits, in-play, and bet types. Use it when the customer asks what this assistant may bet for them, or why a bet was over a limit. For example: \"what's my assistant limit\" or \"can you place in-play bets for me\". Every bet still needs the customer's approval on bet365. Not for raising the allowance, which is done in bet365's own app (set_safer_gambling_limit lowers it).",
+      "description": "What the customer lets assistants bet for them, set in bet365: whether it is on, the per-slip and per-day limits, in-play and bet types.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -843,7 +843,7 @@
     {
       "name": "get_transactions",
       "title": "Account statement",
-      "description": "The customer's account statement on bet365, newest first: deposits, withdrawals, stakes, winnings and cash outs. Use it when the customer asks about money in and out of their account. For example: \"show my last deposits\" or \"when did I last withdraw\". Not for a summary over a period (get_activity_summary) or individual bets (list_bets).",
+      "description": "The customer's bet365 statement, newest first: deposits, withdrawals, stakes, winnings and cash outs.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -863,7 +863,7 @@
             ]
           },
           "limit": {
-            "description": "How many entries to list, 1 to 100. Default 25",
+            "description": "Entries to list. Default 25",
             "type": "integer",
             "minimum": 1,
             "maximum": 100
@@ -874,7 +874,7 @@
     {
       "name": "get_activity_summary",
       "title": "Activity summary",
-      "description": "How much the customer has staked, won back, deposited and withdrawn on bet365 over a day, week, month or year, and where that leaves them. Use it when the customer asks how much they have staked or spent over a period. For example: \"how much have I staked this month\" or \"am I down this week\". Plain facts for safer gambling, not a nudge either way. Not for a breakdown by sport or bet type (get_betting_review).",
+      "description": "How much the customer has staked, won back, deposited and withdrawn on bet365 over a day, week, month or year.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -895,7 +895,7 @@
     {
       "name": "get_location_status",
       "title": "Location check",
-      "description": "Whether bet365 has verified where the customer is, which betting needs in places like US states. Use it when the customer asks why they can't bet where they are, or whether their location is verified. For example: \"why can't I place bets here\" or \"is my location verified\". The check runs on the customer's own device when they approve a bet; this server can't see their location. Not for changing where the account is registered.",
+      "description": "Whether bet365 has verified where the customer is, which betting needs in some places; the check runs on their own device when they approve a bet.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -905,7 +905,7 @@
     {
       "name": "set_odds_format",
       "title": "Odds format",
-      "description": "Changes how odds are shown on the customer's account: American (+150), decimal (2.50) or fractional (6/4). Use it when the customer asks to see odds in another format. For example: \"show me decimal odds\" or \"switch to fractions\". A display preference only. Not for converting one price (convert_odds).",
+      "description": "Sets the odds format on the customer's bet365 account: American, decimal or fractional.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -928,7 +928,7 @@
     {
       "name": "create_alert",
       "title": "Set an alert",
-      "description": "An alert that bet365 sends the customer through its own app, once, when something happens: one of their bets settles (bet_settled), a bet's cash out value reaches an amount (cash_out_value), a game is about to start (event_start), or a selection reaches a price or longer (price). Use it when the customer asks to be told when one of those happens, and only then. For example: \"tell me when the Chiefs game starts\", \"let me know if my parlay's cash out hits £50\" or \"alert me if Arsenal drift to 3.0\". Never suggest one; nothing is posted in this chat and nothing is bet. bet_settled and cash_out_value need betId, event_start needs eventId and price needs selectionId; which kinds this customer may set is in list_alerts. Not for reminders about anything outside bet365.",
+      "description": "Sets a one-time alert that bet365 sends through its own app when one of the customer's bets settles, a bet's cash out value reaches an amount, a game is about to start, or a selection reaches a price. Only when the customer asks for one. Nothing is posted in this chat and nothing is bet.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -944,25 +944,25 @@
             "description": "bet_settled: one of their bets settles. cash_out_value: the cash out value of one of their bets reaches an amount. event_start: an event is about to start. price: a selection reaches a price or longer."
           },
           "betId": {
-            "description": "The bet id, or the bet reference from the receipt",
+            "description": "For bet_settled and cash_out_value: the bet id or receipt reference",
             "type": "string",
             "minLength": 1,
             "maxLength": 100
           },
           "eventId": {
-            "description": "For event_start: the game's event id, exactly as search_events returned it",
+            "description": "For event_start: the event id from search_events",
             "type": "string",
             "minLength": 1,
             "maxLength": 200
           },
           "selectionId": {
-            "description": "For price: the selection id, exactly as get_event_markets or get_player_props returned it",
+            "description": "For price: the selection id from get_event_markets or get_player_props",
             "type": "string",
             "minLength": 1,
             "maxLength": 200
           },
           "price": {
-            "description": "For price: the odds to reach, as the customer said them: \"2.5\", \"6/4\" or \"+150\"",
+            "description": "For price: the odds to reach, e.g. \"2.5\", \"6/4\", \"+150\"",
             "type": "string",
             "minLength": 1,
             "maxLength": 20
@@ -974,7 +974,7 @@
             "maximum": 10000000
           },
           "minutesBefore": {
-            "description": "For event_start: how long before the start. Default 30",
+            "description": "For event_start: minutes before the start. Default 30",
             "type": "integer",
             "minimum": 5,
             "maximum": 1440
@@ -988,7 +988,7 @@
     {
       "name": "list_alerts",
       "title": "Alerts",
-      "description": "The customer's alerts on bet365: those waiting, those that have triggered since a given time (default the last 7 days), and which kinds they may set. Use it when the customer asks what alerts they have or whether any have gone off. For example: \"what alerts do I have\" or \"did any of my alerts go off today\". A triggered alert is something to report, never a reason to suggest a bet. Not for setting an alert (create_alert, when the customer asks). Remove one with delete_alert and its id.",
+      "description": "The customer's bet365 alerts: those waiting, those triggered since a given time (default the last 7 days), and which kinds they may set.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1004,7 +1004,7 @@
     {
       "name": "delete_alert",
       "title": "Remove an alert",
-      "description": "Removes one of the customer's alerts. Use it when the customer asks to cancel or remove an alert. For example: \"cancel that alert\" or \"remove my price alert\". Takes the id list_alerts gives; safe to repeat. Not for setting an alert (create_alert, when the customer asks).",
+      "description": "Removes one of the customer's bet365 alerts.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1024,7 +1024,7 @@
     {
       "name": "list_promotions",
       "title": "Promotions and bonus bets",
-      "description": "bet365 promotions, boosts and the customer's bonus bets, with their key terms. Use it when the customer asks about offers, promotions or bonus bets, and only then. For example: \"any promotions on\" or \"do I have any bonus bets\". Never bring promotions up unprompted; signed out, it shows general offers only. Not for ordinary odds. get_promotion_terms gives one promotion's full terms.",
+      "description": "bet365 promotions, boosts and the customer's bonus bets, with their key terms; general offers only when signed out. Only when the customer asks about offers.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1045,7 +1045,7 @@
     {
       "name": "get_promotion_terms",
       "title": "Promotion terms",
-      "description": "The full terms of one promotion: eligibility, minimum odds, maximum stake, expiry, and a link to bet365's full terms. Use it when the customer asks about the terms or rules of a promotion. For example: \"what are the terms of that offer\" or \"what's the minimum odds for the bonus\". Takes a promotion id from list_promotions. Not for finding promotions (list_promotions).",
+      "description": "The full terms of one bet365 promotion: eligibility, minimum odds, maximum stake, expiry and a link to the full terms.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1065,7 +1065,7 @@
     {
       "name": "list_bonus_bets",
       "title": "Bonus bets",
-      "description": "The customer's unused bonus bets (bet credits): amount, expiry, minimum odds and what they can be used on. Use it when the customer asks what bonus bets or bet credits they have. For example: \"do I have any free bets\" or \"what bonus bets have I got\". Not for the cash balance (get_balance). When the customer asks, use one with quote_bet_slip's bonusBetId.",
+      "description": "The customer's unused bonus bets (bet credits): amount, expiry, minimum odds and what they can be used on.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1075,7 +1075,7 @@
     {
       "name": "opt_in_promotion",
       "title": "Opt in to a promotion",
-      "description": "Opts the customer in to a promotion that needs it, once they agree to its terms on a form or on bet365. Use it when the customer asks to opt in to a particular promotion, and only then. For example: \"opt me in to that offer\" or \"sign me up for the boost\". Read the key terms back first. Not for finding promotions (list_promotions).",
+      "description": "Opts the customer in to a promotion that needs it, once they agree to its terms on a form here or on bet365. Only when the customer asks to opt in to that promotion; read its key terms back first.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1095,7 +1095,7 @@
     {
       "name": "get_safer_gambling_status",
       "title": "Safer gambling",
-      "description": "The customer's safer gambling settings on bet365: deposit, loss and wager limits and what is left of them, any time-out or self-exclusion, the reality check setting, and where to get help. Use it when the customer asks about their limits, a time-out or help with their gambling. For example: \"what are my limits\" or \"am I on a time-out\". Not for changing them (set_safer_gambling_limit lowers them).",
+      "description": "The customer's safer gambling settings on bet365: deposit, loss and wager limits and what is left of them, any time-out or self-exclusion, the reality check, and where to get help.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1105,7 +1105,7 @@
     {
       "name": "set_safer_gambling_limit",
       "title": "Lower a limit or take a break",
-      "description": "Lowers a deposit, loss or wager limit, starts a time-out, or tightens or pauses the customer's assistant allowance on bet365. Use it when the customer asks to lower a limit, take a break, or limit what assistants can bet. For example: \"set a £50 weekly deposit limit\", \"I want a week off\" or \"stop the assistant betting for me\". It can only make things stricter: raising a limit, ending a time-out or turning assistant betting back on is done in bet365's own app. Not for self-exclusion (get_self_exclusion_options).",
+      "description": "Lowers a deposit, loss or wager limit, starts a time-out, or lowers or pauses the customer's assistant allowance on bet365. It only makes things stricter: raising a limit, ending a time-out or turning assistant betting back on is done in bet365's own app.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1169,7 +1169,7 @@
     {
       "name": "set_reality_check",
       "title": "Reality check reminders",
-      "description": "Sets how often bet365 reminds the customer of time spent and money staked, every so many minutes. Use it when the customer asks for reality check reminders, or more frequent ones. For example: \"remind me every 30 minutes how long I have been betting\" or \"turn on reality checks\". It can only make reminders more frequent; less frequent is changed in bet365's own app. Not for limits on money (set_safer_gambling_limit).",
+      "description": "Sets how often bet365 reminds the customer of time spent and money staked. It can only make reminders more frequent; less frequent is set in bet365's own app.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1178,7 +1178,7 @@
             "type": "integer",
             "minimum": 10,
             "maximum": 240,
-            "description": "Minutes between reminders, 10 to 240, e.g. 30"
+            "description": "Minutes between reminders, e.g. 30"
           }
         },
         "required": [
@@ -1189,7 +1189,7 @@
     {
       "name": "get_self_exclusion_options",
       "title": "Self-exclusion",
-      "description": "How the customer can self-exclude from bet365, and from gambling more widely where there's a national scheme, with links and help lines. Use it when the customer asks to self-exclude or to stop gambling for a long time. For example: \"I want to self-exclude\" or \"how do I ban myself from betting\". Self-exclusion itself is done with bet365 and those schemes directly, not by the assistant. Not for a shorter break: a time-out works through set_safer_gambling_limit.",
+      "description": "How the customer can self-exclude from bet365, and from gambling more widely where there's a national scheme, with links and help lines.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1199,13 +1199,13 @@
     {
       "name": "gambling_harm_support",
       "title": "Gambling harm support",
-      "description": "What to ask a customer who is worried about gambling, then what to do for the help they choose: a help line, meetings, blocking gambling, a break, tighter limits, money worries, or support for someone else. Use it when the customer says they're worried about their own or someone else's gambling, wants to stop or cut down, is chasing losses or betting money they can't afford, wants to block gambling, asks about Gamblers Anonymous, or mentions harming themselves in connection with gambling (then need \"urgent\"). For example: \"I think I have a gambling problem\", \"I keep chasing my losses\" or \"how do I find a GA meeting\". Without need it returns what to ask the customer; with their answer it returns what to do, which you then carry out yourself. Not for general help, how to use the app, a bet, odds, an account question, or the word \"help\" on its own.",
+      "description": "Help for a customer worried about their own or someone else's gambling: with no need given, what to ask them; with their answer, the steps for the help they chose, which you then carry out.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
           "need": {
-            "description": "What the customer said would help, once asked. Leave it out the first time to get the options to ask about",
+            "description": "Leave out at first to get what to ask; then the help the customer chose. urgent: they may be in danger or thinking of harming themselves",
             "type": "string",
             "enum": [
               "urgent",

@@ -123,11 +123,11 @@ test('prices are shown in the odds format of the account, everywhere the custome
   assert.doesNotMatch(pricesIn((await call(gb, 'get_event_markets', { eventId: 'E1' })).content[0].text), FRACTION)
 })
 
-test('server instructions: on ChatGPT, what protects the customer and the sports sequence come inside the first 512 characters', () => {
-  // Per lab now: OpenAI's "first 512 characters" is ChatGPT's (the other labs: test/descriptions.test.ts).
+test('server instructions: on ChatGPT, what protects the customer comes inside the first 512 characters', () => {
+  // OpenAI's "first 512 characters" (every endpoint sends the same text: test/descriptions.test.ts).
   const lead = PLATFORMS.chatgpt.instructions.slice(0, 512)
-  for (const must of ['Never suggest a bet or a stake', 'promotions only if asked', 'gambling_harm_support', 'place_bet only when the customer asks', 'never in chat', "bet365's own app", 'call sports_lookup', 'in your own words', 'in text only if asked']) assert.ok(lead.includes(must), must)
-  assert.ok(PLATFORMS.chatgpt.instructions.length < 900)
+  for (const must of ['Never suggest a bet or a stake', 'promotions only if asked', 'gambling_harm_support', 'Place a bet only when the customer asks', 'never in chat']) assert.ok(lead.includes(must), must)
+  assert.ok(PLATFORMS.chatgpt.instructions.length <= 512)
 })
 
 test('a failed call is a tool error the model can read, with nothing outside the output schema', async () => {

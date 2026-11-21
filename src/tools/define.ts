@@ -84,26 +84,17 @@ export type Annotations = {
 }
 
 /**
- * What a tool's description says, kept as separate parts so each lab's profile can assemble them
- * in the form that lab documents (`PlatformProfile.describe`; the rules each follows are beside
- * each renderer in `src/platforms/`). Models read these: plain words, in the customer's own terms,
- * saying what the tool really returns and no more (docs/research/tool-descriptions.md, "What this
- * means for a sports connector"; docs/research/tool-selection-evidence.md, "What the evidence
- * supports"). No emphatic or comparative wording, nothing about other connectors.
+ * What a tool's description says, served the same on every endpoint (`describeTool`). A capable
+ * model infers when to use a tool from its name, its input schema and what it returns, as the
+ * most-used MCP servers assume (GitHub, Sentry, Supabase, Playwright: one to three sentences, rules
+ * only on tools that write or move money). The safety class is in `annotations`. No usage examples,
+ * no routing to other tools, no emphatic or comparative wording, nothing about other connectors.
  */
 export interface ToolGuide {
-  /** What the tool returns, in the customer's nouns, as one sentence that leads with the words a customer would search with. */
+  /** What the tool returns or does, as one sentence. */
   returns: string
-  /** When to use it: the words that follow "Use this when", naming the situations and the words a customer uses. */
-  when: string
-  /** Two or three short things a customer might say that call for it. */
-  examples: readonly string[]
-  /** How it behaves, where using it right depends on that: what it takes, approvals, what it never does. One or two sentences. */
-  caveats?: string
-  /** What it is not for or does not cover, as the words after "not for", with where that belongs in general terms. */
-  notFor: string
-  /** What to call next within this server, as a sentence. */
-  next?: string
+  /** Rules a model can't infer from the name and schema: who must ask, where it is approved, what can't be undone, whether it is safe to repeat. */
+  rules?: string
 }
 
 /** The headings tools are listed under, in `TOOLS` (`./index.ts`) and the engineering guide. */
@@ -113,7 +104,7 @@ export interface ToolDef<I extends z.ZodObject = z.ZodObject> {
   name: string
   group: ToolGroup
   title: string
-  /** The description's parts, rendered per lab by the profile's `describe`. */
+  /** The description's parts (`describeTool`). */
   guide: ToolGuide
   input: I
   output: z.ZodObject
@@ -248,8 +239,8 @@ export async function requireCapability(caller: Caller, capability: Capability, 
   return availability
 }
 
-/** The description this endpoint serves for a tool: its guide in the profile's form. */
-export const describeTool = (platform: PlatformProfile, def: Pick<ToolDef, 'guide'>): string => platform.describe(def.guide)
+/** A tool's description, the same on every endpoint: what it returns or does, then its rules. One line. */
+export const describeTool = (def: Pick<ToolDef, 'guide'>): string => [def.guide.returns, def.guide.rules].filter(Boolean).join(' ')
 
 /** Whether this call is served cards (`ToolContext.cards`); the profile's default when the server did not say. */
 export const cardsOf = (ctx: Pick<ToolContext, 'cards' | 'platform'>): boolean => ctx.cards ?? ctx.platform.widgets === 'mcp-apps'

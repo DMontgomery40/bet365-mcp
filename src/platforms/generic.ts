@@ -11,23 +11,15 @@
 // - MCP Inspector: https://modelcontextprotocol.io/docs/2026-07-28/tools/inspector
 import type { PlatformProfile } from './types'
 import { ALL_TOOLS } from './tools'
-import { MCP_FORM_INSTRUCTIONS, join, quoted } from './text'
+import { INSTRUCTIONS } from './text'
 
 export const generic: PlatformProfile = {
   id: 'generic',
   name: 'Any MCP host',
   tools: ALL_TOOLS,
 
-  // The MCP specification's form (`MCP_FORM_INSTRUCTIONS`): what the server provides, the sequence
-  // for a sports question, then the rules. MCP sets no length.
-  instructions: MCP_FORM_INSTRUCTIONS,
-
-  // The specification says a description is a "Human-readable description of functionality"
-  // (https://modelcontextprotocol.io/specification/2026-07-28/server/tools) that "can be thought of
-  // like a 'hint' to the model" (https://modelcontextprotocol.io/specification/2026-07-28/schema),
-  // and gives no order or length. So: what the tool returns first, then every part in full, the
-  // customer's example phrasings included.
-  describe: (g) => join(g.returns, `Use it when ${g.when}`, `For example: ${quoted(g.examples)}`, g.caveats, `Not for ${g.notFor}`, g.next),
+  // The shared text, as every endpoint. MCP sets no length.
+  instructions: INSTRUCTIONS,
 
   auth: 'http-401-per-tool',
   consent: 'all-at-sign-in',

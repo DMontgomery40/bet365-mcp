@@ -237,12 +237,11 @@ test('place_bet returns the price-change policy in force, switches it until an a
   assert.equal((await approveLink(kept.structuredContent!.approveUrl)).bet.legs[0].price.decimal, 1.2)
 })
 
-test('the several-bets exception is stated in the tool, the field and on the approval page', async () => {
+test('the several-bets exception is stated in the priceChange field, the result and on the approval page', async () => {
   await customer('pc2')
   const c = await connect({ token: tokenFor('pc2') })
   const tool = (await c.listTools()).tools.find((t) => t.name === 'place_bet')!
-  assert.match(tool.description!, /several bets .*only placed at the quoted prices/)
-  assert.match(JSON.stringify(tool.inputSchema), /several bets .*only ever placed at the quoted prices/)
+  assert.match(JSON.stringify(tool.inputSchema), /several bets .*only placed at the quoted prices/)
   const q = (await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E1|ml|home' }, { selectionId: 'E2|ml|away' }], stake: 10 })).structuredContent!.quote
   const p = await call(c, 'place_bet', { quoteId: q.quoteId, priceChange: 'accept_better' })
   assert.match(p.content[0].text, /a slip of several bets is only placed at the quoted prices/)

@@ -138,12 +138,12 @@ export const SlipLegInput = z.object({
 export const QuoteRequest = z.object({
   betType: BetType,
   legs: z.array(SlipLegInput).min(1).max(20),
-  stake: z.number().positive().describe('Stake in major units of the account currency, e.g. 10 for $10. For singles it is per leg; for round robins it is per parlay.'),
+  stake: z.number().positive().describe('The customer\'s stake in major units of the account currency, e.g. 10 for $10; per leg for singles, per parlay for round robins'),
   roundRobinSizes: z.array(z.number().int().min(2).max(10)).optional().describe('Round robin only: parlay sizes to include, e.g. [2,3] for "by 2s and 3s"'),
   teaserPoints: z.number().optional().describe('Teaser only: points to move each line, e.g. 6'),
   systemName: z.string().optional().describe('System bets only, e.g. "Trixie", "Yankee", "Lucky 15"'),
   bonusBetId: Id.optional().describe('Use this bonus bet instead of cash'),
-  boostId: Id.optional().describe('Apply this boost (bet boost / parlay boost / profit boost)'),
+  boostId: Id.optional().describe('Apply this boost'),
 })
 export type QuoteRequest = z.infer<typeof QuoteRequest>
 
@@ -187,7 +187,7 @@ export type Quote = z.infer<typeof Quote>
 
 export const PriceChangePolicy = z
   .enum(['reject', 'accept_better'])
-  .describe('What to do if a price moved since the quote. reject (default): stop and re-quote. accept_better: place only if every new price is the same or better for the customer, at the new prices; for a same game parlay it is bet365\'s price for the whole bet that counts. A slip of several bets (singles on more than one leg, a round robin, a system bet) is only ever placed at the quoted prices, whatever this says. It can be changed by asking again until the customer first tries to approve. There is deliberately no "accept any".')
+  .describe('If a price moved since the quote. reject (default): stop. accept_better: place at the new prices only if every one is the same or better for the customer (for a same game parlay, bet365\'s price for the whole bet). A slip of several bets (singles on more than one leg, a round robin, a system bet) is only placed at the quoted prices. There is no accept-any option.')
 
 export const BetStatus = z.enum(['pending', 'open', 'won', 'lost', 'void', 'cashed_out', 'partially_cashed_out', 'rejected'])
 export type BetStatus = z.infer<typeof BetStatus>

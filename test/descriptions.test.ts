@@ -1,7 +1,7 @@
-// What each lab's endpoint is served: tool descriptions rendered from each tool's guide in the form
-// that lab documents, server instructions ordered and sized for that lab, wording no lab refuses,
-// cards that follow what the client declares, and the per-lab metadata items. Through the real MCP
-// client and HTTP handler, as the other tests are.
+// What each lab's endpoint is served: the same short tool descriptions and server instructions on
+// every endpoint, within each lab's documented limits; the rules the money and write tools carry;
+// wording no lab accepts; cards that follow what the client declares; and the per-lab metadata
+// items. Through the real MCP client and HTTP handler, as the other tests are.
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import * as z from 'zod'
@@ -9,7 +9,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { PLATFORMS, call, customer, handleMcp, reset, tokenFor, type Profile } from './helpers'
 import { TOOLS, toolByName } from '../src/tools'
 import { describeTool } from '../src/tools/define'
-import { RULES, SPORTS_SEQUENCE, CATEGORIES } from '../src/platforms/text'
+import { INSTRUCTIONS } from '../src/platforms/text'
 import { ALL_SCOPES } from '../src/auth/scopes'
 import { defaultResourceFor } from '../src/auth/devServer'
 
@@ -46,9 +46,7 @@ async function onLab(id: (typeof LABS)[number], opts: { capabilities?: Record<st
   return client(PLATFORMS.grok, { legacy: true, ...opts, token: tokenFor('lab-grok', 'grok') })
 }
 
-const guided = TOOLS.filter((t) => t.guide)
-
-// ── Descriptions: each endpoint serves its lab's form ───────────────────────────────────────────
+// ── Descriptions: the same on every endpoint ────────────────────────────────────────────────────
 
 /**
  * Tools each endpoint lists to a client that sends no capabilities: all 47, less stop_suggestions
@@ -56,30 +54,14 @@ const guided = TOOLS.filter((t) => t.guide)
  */
 const LISTED = { generic: 46, claude: 46, chatgpt: 46, grok: 47 } as const
 
-test("every endpoint serves each tool's guide in its own lab's form", async () => {
+test("every endpoint serves each tool's guide as one description, the same on every lab", async () => {
   for (const id of LABS) {
     const listed = (await (await onLab(id)).listTools()).tools
     assert.equal(listed.length, LISTED[id], id)
     for (const t of listed) {
       const def = toolByName(t.name)!
-      assert.equal(t.description, describeTool(PLATFORMS[id], def), `${id} ${t.name}`)
-      if (!def.guide) continue
-      const g = def.guide
-      const text = t.description!
-      if (id === 'chatgpt') {
-        // OpenAI: "start with 'Use this when…' and call out disallowed cases ('Do not use for reminders')".
-        assert.ok(text.startsWith(`Use this when ${g.when}`), `${t.name} starts "Use this when"`)
-        assert.ok(text.includes(`Do not use for ${g.notFor}`), t.name)
-      } else {
-        // Claude, Grok and /mcp lead with what the tool returns.
-        assert.ok(text.startsWith(g.returns), `${id} ${t.name} leads with what it returns`)
-      }
-      if (id === 'grok') {
-        // The compact form: every tool's text is always in context, so no example phrasings.
-        for (const e of g.examples) assert.ok(!text.includes(`"${e}"`), `${t.name} on Grok has no examples`)
-      } else for (const e of g.examples) assert.ok(text.includes(`"${e}"`), `${id} ${t.name} carries "${e}"`)
-      if (id === 'claude') assert.ok(text.includes(`It does not cover ${g.notFor}`), t.name)
-      if (id === 'generic' || id === 'grok') assert.ok(text.includes(`Not for ${g.notFor}`), `${id} ${t.name}`)
+      assert.equal(t.description, describeTool(def), `${id} ${t.name}`)
+      assert.ok(t.description!.startsWith(def.guide.returns), `${id} ${t.name} leads with what it returns or does`)
     }
   }
 })
@@ -131,85 +113,89 @@ test('no description or instruction served on any endpoint uses wording a lab re
   }
 })
 
-// ── Lengths and order, per lab ──────────────────────────────────────────────────────────────────
+// ── Lengths and limits ──────────────────────────────────────────────────────────────────────────
 
 /** Sentences, roughly: a full stop, question or exclamation mark (maybe before a quote or bracket), then a space. */
 const sentences = (t: string) => t.replace(/(\d)\.(\d)/g, '$1$2').split(/(?<=[.!?]["')]?)\s+(?=\S)/).length
 
-test("each lab's length limits hold", async () => {
+test("each lab's documented limits hold, and descriptions stay short", async () => {
   for (const id of LABS) {
     const c = await onLab(id)
     const instructions = c.getInstructions() ?? ''
     const tools = (await c.listTools()).tools
-    if (id === 'claude') {
-      // Claude Code cuts server instructions and up-front descriptions at 4,096 characters, and tool
-      // search reads only that much of any description; "Aim for at least 3–4 sentences".
-      assert.ok(instructions.length <= 4096, `claude instructions ${instructions.length}`)
-      for (const t of tools) {
-        assert.ok(t.description!.length <= 4096, `${t.name} ${t.description!.length}`)
-        const n = sentences(t.description!)
-        assert.ok(n >= 3 && n <= 5, `${t.name}: ${n} sentences`)
-      }
+    // OpenAI: text it stores "excludes control characters, Unicode line or paragraph separators";
+    // one line everywhere, since every endpoint serves the same text.
+    for (const [name, text] of [['instructions', instructions], ...tools.map((t) => [t.name, t.description!])]) assert.doesNotMatch(text, /[\u0000-\u001F\u007F\u2028\u2029]/, `${id} ${name} is one line`)
+    // Claude Code cuts server instructions and up-front descriptions at 4,096 characters.
+    assert.ok(instructions.length <= 4096, `${id} instructions ${instructions.length}`)
+    for (const t of tools) {
+      assert.ok(t.description!.length <= 400, `${id} ${t.name}: ${t.description!.length} characters`)
+      assert.ok(t.name.length <= 64, t.name)
     }
-    if (id === 'chatgpt') {
-      // One line: no control characters or line separators in text OpenAI stores.
-      for (const [name, text] of [['instructions', instructions], ...tools.map((t) => [t.name, t.description!])]) assert.doesNotMatch(text, /[\u0000-\u001F\u007F\u2028\u2029]/, `${name} is one line`)
+    if (id === 'chatgpt')
       // Status strings: "≤ 64 chars".
       for (const t of tools) for (const k of ['openai/toolInvocation/invoking', 'openai/toolInvocation/invoked']) assert.ok(String((t._meta as Record<string, unknown>)[k]).length <= 64, `${t.name} ${k}`)
-    }
-    if (id === 'grok') {
-      // The compact form is never longer than the full one /mcp serves.
-      for (const t of tools) {
-        const def = toolByName(t.name)!
-        if (def.guide) assert.ok(t.description!.length < describeTool(PLATFORMS.generic, def).length, `${t.name} is compact on Grok`)
-      }
-    }
-    for (const t of tools) assert.ok(t.name.length <= 64, t.name)
   }
 })
 
-test("ChatGPT's instructions carry the rules that protect the customer and the sports sequence inside 512 characters", async () => {
-  const instructions = (await onLab('chatgpt')).getInstructions()!
-  const lead = instructions.slice(0, 512)
-  assert.ok(lead.includes(SPORTS_SEQUENCE.short), 'the sports sequence')
-  for (const rule of RULES) assert.ok(lead.includes(rule), rule)
-  for (const must of ['call sports_lookup', 'in your own words', 'in text only if asked', 'Never suggest a bet or a stake', 'promotions only if asked', 'never in chat', "bet365's own app", 'gambling_harm_support']) assert.ok(lead.includes(must), must)
-  // What the connector covers follows, outside the lead.
-  assert.ok(instructions.includes(CATEGORIES))
-})
-
-test('every lab is told the same rules, the sports sequence and what the connector covers, in its own order', async () => {
-  const served = Object.fromEntries(await Promise.all(LABS.map(async (id) => [id, (await onLab(id)).getInstructions()!] as const)))
-  for (const id of LABS) {
-    for (const rule of RULES) assert.ok(served[id].includes(rule), `${id}: ${rule}`)
-    assert.ok(served[id].includes(CATEGORIES), `${id} names the categories`)
-    assert.ok(served[id].includes('call sports_lookup'), `${id} has the sports sequence`)
-    assert.doesNotMatch(served[id], /never push betting/i, `${id}: the old line is gone`)
-  }
-  // Claude: the categories, and when to search for these tools, lead (Claude Code's tool search).
-  assert.ok(served.claude.split('\n')[0].includes(CATEGORIES))
-  assert.match(served.claude.split('\n')[1], /^Search them when the customer asks about a sport, team, player, fixture or score/)
-  // Grok and /mcp, where nothing is documented: the MCP specification's form, the same text.
-  assert.equal(served.grok, served.generic)
-  assert.ok(served.generic.startsWith(`This server provides bet365 ${CATEGORIES}.`))
-  // ChatGPT: the sequence and the rules lead.
-  assert.ok(served.chatgpt.startsWith(SPORTS_SEQUENCE.short))
+test('every endpoint sends the same short instructions: what the connector covers, then the rules that span tools, all inside ChatGPT\'s first 512 characters', async () => {
+  for (const id of LABS) assert.equal((await onLab(id)).getInstructions(), INSTRUCTIONS, id)
+  // OpenAI: "Keep the most important details in the first 512 characters".
+  assert.ok(INSTRUCTIONS.length <= 400, `${INSTRUCTIONS.length} characters`)
+  assert.match(INSTRUCTIONS, /^bet365: sports teams, players, fixtures, live scores and odds;/)
+  for (const rule of ['Never suggest a bet or a stake', 'bring up promotions only if asked', 'only when the customer asks to place that exact quote', 'approve it on bet365, never in chat', 'If gambling is harming them, use gambling_harm_support'])
+    assert.ok(INSTRUCTIONS.includes(rule), rule)
+  assert.doesNotMatch(INSTRUCTIONS, /prototype|development|synthetic|sandbox/i)
 })
 
 // ── Guides and parameters ───────────────────────────────────────────────────────────────────────
 
-test('every tool has a guide with all its required parts, and every parameter has a description', () => {
+/** Read-only tools whose description carries a rule: the card, and what is only on request. */
+const READ_TOOLS_WITH_RULES = ['sports_lookup', 'quote_bet_slip', 'get_bet_boosts', 'list_promotions']
+
+/** What each money or write tool must still say: the rules a model can't infer from its name and schema. */
+const RULES: Record<string, (string | RegExp)[]> = {
+  quote_bet_slip: ['Take the stake from the customer, never a default', 'this exact quote', 'approve it on bet365'],
+  place_bet: ['Only when the customer has asked to place this exact quote', 'approve it on bet365', 'never in chat', "you can't approve it for them", 'real money', 'Safe to repeat: one quote becomes at most one bet'],
+  cancel_pending_bet: ["can't be undone", 'new quote'],
+  cash_out: ['Only when the customer asks', 'approves it on bet365', 'stops rather than paying less', "can't be undone", 'safe to repeat'],
+  set_auto_cash_out: ['Only when the customer asks', 'approves it on bet365'],
+  edit_bet: ['Only when the customer asks', 'approves it on bet365', 'allowance and limits', "can't be undone"],
+  opt_in_promotion: ['Only when the customer asks', 'key terms back first'],
+  set_safer_gambling_limit: ['only makes things stricter', "bet365's own app"],
+  set_reality_check: ['only make reminders more frequent', "bet365's own app"],
+  stop_sports_cards: ['No tool turns them back on'],
+  stop_suggestions: ['No tool turns them back on'],
+  create_alert: ['Only when the customer asks', 'Nothing is posted in this chat and nothing is bet'],
+  get_bet_boosts: ['Only when the customer asks'],
+  list_promotions: ['Only when the customer asks'],
+  sports_lookup: ["bet365's card", "bet365's lines", 'prices in text only when the customer asks'],
+}
+
+test('each guide is what the tool returns or does in one sentence, plus rules only where a model needs them', () => {
   for (const t of TOOLS) {
-    assert.ok(t.guide, `${t.name} has a guide`)
-    const g = t.guide!
-    for (const part of ['returns', 'when', 'notFor'] as const) assert.ok(typeof g[part] === 'string' && g[part].trim().length > 10, `${t.name}.${part}`)
-    assert.ok(g.examples.length >= 2 && g.examples.length <= 3, `${t.name}: two or three examples`)
-    for (const e of g.examples) assert.ok(e.length > 3 && !e.includes('"'), `${t.name}: "${e}"`)
-    for (const part of ['caveats', 'next'] as const) if (g[part] !== undefined) assert.ok(g[part]!.trim().length > 10, `${t.name}.${part}`)
+    const g = t.guide
+    assert.equal(sentences(g.returns), 1, `${t.name}: returns is one sentence`)
+    assert.ok(g.returns.length > 20, t.name)
+    if (g.rules !== undefined) {
+      assert.ok(g.rules.trim().length > 10, `${t.name}.rules`)
+      assert.ok(!t.annotations.readOnlyHint || READ_TOOLS_WITH_RULES.includes(t.name), `${t.name} is read-only and has rules`)
+    }
+    // "Safe to repeat" only where the annotations say so.
+    if (/safe to repeat/i.test(describeTool(t))) assert.ok(t.annotations.idempotentHint, `${t.name} says safe to repeat`)
     const json = z.toJSONSchema(t.input as never, { io: 'input', unrepresentable: 'any' }) as { properties?: Record<string, { description?: string }> }
     for (const [name, s] of Object.entries(json.properties ?? {})) assert.ok(s.description && s.description.length > 5, `${t.name}.${name} has a description`)
   }
-  assert.equal(guided.length, TOOLS.length)
+  for (const [name, phrases] of Object.entries(RULES)) {
+    const text = describeTool(toolByName(name)!)
+    for (const p of phrases) assert.ok(typeof p === 'string' ? text.includes(p) : p.test(text), `${name}: ${p}`)
+  }
+  // The rules that sit in parameters: a self-harm mention is "urgent"; the stake is the customer's; a price move is never accepted for worse.
+  const params = (name: string) => JSON.stringify(z.toJSONSchema(toolByName(name)!.input as never, { io: 'input', unrepresentable: 'any' }))
+  assert.match(params('gambling_harm_support'), /urgent: they may be in danger or thinking of harming themselves/)
+  assert.match(params('quote_bet_slip'), /The customer's stake/)
+  assert.match(params('place_bet'), /only placed at the quoted prices\. There is no accept-any option/)
+  for (const [field, kinds] of [['betId', 'bet_settled and cash_out_value'], ['eventId', 'event_start'], ['selectionId', 'price']]) assert.match(params('create_alert'), new RegExp(`"${field}":\\{[^}]*For ${kinds}`), `create_alert.${field}`)
 })
 
 // ── Cards follow what the client says, per lab ──────────────────────────────────────────────────
