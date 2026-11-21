@@ -21,12 +21,12 @@ import type { Scope } from '../auth/scopes'
 
 const handlers = new Map<string, ReturnType<typeof createMcpHandler>>()
 
-// Whether the client of a request to the generic `/mcp` shows MCP Apps cards, read below from the
-// capabilities it sent. The SDK's factory context (`McpRequestContext`) has `era`, `authInfo` and
+// Whether the client of a request to an endpoint that negotiates cards (`cardMode: 'negotiate'`)
+// shows MCP Apps cards, read below from the capabilities it sent. The SDK's factory context (`McpRequestContext`) has `era`, `authInfo` and
 // `requestInfo` (the very `Request` passed to `fetch` on the 2026-07-28 path) but not the client's
 // capabilities, which the SDK reads from the body only after the factory has built the server. So
 // the answer is kept here against that `Request` object and looked up in the factory. 2025-era
-// requests reach the factory as a copy, find nothing, and keep the cards as before.
+// requests reach the factory as a copy, find nothing, and get the profile's default.
 const showsAppsByRequest = new WeakMap<Request, boolean>()
 
 // One stateless SDK handler per platform profile. Under the SDK's default `legacy: 'stateless'`
@@ -159,8 +159,8 @@ export async function handleMcp(request: Request, platform: PlatformProfile): Pr
     const missing = scopesCalledFor(body, platform).filter((s) => !auth.auth!.scopes.includes(s))
     if (missing.length) return withCors(scopeChallenge(resourceUrl, scopesToAskFor(missing, auth.auth.scopes)))
   }
-  // Only the generic endpoint follows the client's word on cards (see `buildServer`).
-  if (platform.id === 'generic') {
+  // Endpoints that negotiate cards follow the client's word on them (see `buildServer`).
+  if (platform.cardMode === 'negotiate') {
     const shows = clientShowsApps(body)
     if (shows !== undefined) showsAppsByRequest.set(request, shows)
   }

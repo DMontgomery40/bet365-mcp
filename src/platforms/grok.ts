@@ -12,10 +12,29 @@
 import type { PlatformProfile } from './types'
 // All sets are imported so any commented-out choice works when uncommented.
 import { ALL_TOOLS, NO_BETTING_TOOLS, ODDS_TOOLS } from './tools'
+import { MCP_FORM_INSTRUCTIONS, join, quoted } from './text'
 
 export const grok: PlatformProfile = {
   id: 'grok',
   name: 'Grok',
+
+  // Server instructions: whether grok.com reads them is not documented (the xAI API has a separate
+  // `server_description`, "A description of what the server provides",
+  // https://docs.x.ai/developers/tools/remote-mcp). With nothing documented, Grok gets the MCP
+  // specification's form, the same text as /mcp.
+  instructions: MCP_FORM_INSTRUCTIONS,
+
+  // Descriptions: "When you configure a Remote MCP Tool without specifying `allowed_tools`, all tool
+  // definitions exposed by the MCP server are automatically injected into the model's context", and
+  // "The model can then choose to call any of these tools based on the user's request and the tool
+  // descriptions" (https://docs.x.ai/developers/tools/remote-mcp); a description is "What the tool
+  // does ... a clear description helps the model decide when to use it"
+  // (https://docs.x.ai/developers/tools/function-calling). Nothing else is documented. Every tool's
+  // text sits in the context on every turn, so the compact form: what it returns, when, the caveats,
+  // what it is not for, what next, without the example phrasings (removing examples "never made a
+  // statistically significant difference", docs/research/tool-selection-evidence.md, 1.1).
+  describe: (g) => join(g.returns, `Use when ${g.when}`, g.caveats, `Not for ${g.notFor}`, g.next),
+  // describe: (g) => join(g.returns, `Use it when ${g.when}`, `For example: ${quoted(g.examples)}`, g.caveats, `Not for ${g.notFor}`, g.next), // the full form, as /mcp
 
   // xAI's policies don't mention gambling; the AUP bars "operating in a regulated industry without
   // complying with those regulations", and Grok Bot terms require human review before financial
@@ -36,17 +55,20 @@ export const grok: PlatformProfile = {
   consent: 'all-at-sign-in',
   // consent: 'step-up',
 
-  // Text only for now. Grok is not in the MCP Apps client matrix, and docs.x.ai never mentions
+  // Text only by default. Grok is not in the MCP Apps client matrix, and docs.x.ai never mentions
   // `ui://` or MCP Apps as of 21 November 2026. grok.com's 2026-10-03 release note mentions
   // "connector apps" and "interactive app cards" without saying how they are built, and Grok Bot's
   // changelog names MCP App cards ("Apps that a connector returns inside its answer show as
   // interactive cards in the chat", 2026-11-05, https://x.ai/changelog/bot); neither has been tested
-  // with this server in a signed-in account. Grok Bot reaches this same endpoint, so it gets no
-  // cards either (not handled yet; docs/per-lab.md section 9). Switch to `'mcp-apps'` once
-  // confirmed. While `'none'`, Grok gets text-only offers (`src/suggestions.ts`) and
-  // `stop_suggestions` in place of card buttons.
+  // with this server in a signed-in account. Grok Bot reaches this same endpoint, so the endpoint
+  // negotiates: a request whose client capabilities declare MCP Apps is served cards; one that
+  // carries none, or declares no MCP Apps, gets text, with text-only offers (`src/suggestions.ts`)
+  // and `stop_suggestions` in place of card buttons. Switch the default to `'mcp-apps'` once grok.com
+  // is confirmed to render them.
   widgets: 'none',
   // widgets: 'mcp-apps',
+  cardMode: 'negotiate',
+  // cardMode: 'always',            // text only whatever the client declares
 
   // On the xAI API, `require_approval` is not supported as of 21 November 2026, so there is no
   // host-side approval gate between the model and a tool; the out-of-band confirmation page is the
@@ -59,10 +81,13 @@ export const grok: PlatformProfile = {
   // choices. The `grok.com` callback below comes from third-party observations of DCR recorded in
   // docs/research/xai.md; Cursor's client metadata document (https://cursor.com/oauth/mcp-client.json,
   // read 2026-11-21) lists the same callback, so grok.com may also arrive as that CIMD client, and
-  // lists `https://www.cursor.com/bot/mcp/oauth/callback` for Grok Bot. Neither is an xAI statement.
+  // lists `https://www.cursor.com/bot/mcp/oauth/callback` for Grok Bot (docs/per-lab.md section 5;
+  // docs/research/xai.md). Neither is an xAI statement. Both are listed, so a Grok Bot client that
+  // omits `resource` is also sent to /mcp/grok. `defaultResourceFor` matches by origin, so that
+  // goes for any `https://www.cursor.com` callback that omits `resource`, Cursor's own agents too.
   limits: { maxToolNameLength: 64, maxResultChars: 100_000 },
-  oauthRedirectUris: ['https://grok.com/connectors-oauth-exchange-code/'],
-  // oauthRedirectUris: ['https://grok.com/connectors-oauth-exchange-code/', 'https://www.cursor.com/bot/mcp/oauth/callback'], // also send Grok Bot clients that omit `resource` to /mcp/grok
+  oauthRedirectUris: ['https://grok.com/connectors-oauth-exchange-code/', 'https://www.cursor.com/bot/mcp/oauth/callback'],
+  // oauthRedirectUris: ['https://grok.com/connectors-oauth-exchange-code/'], // grok.com only
   listing: {
     directory: 'grok.com Connectors (custom); Grok Bot marketplace (Grok listing "coming soon")',
     status: 'Prototype endpoint only. Customer and marketplace acceptance are unverified.',

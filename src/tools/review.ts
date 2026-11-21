@@ -137,8 +137,14 @@ export function parseDay(text: string | undefined, name: string, timeZone: strin
 export const getBettingReview = defineTool({
   name: 'get_betting_review',
   title: 'Betting review',
-  description:
-    "A review of the customer's settled bets over a period (the last 12 months unless dates are given): how much was staked and returned and the net result, then the same figures by sport, market, bet type, odds, stake size, month and pre-match or in-play. It also gives the biggest win and loss, the longest run of losing bets, and how often the price taken beat the closing price where bet365 keeps it. It reports past bets only and does not suggest bets. For when the customer asks how their betting has gone or wants their history looked at.",
+  guide: {
+    returns:
+      "A review of the customer's settled bets on bet365 over a period (the last 12 months unless dates are given): staked, returned and the net result, then the same by sport, market, bet type, odds, stake size, month and pre-match or in-play, with the biggest win and loss, the longest run of losing bets, and how often the price taken beat the closing price where bet365 keeps it",
+    when: 'the customer asks how their betting has gone or wants their history looked at',
+    examples: ['how have my bets gone this season', 'am I up or down this year', 'break down my betting by sport'],
+    caveats: 'It reports past bets only and suggests none',
+    notFor: 'a list of individual bets (list_bets)',
+  },
   input: z.object({
     from: z.string().max(30).optional().describe('First day to include, YYYY-MM-DD, in the account’s time zone. Default: 12 months ago'),
     to: z.string().max(30).optional().describe('Last day to include, YYYY-MM-DD: the whole of that day, in the account’s time zone. Default: now'),

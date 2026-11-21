@@ -12,12 +12,35 @@
 // - MCP Apps UI in ChatGPT: https://developers.openai.com/plugins/build/chatgpt-ui#start-with-mcp-apps
 // - Plugin guidelines & annotations: https://developers.openai.com/plugins/plugin-guidelines#correct-annotation
 import type { PlatformProfile } from './types'
+import type { Scope } from '../auth/scopes'
 // All sets are imported so any commented-out choice works when uncommented.
 import { ALL_TOOLS, NO_BETTING_TOOLS, ODDS_TOOLS } from './tools'
+import { CATEGORIES, HOUSEKEEPING, MCP_FORM_INSTRUCTIONS, RULES, SPORTS_SEQUENCE, join, oneLine, quoted } from './text'
 
 export const chatgpt: PlatformProfile = {
   id: 'chatgpt',
   name: 'ChatGPT',
+
+  // Server instructions: "ChatGPT and Codex use these instructions alongside tool metadata. Use
+  // server instructions for guidance that applies across tools, such as required tool sequences
+  // ... Keep the most important details in the first 512 characters. Do not repeat every tool
+  // description or try to change the model's personality."
+  // (https://developers.openai.com/plugins/build/mcp-server#create-the-server; docs/research/tool-descriptions.md, B1).
+  // So the sports sequence and the rules that protect the customer come first, inside 512
+  // characters (test/descriptions.test.ts holds that), and what the connector covers follows.
+  instructions: oneLine([SPORTS_SEQUENCE.short, ...RULES, `This connector covers ${CATEGORIES}.`, HOUSEKEEPING].join(' ')),
+  // instructions: MCP_FORM_INSTRUCTIONS, // the MCP specification's form, as /mcp and /mcp/grok
+
+  // Descriptions: "start with 'Use this when…' and call out disallowed cases ('Do not use for
+  // reminders')" (https://developers.openai.com/plugins/guides/optimize-metadata); "State what the
+  // tool does. Explain when to use it. Distinguish it from similar tools. Call out important limits
+  // or prerequisites." (https://developers.openai.com/plugins/plan/tools); and each description
+  // "explicitly and accurately explains its purpose and behavior, when to use it, and any relevant
+  // limitations or side effects", without "overly broad triggering beyond the explicit user intent"
+  // (https://developers.openai.com/plugins/plugin-guidelines, 6.1). Text OpenAI stores "excludes
+  // control characters, Unicode line or paragraph separators, and unsupported invisible formatting
+  // characters" (https://developers.openai.com/plugins/deploy/submission-errors), so it is one line.
+  describe: (g) => join(`Use this when ${g.when}, for example ${quoted(g.examples)}`, g.returns, g.caveats, `Do not use for ${g.notFor}`, g.next),
 
   // All tools are available for synthetic development accounts. As of 21 November 2026, OpenAI's
   // Plugin Guidelines §5.2 list "Real-money gambling services, casino credits, sportsbook wagers"
@@ -44,7 +67,7 @@ export const chatgpt: PlatformProfile = {
   // challenge in `src/http/mcp.ts` does not apply here; whether it requests scopes tool by tool is
   // not verified. OpenAI asks each `oauth2` scheme to "include the scopes you will request so the
   // consent screen is accurate" (https://developers.openai.com/plugins/build/auth); optional-auth
-  // tools below send an empty list (not handled yet; docs/per-lab.md section 6).
+  // tools below list the scopes they read when signed in (`OPTIONAL_SCOPES`).
   consent: 'all-at-sign-in',
 
   // ChatGPT renders standard MCP Apps `ui://` cards over the same `ui/*` bridge as Claude ("fully
@@ -53,10 +76,18 @@ export const chatgpt: PlatformProfile = {
   // may be available only on desktop, web, or mobile"
   // (https://help.openai.com/en/articles/20001256-plugins-in-chatgpt-and-codex). Result `_meta` is
   // "Delivered only to the component. Hidden from the model." (https://developers.openai.com/plugins/reference).
+  // Cards are attached whatever the client declares: ChatGPT also reads its own `openai/*` keys
+  // (`openai/outputTemplate` below), which a capabilities check would not see.
   widgets: 'mcp-apps',
+  cardMode: 'always',
+  // cardMode: 'negotiate',         // follow the client's declared MCP Apps capability, as /mcp does
 
   // OpenAI vendor `_meta` keys on `tools/list` descriptors (as of November 2026):
-  // - `securitySchemes`: placed under `_meta` only. OpenAI treats the top-level tool field as
+  // - `securitySchemes`: `noauth` for public tools, `oauth2` with the tool's scope for account
+  //   tools, and both for a tool that works signed out and does more signed in: "Declaring both
+  //   noauth and oauth2 tells ChatGPT it can start with anonymous calls but that linking unlocks
+  //   privileged behavior" (https://developers.openai.com/plugins/build/auth#triggering-authentication-ui),
+  //   its `oauth2` listing the scopes that tool reads when signed in (`OPTIONAL_SCOPES`). Placed under `_meta` only. OpenAI treats the top-level tool field as
   //   primary and `_meta.securitySchemes` as a "Back-compat mirror for clients that only read
   //   _meta", but SDK 2.4's `registerTool` reads only `title`, `description`, `inputSchema`,
   //   `outputSchema`, `annotations`, `icons`, `scopeChallenge` and `_meta` from a tool's config and
@@ -67,7 +98,7 @@ export const chatgpt: PlatformProfile = {
   // - `openai/widgetAccessible`: legacy OpenAI compatibility flag (default false) allowing cards to
   //   invoke `get_event_markets` and `get_bet_status` via `tools/call`; standard MCP Apps uses `_meta.ui.visibility`.
   toolMeta: (t) => {
-    const schemes = t.scope ? [{ type: 'oauth2', scopes: [t.scope] }] : t.optionalAuth ? [{ type: 'noauth' }, { type: 'oauth2', scopes: [] }] : [{ type: 'noauth' }]
+    const schemes = t.scope ? [{ type: 'oauth2', scopes: [t.scope] }] : t.optionalAuth ? [{ type: 'noauth' }, { type: 'oauth2', scopes: OPTIONAL_SCOPES[t.name] ?? [] }] : [{ type: 'noauth' }]
     return {
       securitySchemes: schemes, // only here: the SDK drops a top-level `securitySchemes` (see above)
       'openai/toolInvocation/invoking': INVOKING[t.name] ?? 'Checking bet365…',
@@ -98,6 +129,23 @@ export const chatgpt: PlatformProfile = {
 }
 
 const CARD_CALLS = new Set(['get_event_markets', 'get_bet_status'])
+
+/**
+ * What each tool that works signed out reads once the customer is signed in, for its `oauth2`
+ * scheme. From the code: quote_bet_slip shows the balance and allowance under `account:read` and
+ * limits under `safer_gambling:read`, and can use one of the customer's bonus bets
+ * (`src/betting/quote.ts`); list_promotions and get_promotion_terms read personal offers under
+ * `promotions:read`, and get_bet_boosts asks for this account's boosts; self-exclusion and
+ * gambling-harm support read where the account is registered (`account:read`).
+ */
+const OPTIONAL_SCOPES: Record<string, Scope[]> = {
+  quote_bet_slip: ['account:read', 'promotions:read', 'safer_gambling:read'],
+  get_bet_boosts: ['promotions:read'],
+  list_promotions: ['promotions:read'],
+  get_promotion_terms: ['promotions:read'],
+  get_self_exclusion_options: ['account:read'],
+  gambling_harm_support: ['account:read'],
+}
 
 const INVOKING: Record<string, string> = {
   search_events: 'Finding events…',

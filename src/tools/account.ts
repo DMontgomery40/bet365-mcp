@@ -24,8 +24,14 @@ const titleCase = (s: string) => s[0].toUpperCase() + s.slice(1)
 export const getBalance = defineTool({
   name: 'get_balance',
   title: 'Balance and account',
-  description:
-    "The customer's bet365 balance (cash, withdrawable, bonus bets), account status, their assistant allowance (what they let assistants stake, set in bet365), and what they can do through this assistant where they are. Deposits and withdrawals happen in bet365's own app; links are included.",
+  guide: {
+    returns:
+      "The customer's bet365 balance (cash and withdrawable), account status, their assistant allowance (what they let assistants stake, set in bet365), and what they can do through this assistant where they are",
+    when: "the customer asks what's in their account, or how much they can bet or withdraw",
+    examples: ["what's my balance", 'how much can I withdraw', 'how much have I got left to bet today'],
+    caveats: "Deposits and withdrawals happen in bet365's own app; the result links to them",
+    notFor: 'past transactions (get_transactions)',
+  },
   input: z.object({}),
   output: z.object({
     account: Account,
@@ -54,9 +60,18 @@ export const getBalance = defineTool({
 export const listPromotions = defineTool({
   name: 'list_promotions',
   title: 'Promotions and bonus bets',
-  description:
-    "bet365 promotions, boosts and the customer's bonus bets, with key terms. Only call this when the customer asks about offers; never bring up promotions unprompted.",
-  input: z.object({ sport: z.string().max(40).optional(), eventId: z.string().max(200).optional() }),
+  guide: {
+    returns: "bet365 promotions, boosts and the customer's bonus bets, with their key terms",
+    when: 'the customer asks about offers, promotions or bonus bets, and only then',
+    examples: ['any promotions on', 'do I have any bonus bets'],
+    caveats: 'Never bring promotions up unprompted; signed out, it shows general offers only',
+    notFor: 'ordinary odds',
+    next: "get_promotion_terms gives one promotion's full terms",
+  },
+  input: z.object({
+    sport: z.string().max(40).optional().describe('Only promotions for this sport, as the customer said it'),
+    eventId: z.string().max(200).optional().describe('Only promotions on this game: its event id from search_events'),
+  }),
   output: z.object({ promotions: z.array(Promotion), bonusBets: z.array(BonusBet), availability: Availability }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: null,
@@ -79,8 +94,14 @@ export const listPromotions = defineTool({
 export const optInPromotion = defineTool({
   name: 'opt_in_promotion',
   title: 'Opt in to a promotion',
-  description: 'Opt the customer in to a promotion that requires it, only when they ask to. Read the key terms back first.',
-  input: z.object({ promotionId: z.string().min(1).max(100) }),
+  guide: {
+    returns: 'Opts the customer in to a promotion that needs it, once they agree to its terms on a form or on bet365',
+    when: 'the customer asks to opt in to a particular promotion, and only then',
+    examples: ['opt me in to that offer', 'sign me up for the boost'],
+    caveats: 'Read the key terms back first',
+    notFor: 'finding promotions (list_promotions)',
+  },
+  input: z.object({ promotionId: z.string().min(1).max(100).describe('The promotion id, exactly as list_promotions returned it') }),
   output: z.object({ status: z.enum(['opted_in', 'confirmation_required']), promotion: Promotion.optional(), message: z.string() }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   scope: 'promotions:optin',
@@ -125,7 +146,12 @@ export const optInPromotion = defineTool({
 export const getSaferGambling = defineTool({
   name: 'get_safer_gambling_status',
   title: 'Safer gambling',
-  description: "The customer's deposit, loss and wager limits, time-out or self-exclusion, reality check setting, and where to get help.",
+  guide: {
+    returns: "The customer's safer gambling settings on bet365: deposit, loss and wager limits and what is left of them, any time-out or self-exclusion, the reality check setting, and where to get help",
+    when: 'the customer asks about their limits, a time-out or help with their gambling',
+    examples: ['what are my limits', 'am I on a time-out'],
+    notFor: 'changing them (set_safer_gambling_limit lowers them)',
+  },
   input: z.object({}),
   output: z.object({ status: SaferGambling }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -144,12 +170,19 @@ export const getSaferGambling = defineTool({
 export const setSaferGamblingLimit = defineTool({
   name: 'set_safer_gambling_limit',
   title: 'Lower a limit or take a break',
-  description:
-    "Lower a deposit, loss or wager limit, start a time-out, or tighten or pause the customer's assistant allowance, when the customer asks. Can only make things stricter: raising a limit, ending a time-out or turning assistant betting back on is done in bet365's own app.",
+  guide: {
+    returns: "Lowers a deposit, loss or wager limit, starts a time-out, or tightens or pauses the customer's assistant allowance on bet365",
+    when: 'the customer asks to lower a limit, take a break, or limit what assistants can bet',
+    examples: ['set a £50 weekly deposit limit', 'I want a week off', 'stop the assistant betting for me'],
+    caveats: "It can only make things stricter: raising a limit, ending a time-out or turning assistant betting back on is done in bet365's own app",
+    notFor: 'self-exclusion (get_self_exclusion_options)',
+  },
   input: z.object({
-    action: z.enum(['set_limit', 'time_out', 'lower_assistant_allowance', 'pause_assistant_betting', 'no_in_play_through_assistant']),
-    limitType: z.enum(['deposit', 'loss', 'wager']).optional(),
-    period: z.enum(['day', 'week', 'month']).optional(),
+    action: z
+      .enum(['set_limit', 'time_out', 'lower_assistant_allowance', 'pause_assistant_betting', 'no_in_play_through_assistant'])
+      .describe('set_limit: a deposit, loss or wager limit (needs limitType, period, amount). time_out: a break (needs days). lower_assistant_allowance: smaller perBet or perDay. pause_assistant_betting: no betting through assistants. no_in_play_through_assistant: no in-play bets through assistants'),
+    limitType: z.enum(['deposit', 'loss', 'wager']).optional().describe('For set_limit: which limit'),
+    period: z.enum(['day', 'week', 'month']).optional().describe('For set_limit: the period it covers'),
     amount: z.number().positive().optional().describe('New limit, major units'),
     days: z.number().int().min(1).max(42).optional().describe('Time-out length in days'),
     perBet: z.number().positive().optional().describe('lower_assistant_allowance: new per-slip budget, major units'),
@@ -191,7 +224,12 @@ export const setSaferGamblingLimit = defineTool({
 export const getAccountProfile = defineTool({
   name: 'get_account_profile',
   title: 'Account details',
-  description: "The customer's bet365 account: status, verification, where it's registered, currency, odds format and time zone.",
+  guide: {
+    returns: "The customer's bet365 account details: status, verification, where it's registered, currency, odds format and time zone",
+    when: "the customer asks about their account's status or settings",
+    examples: ['is my account verified', 'what currency is my account in'],
+    notFor: "the balance (get_balance), or changing details, which is done in bet365's own app",
+  },
   input: z.object({}),
   output: z.object({ account: Account, timeZone: z.string(), regulator: z.string().optional(), minAge: z.number().int().optional() }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -207,7 +245,13 @@ export const getAccountProfile = defineTool({
 export const getAssistantAllowance = defineTool({
   name: 'get_assistant_allowance',
   title: 'Assistant allowance',
-  description: "What the customer lets assistants do, set in bet365: whether betting through assistants is on, per-slip and per-day limits, in-play, bet types. Every bet still needs their approval.",
+  guide: {
+    returns: 'What the customer lets assistants do, set in bet365: whether betting through assistants is on, the per-slip and per-day limits, in-play, and bet types',
+    when: 'the customer asks what this assistant may bet for them, or why a bet was over a limit',
+    examples: ["what's my assistant limit", 'can you place in-play bets for me'],
+    caveats: "Every bet still needs the customer's approval on bet365",
+    notFor: "raising the allowance, which is done in bet365's own app (set_safer_gambling_limit lowers it)",
+  },
   input: z.object({}),
   output: z.object({ allowance: AssistantAllowance }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -224,8 +268,16 @@ export const getAssistantAllowance = defineTool({
 export const getTransactions = defineTool({
   name: 'get_transactions',
   title: 'Account statement',
-  description: "The customer's account statement: deposits, withdrawals, stakes, winnings and cash outs, newest first.",
-  input: z.object({ type: TransactionType.optional(), limit: z.number().int().min(1).max(100).optional() }),
+  guide: {
+    returns: "The customer's account statement on bet365, newest first: deposits, withdrawals, stakes, winnings and cash outs",
+    when: 'the customer asks about money in and out of their account',
+    examples: ['show my last deposits', 'when did I last withdraw'],
+    notFor: 'a summary over a period (get_activity_summary) or individual bets (list_bets)',
+  },
+  input: z.object({
+    type: TransactionType.optional().describe('Only entries of this kind'),
+    limit: z.number().int().min(1).max(100).optional().describe('How many entries to list, 1 to 100. Default 25'),
+  }),
   output: z.object({ transactions: z.array(Transaction) }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: 'account:read',
@@ -239,8 +291,14 @@ export const getTransactions = defineTool({
 export const getActivitySummary = defineTool({
   name: 'get_activity_summary',
   title: 'Activity summary',
-  description: 'How much the customer has staked, won back, deposited and withdrawn over a day, week, month or year, and where that leaves them. Plain facts for safer gambling, not a nudge either way.',
-  input: z.object({ period: z.enum(['day', 'week', 'month', 'year']).optional() }),
+  guide: {
+    returns: 'How much the customer has staked, won back, deposited and withdrawn on bet365 over a day, week, month or year, and where that leaves them',
+    when: 'the customer asks how much they have staked or spent over a period',
+    examples: ['how much have I staked this month', 'am I down this week'],
+    caveats: 'Plain facts for safer gambling, not a nudge either way',
+    notFor: 'a breakdown by sport or bet type (get_betting_review)',
+  },
+  input: z.object({ period: z.enum(['day', 'week', 'month', 'year']).optional().describe('The period up to now. Default month') }),
   output: z.object({ summary: ActivitySummary, suggestion: Suggestion.optional() }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: 'account:read',
@@ -255,7 +313,13 @@ export const getActivitySummary = defineTool({
 export const getLocationStatus = defineTool({
   name: 'get_location_status',
   title: 'Location check',
-  description: "Whether bet365 has verified where the customer is (needed before betting in places like US states). The check runs on the customer's own device when they approve a bet; this server can't see their location.",
+  guide: {
+    returns: 'Whether bet365 has verified where the customer is, which betting needs in places like US states',
+    when: "the customer asks why they can't bet where they are, or whether their location is verified",
+    examples: ["why can't I place bets here", 'is my location verified'],
+    caveats: "The check runs on the customer's own device when they approve a bet; this server can't see their location",
+    notFor: 'changing where the account is registered',
+  },
   input: z.object({}),
   output: z.object({ jurisdiction: z.string().nullable(), verified: z.boolean(), checkedAt: z.string().optional(), expiresAt: z.string().optional(), message: z.string() }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -271,8 +335,14 @@ export const getLocationStatus = defineTool({
 export const setOddsFormat = defineTool({
   name: 'set_odds_format',
   title: 'Odds format',
-  description: 'Change how odds are shown on the account: American (+150), decimal (2.50) or fractional (6/4). A display preference only.',
-  input: z.object({ format: OddsFormat }),
+  guide: {
+    returns: "Changes how odds are shown on the customer's account: American (+150), decimal (2.50) or fractional (6/4)",
+    when: 'the customer asks to see odds in another format',
+    examples: ['show me decimal odds', 'switch to fractions'],
+    caveats: 'A display preference only',
+    notFor: 'converting one price (convert_odds)',
+  },
+  input: z.object({ format: OddsFormat.describe('american (+150), decimal (2.50) or fractional (6/4)') }),
   output: z.object({ account: Account }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: 'account:preferences',
@@ -286,8 +356,14 @@ export const setOddsFormat = defineTool({
 export const getPromotionTerms = defineTool({
   name: 'get_promotion_terms',
   title: 'Promotion terms',
-  description: 'The full terms of one promotion: eligibility, minimum odds, maximum stake, expiry, and a link to bet365\'s full terms.',
-  input: z.object({ promotionId: z.string().min(1).max(100) }),
+  guide: {
+    returns: "The full terms of one promotion: eligibility, minimum odds, maximum stake, expiry, and a link to bet365's full terms",
+    when: 'the customer asks about the terms or rules of a promotion',
+    examples: ['what are the terms of that offer', "what's the minimum odds for the bonus"],
+    caveats: 'Takes a promotion id from list_promotions',
+    notFor: 'finding promotions (list_promotions)',
+  },
+  input: z.object({ promotionId: z.string().min(1).max(100).describe('The promotion id, exactly as list_promotions returned it') }),
   output: z.object({ promotion: Promotion }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: null,
@@ -306,7 +382,13 @@ export const getPromotionTerms = defineTool({
 export const listBonusBets = defineTool({
   name: 'list_bonus_bets',
   title: 'Bonus bets',
-  description: "The customer's unused bonus bets (bet credits): amount, expiry, minimum odds and what they can be used on. Use one with quote_bet_slip's bonusBetId.",
+  guide: {
+    returns: "The customer's unused bonus bets (bet credits): amount, expiry, minimum odds and what they can be used on",
+    when: 'the customer asks what bonus bets or bet credits they have',
+    examples: ['do I have any free bets', 'what bonus bets have I got'],
+    notFor: 'the cash balance (get_balance)',
+    next: "When the customer asks, use one with quote_bet_slip's bonusBetId",
+  },
   input: z.object({}),
   output: z.object({ bonusBets: z.array(BonusBet) }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -323,8 +405,14 @@ export const listBonusBets = defineTool({
 export const setRealityCheck = defineTool({
   name: 'set_reality_check',
   title: 'Reality check reminders',
-  description: 'Show a reminder of time spent and money staked more often, every N minutes, when the customer asks. Can only make reminders more frequent; less frequent is changed in bet365\'s own app.',
-  input: z.object({ minutes: z.number().int().min(10).max(240) }),
+  guide: {
+    returns: 'Sets how often bet365 reminds the customer of time spent and money staked, every so many minutes',
+    when: 'the customer asks for reality check reminders, or more frequent ones',
+    examples: ['remind me every 30 minutes how long I have been betting', 'turn on reality checks'],
+    caveats: "It can only make reminders more frequent; less frequent is changed in bet365's own app",
+    notFor: 'limits on money (set_safer_gambling_limit)',
+  },
+  input: z.object({ minutes: z.number().int().min(10).max(240).describe('Minutes between reminders, 10 to 240, e.g. 30') }),
   output: z.object({ status: SaferGambling }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: 'safer_gambling:restrict',
@@ -340,7 +428,13 @@ export const setRealityCheck = defineTool({
 export const getSelfExclusionOptions = defineTool({
   name: 'get_self_exclusion_options',
   title: 'Self-exclusion',
-  description: "How the customer can self-exclude from bet365 (and from gambling more widely where there's a national scheme), with links and help lines. Self-exclusion itself is done with bet365 and those schemes directly, not by the assistant. For a shorter break, a time-out works through set_safer_gambling_limit.",
+  guide: {
+    returns: "How the customer can self-exclude from bet365, and from gambling more widely where there's a national scheme, with links and help lines",
+    when: 'the customer asks to self-exclude or to stop gambling for a long time',
+    examples: ['I want to self-exclude', 'how do I ban myself from betting'],
+    caveats: 'Self-exclusion itself is done with bet365 and those schemes directly, not by the assistant',
+    notFor: 'a shorter break: a time-out works through set_safer_gambling_limit',
+  },
   input: z.object({}),
   output: z.object({ bet365Url: z.string(), helpline: Helpline, schemes: z.array(z.object({ name: z.string(), url: z.string() })), message: z.string() }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -370,8 +464,13 @@ export const getSelfExclusionOptions = defineTool({
 export const stopSuggestions = defineTool({
   name: 'stop_suggestions',
   title: 'Stop suggestions',
-  description:
-    "Stops the assistant's occasional offers of extra help with bet365, such as a review of past bets or a check of team news, for this customer. They stay stopped: like a limit, this can be switched off from here and not back on. It changes nothing about the account, bets or limits.",
+  guide: {
+    returns: "Stops the assistant's occasional offers of extra help with bet365, such as a review of past bets or a check of team news, for this customer",
+    when: "the customer says they don't want those offers",
+    examples: ['stop suggesting things', 'no more offers like that'],
+    caveats: 'They stay stopped: like a limit, this can be switched off from here and not back on',
+    notFor: 'anything about the account, bets or limits, which it leaves as they are',
+  },
   input: z.object({}),
   output: z.object({ stopped: z.boolean(), message: z.string() }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

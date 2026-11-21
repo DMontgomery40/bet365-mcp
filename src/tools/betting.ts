@@ -124,9 +124,17 @@ const ApprovalStatus = z.enum(['pending_approval', 'placed', 'pending_acceptance
 export const quoteBetSlip = defineTool({
   name: 'quote_bet_slip',
   title: 'Price a bet slip',
-  description:
-    'Price a bet slip without placing it: singles, parlays, same game parlays, round robins, teasers or system bets. Use selection ids exactly as get_event_markets or get_player_props returned them. Returns a quoteId and what it would return. Read the slip back to the customer; nothing is placed unless they ask to place it and then approve it on bet365.',
-  input: QuoteRequest,
+  guide: {
+    returns: 'A priced bet slip on bet365 that is not placed: the legs at their prices, the stake, what it would return, any warnings, and a quoteId that holds it for a short time',
+    when: 'the customer asks to price or build a bet: a single, parlay (accumulator), same game parlay, round robin, teaser or system bet',
+    examples: ['what would a £5 double on these two pay', 'build a same game parlay with these legs', 'price up that bet for $10'],
+    caveats: 'Use selection ids exactly as the odds tools returned them, and read the slip back to the customer; nothing is placed unless they ask to place it and then approve it on bet365',
+    notFor: 'placing the bet',
+    next: 'If the customer asks to place this exact slip, pass the quoteId to place_bet',
+  },
+  input: QuoteRequest.extend({
+    legs: QuoteRequest.shape.legs.describe('One entry per selection, 1 to 20, each { selectionId } exactly as get_event_markets, get_player_props, search_markets, get_futures or get_racecard returned it'),
+  }),
   output: z.object({ quote: Quote, readBack: z.string(), availability: Availability }),
   // Marked `readOnlyHint: true` although `buildQuote` stores a short-lived quote record on this
   // server: nothing on the customer's bet365 account changes (MCP's schema defines `readOnlyHint`
@@ -201,9 +209,16 @@ async function reportQuote(ctx: ToolContext, caller: Caller, rec: QuoteRecord): 
 export const placeBet = defineTool({
   name: 'place_bet',
   title: 'Request a bet',
-  description:
-    "Ask to place a quoted bet with real money, only when the customer has clearly asked to place that exact slip. Takes only the quoteId from quote_bet_slip: legs, prices and stake can't change here. The customer then approves it on bet365 (in the bet365 app, or on the bet365 page linked in the result); identity and location are checked there. You can't approve it for them. If a price or line moved or the game started by then, it stops unless priceChange allows a better price; for a same game parlay that is bet365's price for the whole bet. A slip of several bets (singles on more than one leg, a round robin, a system bet) is only placed at the quoted prices, whatever priceChange says. The result gives the policy in force: asking again with a different priceChange changes it only until the customer first tries to approve. Safe to repeat: one quote can only ever become one bet.",
-  input: z.object({ quoteId: z.string().min(1).max(100), priceChange: PriceChangePolicy.optional() }),
+  guide: {
+    returns:
+      'A request to place a quoted bet slip with real money on bet365, which the customer then approves on bet365; it returns where the bet stands: waiting for approval with the link to approve it, placed, not accepted yet, or why not',
+    when: 'the customer has clearly asked to place that exact slip, by the quoteId from quote_bet_slip',
+    examples: ['place it', 'yes, put that bet on', 'place the £10 double'],
+    caveats:
+      "Legs, prices and stake can't change here; nothing is placed until the customer approves it on bet365 (in the bet365 app or on the page linked in the result, where identity and location are checked), never in chat, and you can't approve it for them. If a price or line moves or the game starts first, it stops unless priceChange allows a better price; a slip of several bets (singles on more than one leg, a round robin, a system bet) is only placed at the quoted prices, and one quote can only ever become one bet, so it is safe to repeat",
+    notFor: 'pricing a slip (quote_bet_slip), or any bet the customer has not asked to place',
+  },
+  input: z.object({ quoteId: z.string().min(1).max(100).describe('The quoteId from quote_bet_slip for the exact slip the customer asked to place'), priceChange: PriceChangePolicy.optional() }),
   output: PlaceResult,
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   scope: 'bets:place',
@@ -296,8 +311,14 @@ export const placeBet = defineTool({
 export const cancelPendingBet = defineTool({
   name: 'cancel_pending_bet',
   title: 'Cancel a pending bet',
-  description: "Cancel a bet that is waiting for the customer's approval, when they ask to or want to change it. The assistant can cancel but never approve. Placed bets can't be cancelled (see cash out).",
-  input: z.object({ quoteId: z.string().min(1).max(100) }),
+  guide: {
+    returns: "Cancels a bet that is waiting for the customer's approval on bet365, so nothing is placed",
+    when: 'the customer asks to cancel a bet they have not approved yet, or wants to change it before approving',
+    examples: ['cancel that bet', 'scrap it, I want to change the stake'],
+    caveats: 'The assistant can cancel a pending bet but never approve one',
+    notFor: "a bet already placed, which can't be cancelled (get_cash_out_offer shows what cashing it out would pay)",
+  },
+  input: z.object({ quoteId: z.string().min(1).max(100).describe('The quoteId of the bet waiting for approval, from quote_bet_slip or list_pending_approvals') }),
   output: z.object({ status: ApprovalStatus, message: z.string() }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: 'bets:place',
@@ -334,9 +355,15 @@ export const cancelPendingBet = defineTool({
 export const getBetStatus = defineTool({
   name: 'get_bet_status',
   title: 'Check a bet',
-  description:
-    "Where a bet stands: pending approval, placed, not accepted yet (pending_acceptance), unresolved, declined, cancelled, failed (with the reason) or expired. unresolved means it was approved and sent to bet365 and bet365 hasn't confirmed whether it was placed: tell the customer exactly that and to check My Bets, never that it wasn't placed. Look it up by quoteId (after asking to place it), or by betId or the bet reference. Call this before saying whether something was placed; never place again to check.",
-  input: z.object({ betId: BetRef.optional(), quoteId: z.string().max(100).optional() }),
+  guide: {
+    returns: 'Where one bet stands: pending approval, placed, not accepted yet (pending_acceptance), unresolved, declined, cancelled, failed with the reason, or expired',
+    when: 'the customer asks whether a bet went through, and before saying whether something was placed',
+    examples: ['did my bet go through', 'has that bet been placed', 'what happened to my parlay'],
+    caveats:
+      "Look it up by quoteId after asking to place it, or by betId or the bet reference. unresolved means it was approved and sent to bet365 and bet365 hasn't confirmed whether it was placed: tell the customer exactly that and to check My Bets, never that it wasn't placed",
+    notFor: 'placing a bet again to check, which is never needed',
+  },
+  input: z.object({ betId: BetRef.optional(), quoteId: z.string().max(100).optional().describe('The quoteId, after asking to place it') }),
   output: z.object({ status: z.union([ApprovalStatus, z.literal('not_found')]), bet: Bet.optional(), message: z.string() }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: 'bets:read',
@@ -391,15 +418,20 @@ export function readCursor(cursor: string | undefined): { placedAt: string; betI
 export const listBets = defineTool({
   name: 'list_bets',
   title: 'My bets',
-  description:
-    "The customer's open or settled bets, newest first, with cash out availability. Settled bets can be narrowed by date, sport or how they ended, and paged with `cursor`. For totals and a breakdown of a period, get_betting_review does the adding up.",
+  guide: {
+    returns: "The customer's bets on bet365, open or settled, newest first: what each was on, the stake, the price, the return or result, and whether cash out is available",
+    when: 'the customer asks about their bets: what is open, what won or lost, or their bets on a sport or between dates',
+    examples: ['show my open bets', 'what bets did I win last week', 'my football bets this month'],
+    caveats: 'Settled bets can be narrowed by date, sport or how they ended, and paged with cursor',
+    notFor: 'totals or a breakdown over a period (get_betting_review adds those up)',
+  },
   input: z.object({
     status: z.enum(['open', 'settled', 'all']).optional().describe('Default open; settled when a result is given'),
-    limit: z.number().int().min(1).max(50).optional(),
+    limit: z.number().int().min(1).max(50).optional().describe('How many bets to list, 1 to 50'),
     from: day.describe('Only bets placed on or after this date, YYYY-MM-DD, in the account’s time zone'),
     to: day.describe('Only bets placed on or before this date, YYYY-MM-DD: the whole of that day, in the account’s time zone'),
     sport: z.string().max(40).optional().describe('Only bets with a leg in this sport, as the customer said it'),
-    result: z.enum(['won', 'lost', 'void', 'cashed_out']).optional(),
+    result: z.enum(['won', 'lost', 'void', 'cashed_out']).optional().describe('Only settled bets that ended this way'),
     cursor: z.string().max(300).optional().describe('For the next page: the nextCursor value from the last result, exactly as given'),
   }),
   output: z.object({ bets: z.array(Bet), nextCursor: z.string().optional().describe('Present when there may be more: pass it as `cursor` for the next page'), suggestion: Suggestion.optional() }),
@@ -438,7 +470,14 @@ type OfferSeen = { betId: string; amount?: Money; expiresAt?: string; returnedMi
 export const getCashOutOffer = defineTool({
   name: 'get_cash_out_offer',
   title: 'Cash out value',
-  description: 'What the customer would get for cashing out a bet right now. Offers move with the game. The offerId in the result is what cash_out takes.',
+  guide: {
+    returns: 'What the customer would get for cashing out one of their bets right now, and whether a partial cash out is allowed',
+    when: 'the customer asks what their bet is worth now or how much a cash out would pay',
+    examples: ["what's my bet worth now", 'how much can I cash out for'],
+    caveats: 'Offers move with the game',
+    notFor: 'cashing out (cash_out does that when the customer asks)',
+    next: 'The offerId in the result is what cash_out takes',
+  },
   input: z.object({ betId: BetRef }),
   output: z.object({ offer: CashOutOffer }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -489,8 +528,14 @@ function settledCashOut(req: CashOutRequest, caller: Caller): ToolResult | null 
 export const cashOut = defineTool({
   name: 'cash_out',
   title: 'Request a cash out',
-  description:
-    "Ask to cash out a bet (all of it, or part with amount) at an offer from get_cash_out_offer, only when the customer clearly asked to. The customer approves it on bet365. If the value has dropped below the offer by then, it stops rather than paying less.",
+  guide: {
+    returns:
+      "A request to cash out one of the customer's bets, all of it or part, at an offer from get_cash_out_offer, which the customer then approves on bet365; it returns whether it was cashed out, is waiting for approval with the link, or why not",
+    when: 'the customer has clearly asked to cash out a bet',
+    examples: ['cash it out', 'cash out half of my parlay', 'take the £20 now'],
+    caveats: 'Nothing changes until the customer approves it on bet365, and if the value has dropped below the offer by then it stops rather than paying less',
+    notFor: 'checking what a bet is worth (get_cash_out_offer)',
+  },
   input: z.object({
     betId: BetRef,
     offerId: z.string().min(1).max(100).describe('From get_cash_out_offer, fetched just now'),
@@ -558,7 +603,13 @@ export const cashOut = defineTool({
 export const listPendingApprovals = defineTool({
   name: 'list_pending_approvals',
   title: 'Waiting for approval',
-  description: "Bets, cash outs and edits waiting for the customer's approval on bet365. Check this before saying whether something is pending: approvals happen outside the chat and expire.",
+  guide: {
+    returns: "Bets, cash outs and edits waiting for the customer's approval on bet365, with what each is, when it expires and the link to approve it",
+    when: 'the customer asks what is waiting for them to approve, and before saying whether something is still pending',
+    examples: ['is my bet still waiting', 'what do I need to approve'],
+    caveats: 'Approvals happen outside the chat and expire, so check here rather than from memory',
+    notFor: 'bets already placed (list_bets)',
+  },
   input: z.object({}),
   output: z.object({ pending: z.array(z.object({ kind: z.enum(['bet', 'cash_out', 'edit']), id: z.string(), summary: z.string(), expiresAt: z.string(), approveUrl: z.string().url().optional() })) }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -615,9 +666,15 @@ function settledEdit(req: EditRequest): ToolResult | null {
 export const editBet = defineTool({
   name: 'edit_bet',
   title: 'Edit a bet',
-  description:
-    "Take legs out of an open bet (bet365's Edit Bet), only when the customer asks. The bet is closed at its current cash-out value and that whole value is staked on the legs that remain, at today's prices, in one step. It counts as a slip of that value, so the customer's per-slip assistant allowance and their limits apply. The customer approves it on bet365.",
-  input: z.object({ betId: BetRef, removeSelectionIds: z.array(z.string().min(1).max(200)).min(1).max(19) }),
+  guide: {
+    returns:
+      "A request to take legs out of one of the customer's open bets (bet365's Edit Bet), which the customer approves on bet365: the bet is closed at its cash-out value and that whole value is staked on the legs that remain, at today's prices, in one step",
+    when: 'the customer asks to remove a leg or legs from an open bet',
+    examples: ['take the Chiefs leg out of my parlay', 'edit my bet to drop the last leg'],
+    caveats: "It counts as a new slip of that value, so the customer's per-slip assistant allowance and their limits apply",
+    notFor: 'adding legs, or cashing out the whole bet (cash_out)',
+  },
+  input: z.object({ betId: BetRef, removeSelectionIds: z.array(z.string().min(1).max(200)).min(1).max(19).describe('The selection ids of the legs to take out, as list_bets shows them') }),
   output: EditResult,
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   scope: 'bets:place',
@@ -679,7 +736,13 @@ export const editBet = defineTool({
 export const setAutoCashOut = defineTool({
   name: 'set_auto_cash_out',
   title: 'Auto cash out',
-  description: 'Set a rule to cash a bet out automatically when its value reaches an amount, or clear it (amount omitted), only when the customer asks. The customer approves it on bet365; bet365 then runs the rule.',
+  guide: {
+    returns: "A rule to cash one of the customer's bets out automatically when its value reaches an amount, or the rule's removal, which the customer approves on bet365 and bet365 then runs",
+    when: 'the customer asks to set, change or clear an automatic cash out on a bet',
+    examples: ['auto cash out my parlay at £50', 'remove the auto cash out on that bet'],
+    caveats: 'Leave amount out to clear the rule',
+    notFor: 'cashing out now (cash_out)',
+  },
   input: z.object({ betId: BetRef, amount: z.number().positive().optional().describe('Cash out when the value reaches this (major units). Omit to remove the rule.') }),
   output: z.object({ status: z.enum(['pending_approval', 'set', 'unresolved', 'declined', 'expired', 'failed']), kind: Asked.optional(), approveUrl: z.string().url().optional(), bet: Bet.optional(), message: z.string() }),
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },

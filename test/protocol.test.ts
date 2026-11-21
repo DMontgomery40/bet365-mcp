@@ -5,7 +5,6 @@ import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { PLATFORMS, approveOnPage, call, config, configProblems, confirmGet, connect, customer, handleMcp, link, reset, sign, signDevBrowserId, tokenFor, type Profile } from './helpers'
-import { SERVER_INSTRUCTIONS } from '../src/server'
 import { protectedResourceMetadata } from '../src/auth/devServer'
 import { FIRST_CONSENT_SCOPES } from '../src/auth/scopes'
 
@@ -124,10 +123,11 @@ test('prices are shown in the odds format of the account, everywhere the custome
   assert.doesNotMatch(pricesIn((await call(gb, 'get_event_markets', { eventId: 'E1' })).content[0].text), FRACTION)
 })
 
-test('server instructions: what protects the customer comes inside the first 512 characters', () => {
-  const lead = SERVER_INSTRUCTIONS.slice(0, 512)
-  for (const must of ['never push betting', 'gambling_harm_support', 'place_bet only when the customer asks', 'never in chat', "bet365's own app"]) assert.ok(lead.includes(must), must)
-  assert.ok(SERVER_INSTRUCTIONS.length < 900)
+test('server instructions: on ChatGPT, what protects the customer and the sports sequence come inside the first 512 characters', () => {
+  // Per lab now: OpenAI's "first 512 characters" is ChatGPT's (the other labs: test/descriptions.test.ts).
+  const lead = PLATFORMS.chatgpt.instructions.slice(0, 512)
+  for (const must of ['Never suggest a bet or a stake', 'promotions only if asked', 'gambling_harm_support', 'place_bet only when the customer asks', 'never in chat', "bet365's own app", 'call sports_lookup', 'in your own words', 'in text only if asked']) assert.ok(lead.includes(must), must)
+  assert.ok(PLATFORMS.chatgpt.instructions.length < 900)
 })
 
 test('a failed call is a tool error the model can read, with nothing outside the output schema', async () => {
@@ -218,7 +218,8 @@ test('MCP Apps: the server declares the extension, and the generic endpoint foll
   assert.equal(plain.getServerCapabilities()?.extensions, undefined)
   assert.equal(plain.getServerCapabilities()?.resources, undefined)
   assert.equal((await cardMeta(plain))?.ui, undefined)
-  assert.equal((await plain.listTools()).tools.length, 46)
+  // Served no cards, it also lists the text-host tool that stops offers.
+  assert.equal((await plain.listTools()).tools.length, 47)
   assert.equal((await call(plain, 'get_event_markets', { eventId: 'E1' })).isError, undefined, 'the tool still answers in text')
   // Declaring the extension without the MCP Apps MIME type is not declaring MCP Apps.
   assert.equal((await cardMeta(await client(PLATFORMS.generic, { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html'] } } })))?.ui, undefined)
@@ -228,8 +229,8 @@ test('MCP Apps: the server declares the extension, and the generic endpoint foll
   assert.equal((await cardMeta(old))!.ui.resourceUri, 'ui://bet365/event.html')
   assert.deepEqual(old.getServerCapabilities()?.extensions, { 'io.modelcontextprotocol/ui': {} })
 
-  // Claude's and ChatGPT's endpoints attach cards whatever the client declares.
-  for (const platform of [PLATFORMS.claude, PLATFORMS.chatgpt]) {
+  // ChatGPT's endpoint attaches cards whatever the client declares (Claude's now negotiates: test/descriptions.test.ts).
+  for (const platform of [PLATFORMS.chatgpt]) {
     const c = await client(platform, { elicitation: { url: {} } })
     assert.equal((await cardMeta(c))!.ui.resourceUri, 'ui://bet365/event.html', platform.id)
     assert.ok(c.getServerCapabilities()?.resources, platform.id)
@@ -237,11 +238,11 @@ test('MCP Apps: the server declares the extension, and the generic endpoint foll
   // ChatGPT keeps OpenAI's own alias.
   assert.equal((await cardMeta(await client(PLATFORMS.chatgpt, {})))!['openai/outputTemplate'], 'ui://bet365/event.html')
 
-  // Grok shows no cards: no resources capability and no extension.
+  // Grok's endpoint negotiates: a client that declares MCP Apps gets the resources and the extension.
   await customer('g1')
   const grok = await client(PLATFORMS.grok, { extensions: APPS }, { token: tokenFor('g1', 'grok') })
-  assert.equal(grok.getServerCapabilities()?.resources, undefined)
-  assert.equal(grok.getServerCapabilities()?.extensions, undefined)
+  assert.ok(grok.getServerCapabilities()?.resources)
+  assert.deepEqual(grok.getServerCapabilities()?.extensions, { 'io.modelcontextprotocol/ui': {} })
 })
 
 test("ChatGPT cards carry bet365's dedicated origin when one is configured, and only a bare HTTPS origin", async () => {
@@ -250,7 +251,7 @@ test("ChatGPT cards carry bet365's dedicated origin when one is configured, and 
   process.env.CHATGPT_UI_DOMAIN = 'https://cards.example.com'
   assert.equal((await read()).ui.domain, 'https://cards.example.com')
   // Only ChatGPT is sent it.
-  const claude = (await (await client(PLATFORMS.claude, {})).readResource({ uri: 'ui://bet365/event.html' })).contents[0]._meta as Record<string, any>
+  const claude = (await (await client(PLATFORMS.claude, { extensions: APPS })).readResource({ uri: 'ui://bet365/event.html' })).contents[0]._meta as Record<string, any>
   assert.equal(claude.ui.domain, undefined)
   for (const bad of ['http://cards.example.com', 'https://cards.example.com/app', 'cards.example.com']) {
     process.env.CHATGPT_UI_DOMAIN = bad

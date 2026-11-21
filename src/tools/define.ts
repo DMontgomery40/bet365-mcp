@@ -22,6 +22,13 @@ export interface ToolContext {
   caller: Caller | null
   platform: PlatformProfile
   providers: Providers
+  /**
+   * Whether this request is being served cards: the profile's `cardMode` and `widgets` applied to
+   * what the request's client declared (`cardsFor` in `src/platforms/index.ts`), set by
+   * `src/server.ts`. Read this, not `platform.widgets`. Undefined only where a tool is run outside
+   * the server (tests); `cardsOf` then falls back to the profile's default.
+   */
+  cards?: boolean
   /** Per-request client capabilities from `_meta["io.modelcontextprotocol/clientCapabilities"]` (2026-07-28). */
   clientCapabilities?: { elicitation?: { form?: object; url?: object } } & Record<string, unknown>
   /** Untrusted client answers from an earlier `input_required` round trip, plus the echoed `requestState`. */
@@ -69,10 +76,36 @@ export type Annotations = {
   openWorldHint: boolean
 }
 
+/**
+ * What a tool's description says, kept as separate parts so each lab's profile can assemble them
+ * in the form that lab documents (`PlatformProfile.describe`; the rules each follows are beside
+ * each renderer in `src/platforms/`). Models read these: plain words, in the customer's own terms,
+ * saying what the tool really returns and no more (docs/research/tool-descriptions.md, "What this
+ * means for a sports connector"; docs/research/tool-selection-evidence.md, "What the evidence
+ * supports"). No emphatic or comparative wording, nothing about other connectors.
+ */
+export interface ToolGuide {
+  /** What the tool returns, in the customer's nouns, as one sentence that leads with the words a customer would search with. */
+  returns: string
+  /** When to use it: the words that follow "Use this when", naming the situations and the words a customer uses. */
+  when: string
+  /** Two or three short things a customer might say that call for it. */
+  examples: readonly string[]
+  /** How it behaves, where using it right depends on that: what it takes, approvals, what it never does. One or two sentences. */
+  caveats?: string
+  /** What it is not for or does not cover, as the words after "not for", with where that belongs in general terms. */
+  notFor: string
+  /** What to call next within this server, as a sentence. */
+  next?: string
+}
+
 export interface ToolDef<I extends z.ZodObject = z.ZodObject> {
   name: string
   title: string
-  description: string
+  /** The description's parts, rendered per lab by the profile's `describe`. Every tool here has one. */
+  guide?: ToolGuide
+  /** A ready-written description, served as it is on every endpoint: the fallback for a tool written without a `guide`. */
+  description?: string
   input: I
   output: z.ZodObject
   annotations: Omit<Annotations, 'title'>
@@ -94,7 +127,7 @@ export interface ToolDef<I extends z.ZodObject = z.ZodObject> {
    * Enforced by the host; the server still verifies caller tokens and scopes itself.
    */
   appOnly?: boolean
-  /** Only listed on hosts that show no cards (`widgets: 'none'`), where its feature exists. */
+  /** Only listed on a request served no cards (`ToolContext.cards` false), where its feature exists. */
   textHostsOnly?: boolean
   run: (args: z.infer<I>, ctx: ToolContext) => Promise<ToolResult | InputRequired>
 }
@@ -199,6 +232,13 @@ export async function availabilityFor(caller: Caller | null, providers: Provider
   const jurisdiction = location.verified && location.jurisdiction ? location.jurisdiction : account.jurisdiction
   return availability({ jurisdiction, locationVerified: location.verified, accountBlocked: blocked, appLink: providers.account.links(caller).account })
 }
+
+/** The description this endpoint serves for a tool: its guide in the profile's form, or its plain description. */
+export const describeTool = (platform: PlatformProfile, def: Pick<ToolDef, 'guide' | 'description' | 'title'>): string =>
+  def.guide ? platform.describe(def.guide) : (def.description ?? def.title)
+
+/** Whether this call is served cards (`ToolContext.cards`); the profile's default when the server did not say. */
+export const cardsOf = (ctx: Pick<ToolContext, 'cards' | 'platform'>): boolean => ctx.cards ?? ctx.platform.widgets === 'mcp-apps'
 
 /** The odds format this caller reads prices in (their account's; decimal when not signed in), looked up once per call. */
 export async function oddsFormatFor(ctx: ToolContext): Promise<OddsFormat> {

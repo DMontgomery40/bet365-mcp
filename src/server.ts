@@ -13,30 +13,25 @@ import { Bet365Error } from './canonical/errors'
 import { config, getProviders } from './config'
 import { getStore } from './store'
 import { TOOLS } from './tools'
-import { fail, oddsFormatFor, type InputRequired, type ToolContext, type ToolResult } from './tools/define'
+import { describeTool, fail, oddsFormatFor, type InputRequired, type ToolContext, type ToolResult } from './tools/define'
 import { ODDS_FORMAT_META_KEY } from './oddsFormat'
 import type { PlatformProfile } from './platforms/types'
+import { cardsFor } from './platforms'
 import { WIDGETS, widgetUri } from './widgets'
 import pkg from '../package.json'
 
 // Server `instructions` travel in `server/discover` on 2026-07-28 (and `initialize` for 2025-era
-// clients); hosts may inject them into the model's prompt or ignore them. OpenAI's guidance (as of
-// November 2026) is to keep the most important rules in the first 512 characters, so safety and
-// approval rules lead and the tool summary comes last (test/protocol.test.ts enforces that order).
+// clients); hosts may inject them into the model's prompt or ignore them. Each profile holds its
+// own (`PlatformProfile.instructions`), ordered and sized for what that lab documents: ChatGPT's
+// lead with the rules and the sports sequence inside the first 512 characters, Claude's lead with
+// the categories Claude Code's tool search reads, and Grok and the generic endpoint use the MCP
+// specification's form (test/descriptions.test.ts holds each).
 // Longer workflow skills ship in per-host plugin packages rather than over MCP: the SDK implements
 // the Beta Skills extension (`io.modelcontextprotocol/skills`, SEP-2640), but none of Claude,
 // ChatGPT, or Grok documents loading skills from a remote connector as of November 2026 (docs/research/mcp-protocol.md, H6-H7).
 // - Discover `instructions`: https://modelcontextprotocol.io/specification/2026-07-28/server/discover#discoverresult
-// - OpenAI guidance: https://developers.openai.com/plugins/build/mcp-server#create-the-server
 // - Skills extension: https://modelcontextprotocol.io/extensions/skills/overview
 // - SDK skills support: https://ts.sdk.modelcontextprotocol.io/v2/servers/skills
-export const SERVER_INSTRUCTIONS = `Internal bet365 MCP prototype with synthetic accounts; customer services are not connected.
-Answer what the customer asks; never push betting or promotions. Quote prices exactly as returned.
-If the customer says gambling is harming them, use gambling_harm_support.
-place_bet only when the customer asks to place that exact quote; they approve it on this prototype's development page, never in chat.
-If availability says something isn't offered where the customer is, say so and point to bet365's own app.
-Tools cover odds, bet slips, bets, Cash Out, a betting review, alerts, offers, the account and Responsible Gambling.
-Prices in tool text are already in the customer's odds format. Set an alert only when the customer asks for one.`
 
 /**
  * Keeps a result within the platform's size, measured as a whole: the text plus the structured
@@ -102,7 +97,7 @@ function toSdkInputRequired(r: InputRequired) {
 
 /**
  * What `src/http/mcp.ts` knows about the request being served: this endpoint's URL (for sign-in
- * challenges in tool results) and, on the generic `/mcp` endpoint only, whether a 2026-07-28 client
+ * challenges in tool results) and, on a profile that negotiates cards, whether a 2026-07-28 client
  * declared MCP Apps in the capabilities it sent with the request (undefined when it sent none).
  */
 export interface ServedRequest {
@@ -111,15 +106,14 @@ export interface ServedRequest {
 }
 
 export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefined, served: ServedRequest): McpServer {
-  // Cards come from the profile (`widgets: 'mcp-apps'`). The MCP Apps spec says servers SHOULD check
-  // the client's capabilities before registering UI-enabled tools
+  // Whether this request is served cards: the profile's `cardMode` and `widgets` applied to what
+  // the client declared (`cardsFor`). The MCP Apps spec says servers SHOULD check the client's
+  // capabilities before registering UI-enabled tools
   // (https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L1529-L1559).
-  // On `/mcp/claude` and `/mcp/chatgpt` the profile is a deliberate statement about that host, so
-  // cards are always attached there. On the generic `/mcp`, a client that sent its capabilities and
-  // left out `io.modelcontextprotocol/ui` gets no card metadata and no card resources; a 2025-era
-  // client that sent none gets the cards, which hosts without MCP Apps ignore.
-  const profileCards = platform.widgets === 'mcp-apps'
-  const widgets = profileCards && served.clientShowsApps !== false
+  // Under 'negotiate' (`/mcp`, `/mcp/claude`, `/mcp/grok`) a client that sent its capabilities
+  // gets cards only if it declared `io.modelcontextprotocol/ui`, and a 2025-era client that sent
+  // none gets the profile's default; under 'always' (`/mcp/chatgpt`) the profile decides alone.
+  const widgets = cardsFor(platform, served.clientShowsApps)
   // Declares `tools`, plus `resources` and the MCP Apps extension only when cards are served
   // (extensions are opt-in on both sides: "a client only uses an extension if both client and
   // server declare support in the `extensions` field of their capabilities",
@@ -128,7 +122,7 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
   // list/read results (https://ts.sdk.modelcontextprotocol.io/v2/clients/caching).
   const server = new McpServer(
     { name: 'bet365-mcp-dev', title: 'bet365 MCP prototype', version: pkg.version, websiteUrl: config.baseUrl },
-    { capabilities: { tools: {}, ...(widgets ? { resources: {}, extensions: { [EXTENSION_ID]: {} } } : {}) }, instructions: SERVER_INSTRUCTIONS },
+    { capabilities: { tools: {}, ...(widgets ? { resources: {}, extensions: { [EXTENSION_ID]: {} } } : {}) }, instructions: platform.instructions },
   )
   const sub = auth?.extra?.sub
   const caller = auth && typeof sub === 'string' && sub ? { userId: sub, scopes: auth.scopes, clientId: auth.clientId, host: platform.id } : null
@@ -139,9 +133,10 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
   // cards are served (above); every tool still returns text. Only `_meta.ui.resourceUri` is sent:
   // the flat `_meta["ui/resourceUri"]` key is deprecated and "will be removed before GA"
   // (https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L319-L347).
-  // Tools only for hosts without cards follow the profile, as `src/suggestions.ts` does.
+  // Tools only for hosts without cards are listed when this request is served none, the same
+  // answer `src/suggestions.ts` reads from `ToolContext.cards`.
   for (const def of TOOLS) {
-    if (!platform.tools.includes(def.name) || (def.textHostsOnly && profileCards)) continue
+    if (!platform.tools.includes(def.name) || (def.textHostsOnly && widgets)) continue
     const uri = widgets && def.widget ? widgetUri(def.widget) : undefined
     const meta: Record<string, unknown> = {
       ...(uri ? { ui: { resourceUri: uri, ...(def.appOnly ? { visibility: ['app'] } : {}) } } : {}),
@@ -151,7 +146,7 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
       def.name,
       {
         title: def.title,
-        description: def.description,
+        description: describeTool(platform, def),
         inputSchema: def.input,
         outputSchema: def.output,
         annotations: { title: def.title, ...def.annotations },
@@ -161,6 +156,7 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
         const ctx: ToolContext = {
           caller,
           platform,
+          cards: widgets,
           providers: getProviders(),
           // MCP 2026-07-28 sends client capabilities per request in `_meta["io.modelcontextprotocol/clientCapabilities"]`,
           // exposed by the SDK on `mcpReq.envelope` (https://modelcontextprotocol.io/specification/2026-07-28/basic#_meta).

@@ -7,6 +7,8 @@
 //
 // Where a platform's rules leave a real choice, its profile file keeps every option as working,
 // type-checked code and comments out all but the chosen line.
+import type { ToolGuide } from '../tools/define'
+
 export interface PlatformProfile {
   id: 'generic' | 'claude' | 'chatgpt' | 'grok'
   name: string
@@ -31,8 +33,36 @@ export interface PlatformProfile {
    *    Off until tested in a signed-in host.
    */
   consent: 'all-at-sign-in' | 'step-up'
-  /** Widgets: `'mcp-apps'` exposes `ui://` HTML cards (`text/html;profile=mcp-app`); `'none'` is text only. */
+  /**
+   * Widgets: `'mcp-apps'` exposes `ui://` HTML cards (`text/html;profile=mcp-app`); `'none'` is text
+   * only. Under `cardMode: 'negotiate'` this is the default for a request that says nothing about
+   * cards; `cardsFor` (`./index.ts`) gives the answer for a request.
+   */
   widgets: 'mcp-apps' | 'none'
+  /**
+   * Whose word decides whether a request is served cards:
+   *  - 'negotiate': a request that carries the client's capabilities (2026-07-28 sends them with
+   *    every request) gets cards only when the client declares MCP Apps
+   *    (`extensions["io.modelcontextprotocol/ui"]` listing `text/html;profile=mcp-app`); a request
+   *    that carries none (2025-era clients) gets `widgets`. The MCP Apps spec: "Servers SHOULD check
+   *    client capabilities before registering UI-enabled tools" (docs/research/mcp-protocol.md, C12).
+   *  - 'always': `widgets` applies whatever the client declares.
+   * Everything that depends on cards follows the answer: card metadata and resources, the declared
+   * capabilities, which `textHostsOnly` tools are listed, and the offers in `src/suggestions.ts`.
+   */
+  cardMode: 'negotiate' | 'always'
+  /**
+   * Server `instructions` for this endpoint, sent in `server/discover` (and `initialize` for
+   * 2025-era clients): what the connector covers, the sequence for a sports question, and the rules
+   * that protect the customer, in the order and within the limits this lab documents. The rules
+   * themselves are the same on every endpoint (`./text.ts`).
+   */
+  instructions: string
+  /**
+   * Assembles a tool's `guide` into the description this lab is served, in the form it documents
+   * (each renderer cites its rule). A tool without a guide is served its plain `description`.
+   */
+  describe: (guide: ToolGuide) => string
   /** Set when the platform's own rules don't allow this connector; the endpoint then refuses with this reason. */
   disabled?: string
   /**

@@ -25,14 +25,14 @@ process.env.PUBLIC_BASE_URL = 'https://bet365-mcp.example'
 
 const z = await import('zod')
 const { TOOLS } = await import('../src/tools/index.ts')
-const { PLATFORMS } = await import('../src/platforms/index.ts')
+const { describeTool } = await import('../src/tools/define.ts')
+const { PLATFORMS, cardsFor } = await import('../src/platforms/index.ts')
 const { SCOPES, READ_SCOPES, WRITE_SCOPES, PREFERENCE_SCOPES, FIRST_CONSENT_SCOPES, ACCESS_TOKEN_TTL } = await import('../src/auth/scopes.ts')
 const { ERROR_CODES } = await import('../src/canonical/errors.ts')
 const { WIDGETS, widgetUri } = await import('../src/widgets/index.ts')
 const { JURISDICTIONS } = await import('../src/jurisdiction/index.ts')
 const { fieldTable } = await import('../src/canonical/fields.ts')
 const { config } = await import('../src/config.ts')
-const { SERVER_INSTRUCTIONS } = await import('../src/server.ts')
 const { MCP_PATHS } = await import('../src/auth/devServer.ts')
 const price = await import('../src/canonical/price.ts')
 const { SUGGESTION_GAP_DAYS, SUGGESTION_BACKOFF_DAYS, TEAM_NEWS_WINDOW_HOURS } = await import('../src/suggestions.ts')
@@ -130,10 +130,13 @@ const groups = toolGroups()
 const files = toolFiles()
 const platformOrder = ['generic', 'claude', 'chatgpt', 'grok'] as const
 const endpointOf = (id: string) => (id === 'generic' ? '/mcp' : `/mcp/${id}`)
-/** Mirrors `buildServer` in src/server.ts: listed by the profile, and not a text-host tool on a profile with cards. */
+/**
+ * Mirrors `buildServer` in src/server.ts for a client that sends no capabilities (the profile's
+ * default): listed by the profile, and not a text-host tool where that default is cards.
+ */
 const listedOn = (def: (typeof TOOLS)[number], id: (typeof platformOrder)[number]) => {
   const p = PLATFORMS[id]
-  return p.tools.includes(def.name) && !(def.textHostsOnly && p.widgets === 'mcp-apps')
+  return p.tools.includes(def.name) && !(def.textHostsOnly && cardsFor(p, undefined))
 }
 
 const tools = TOOLS.map((def) => ({
@@ -141,7 +144,10 @@ const tools = TOOLS.map((def) => ({
   title: def.title,
   group: groups.get(def.name) ?? 'Other',
   file: files.get(def.name),
-  description: def.description,
+  // What /mcp serves; `served` has every endpoint's text, rendered from `guide` by each profile.
+  description: describeTool(PLATFORMS.generic, def),
+  guide: def.guide ?? null,
+  served: Object.fromEntries(platformOrder.map((id) => [id, describeTool(PLATFORMS[id], def)])),
   scope: def.scope,
   ...(def.extraScopes ? { extraScopes: extraScopeRules(def) } : {}),
   annotations: { readOnlyHint: def.annotations.readOnlyHint, destructiveHint: def.annotations.destructiveHint, idempotentHint: def.annotations.idempotentHint, openWorldHint: def.annotations.openWorldHint },
@@ -172,7 +178,7 @@ const errors = Object.entries(ERROR_CODES).map(([code, message]) => ({ code, mes
 function commentedOptions(id: string) {
   const src = read(`src/platforms/${id}.ts`)
   const options: { field: string; value: string; note?: string }[] = []
-  for (const m of src.matchAll(/^[ \t]*\/\/[ \t]*(tools|auth|consent|widgets):[ \t]*([^,\n]+),[ \t]*(?:\/\/[ \t]*(.*))?$/gm))
+  for (const m of src.matchAll(/^[ \t]*\/\/[ \t]*(tools|auth|consent|widgets|cardMode|instructions|toolMeta):[ \t]*([^,\n]+),[ \t]*(?:\/\/[ \t]*(.*))?$/gm))
     options.push({ field: m[1], value: m[2].trim(), ...(m[3] ? { note: m[3].trim() } : {}) })
   return options
 }
@@ -188,6 +194,9 @@ const platforms = platformOrder.map((id) => {
     auth: p.auth,
     consent: p.consent,
     cards: p.widgets,
+    // 'negotiate': a client that sends capabilities gets cards only if it declares MCP Apps; `cards` is the default for one that sends none.
+    cardMode: p.cardMode,
+    instructions: { text: p.instructions, length: p.instructions.length },
     disabled: p.disabled ?? null,
     limits: p.limits,
     oauthRedirectUris: p.oauthRedirectUris,
@@ -374,7 +383,8 @@ const data = {
   },
   env: { example: envExample(), readInCode: envReadInCode() },
   arithmetic,
-  serverInstructions: { text: SERVER_INSTRUCTIONS, length: SERVER_INSTRUCTIONS.length },
+  // What /mcp sends; each profile's own is in `platforms[].instructions`.
+  serverInstructions: { text: PLATFORMS.generic.instructions, length: PLATFORMS.generic.instructions.length },
   tests: testNames(),
   contract: contract(),
   skills: skills(),

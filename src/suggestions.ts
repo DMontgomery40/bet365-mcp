@@ -2,10 +2,11 @@
 // of the latest team news for a game they are looking at.
 //
 // The server decides when one appears, never the model: left to itself a model offers every time
-// or never. On MCP Apps hosts (`widgets: 'mcp-apps'`), cards show a quiet button (`ui/message` in
-// `widgets/main.ts`) instead and this module returns `undefined`. On text-only hosts
-// (`widgets: 'none'`), the offer rides on `structuredContent.suggestion` and appended text in
-// `content` (`suggestionLine`), and is deliberately rare:
+// or never. On a request served cards (`ToolContext.cards`, negotiated per request from the
+// profile and the client's capabilities), cards show a quiet button (`ui/message` in
+// `widgets/main.ts`) instead and this module returns `undefined`. On a request served text only,
+// the offer rides on `structuredContent.suggestion` and appended text in `content`
+// (`suggestionLine`), and is deliberately rare:
 //
 //   - only on a result it relates to: their bets or activity (the review), or a game that starts
 //     within two days that they have just looked up (team news). Never on a bet slip.
@@ -33,7 +34,7 @@ import { config } from './config'
 import type { Bet, Event } from './canonical/schemas'
 import type { Caller } from './providers/types'
 import { getStore, withLock } from './store'
-import type { ToolContext } from './tools/define'
+import { cardsOf, type ToolContext } from './tools/define'
 
 export const SUGGESTION_KINDS = ['betting_review', 'team_news'] as const
 export type SuggestionKind = (typeof SUGGESTION_KINDS)[number]
@@ -137,7 +138,7 @@ function due(s: State, b: Blocks, kind: SuggestionKind, now: number): { ok: bool
 async function offer(ctx: ToolContext, kind: SuggestionKind): Promise<boolean> {
   try {
     const caller = ctx.caller
-    if (!caller || !config.suggestionKinds.includes(kind) || ctx.platform.widgets !== 'none') return false
+    if (!caller || !config.suggestionKinds.includes(kind) || cardsOf(ctx)) return false
     // Never an offer the customer could not refuse: this connection must list the tool that stops them.
     if (!ctx.platform.tools.includes('stop_suggestions')) return false
     const now = Date.now()
