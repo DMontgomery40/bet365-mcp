@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "bet365": {
+      "type": "streamable-http",
+      "url": "https://bet365-mcp.innovation3.dev.lb.local/mcp/grok"
+    }
+  }
+}

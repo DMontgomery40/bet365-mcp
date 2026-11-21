@@ -12,6 +12,42 @@ The internal dev host is not reachable from external SaaS by assumption. Do not 
 
 `profile.json` records the intended route and status. `assets/` contains full-wordmark square icons at 192 and 512 px; the [approved internal master asset](https://gitlab.com/hillsidetech/digital-transformation/agentops/brand-assets) is still awaiting access, so the current files are provisional. The detailed size and source record is in [mcp-core's brand notes](https://gitlab.com/hillsidetech/innovation/bet365-mcp/mcp-core/-/blob/main/docs/brand-assets.md).
 
+## Plugin package
+
+`plugin/` is the ChatGPT plugin in the portable Agent Plugins layout: the connector plus the five skills that tell ChatGPT how to use it. It is generated, so do not edit it by hand. Nothing in it has been installed in a signed-in ChatGPT account.
+
+| Path | What it is |
+|---|---|
+| `plugin/plugin.json` | The manifest: name `bet365`, version, description. OpenAI's own settings are under `extensions["com.openai"]`: the listing text, category, capabilities, three starter prompts, the logo, and the setup skill |
+| `plugin/mcp.json` | The server entry: `"type": "streamable-http"`, the `/mcp/chatgpt` URL, and auth type `"mixed"` (odds tools work signed out; account tools ask for sign-in) |
+| `plugin/skills/<name>/SKILL.md` | The five skills, copied from `skills/` in mcp-core. ChatGPT finds them in `skills/`, so the manifest has no `skills` field. `bet365-getting-started` is the setup skill |
+| `plugin/assets/bet365-icon-512.png` | The logo the manifest references, copied from `assets/`. It is the provisional file |
+
+The three starter prompts are neutral questions (odds for tonight's games, how the customer's bets have gone, what they can do here). None of them invites a bet.
+
+**Rebuild.** Edit the skills in mcp-core's `skills/` folder, run `npm run plugins` there and commit the result. `npm run plugins -- --check` fails when `plugin/` is out of date.
+
+**Install privately.** The committed package points at the proposed internal dev URL above, which is not live. ChatGPT calls the server from OpenAI's cloud, so build against a deployment it can reach:
+
+```bash
+npm run plugins -- --origin https://<your-deployment> --out scratch/plugins --zip
+```
+
+- A workspace: an admin uploads `scratch/plugins/bet365-chatgpt.zip` at Admin console > Plugins > Add > Upload plugin.
+- One machine: list the plugin folder in a local marketplace file, `~/.agents/plugins/marketplace.json`, and install it from the Plugins Directory in the ChatGPT desktop app.
+- The connector alone, without the skills: chatgpt.com/plugins > plus > Add custom MCP server.
+
+`docs/plugins.md` in mcp-core has the detail and what is not verified.
+
+**To fill before any submission.** There are no true values for these yet:
+
+- `supportURL`, `privacyPolicyURL` and `termsOfServiceURL` in the `interface` block. OpenAI requires them, with `websiteURL`, for directory review. They are left out of the manifest until they exist.
+- `websiteURL`, which today is the internal dev origin.
+- The logo, from the approved master asset.
+- `developerName`. The directory sets the publisher name from the verified developer identity.
+- A public HTTPS endpoint, and the review material OpenAI asks for (test cases, domain verification).
+- The exception named above. No real-money gambling exception has been obtained, and without one there is nothing to submit.
+
 ## Review sources
 
 - https://developers.openai.com/plugins

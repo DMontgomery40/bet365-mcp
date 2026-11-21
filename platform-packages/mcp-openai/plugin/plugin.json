@@ -1,0 +1,35 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "bet365",
+  "version": "0.1.0",
+  "description": "Internal prototype with synthetic accounts, not registered with any directory. Connects an AI assistant to bet365: odds, bet slips, bets the customer approves on bet365, cash out, a betting review, alerts, the account and safer gambling tools.",
+  "extensions": {
+    "com.openai": {
+      "onboardingSkill": "./skills/bet365-getting-started/SKILL.md",
+      "interface": {
+        "displayName": "bet365",
+        "shortDescription": "Odds, bets and your account",
+        "longDescription": "Internal prototype with synthetic accounts, not registered with any directory. For a bet365 customer who wants to use their account from a chat. It shows bet365 odds and markets, prices a bet slip, and asks for a bet that the customer then approves on bet365. It also covers cash out, a review of settled bets, alerts that bet365 sends through its own app, the balance and statement, and safer gambling tools. Limits: the assistant never approves a bet; the customer does that on bet365. Betting needs the assistant allowance the customer switches on in bet365. Deposits, withdrawals and raising limits stay in bet365's own app. What is available depends on where the customer is.",
+        "developerName": "bet365",
+        "category": "Entertainment",
+        "capabilities": [
+          "Show bet365 odds and markets, pre-match and in-play",
+          "Price a bet slip without placing it",
+          "Ask for a bet that the customer approves on bet365",
+          "Check a bet, cash out or edit a bet, approved on bet365",
+          "Review the customer's settled bets",
+          "Set alerts that bet365 delivers through its own app",
+          "Show the balance, statement and assistant allowance",
+          "Lower a limit or start a time-out"
+        ],
+        "websiteURL": "https://bet365-mcp.innovation3.dev.lb.local/",
+        "defaultPrompt": [
+          "What are the odds for tonight's games?",
+          "How have my bets gone this year?",
+          "What can I do with bet365 here?"
+        ],
+        "logo": "./assets/bet365-icon-512.png"
+      }
+    }
+  }
+}

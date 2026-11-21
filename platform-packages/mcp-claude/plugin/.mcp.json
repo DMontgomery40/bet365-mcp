@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "bet365": {
+      "type": "http",
+      "url": "https://bet365-mcp.innovation3.dev.lb.local/mcp/claude"
+    }
+  }
+}

@@ -9,6 +9,7 @@
   },
   "scripts": {
     "widgets": "node scripts/build-widgets.mjs",
+    "plugins": "node scripts/build-plugins.mjs",
     "dev": "npm run widgets && next dev -p 3365",
     "build": "npm run widgets && next build",
     "start": "next start -p 3365",
