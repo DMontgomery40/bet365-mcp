@@ -71,13 +71,13 @@ async function quoteAndRequest(c: Client, legs: string[], stake: number, betType
 
 test('platforms: each endpoint lists its own tools, with each platform\'s metadata', async () => {
   const tools = (await (await connect()).listTools()).tools
-  assert.equal(tools.length, 46)
+  assert.equal(tools.length, 44)
   for (const t of tools) {
     assert.ok(t.annotations?.title && typeof t.annotations.readOnlyHint === 'boolean' && typeof t.annotations.destructiveHint === 'boolean', `${t.name} has annotations`)
     assert.ok(t.name.length <= 64)
   }
   const gpt = (await (await connect({ platform: PLATFORMS.chatgpt })).listTools()).tools
-  assert.equal(gpt.length, 46)
+  assert.equal(gpt.length, 44)
   assert.deepEqual((gpt.find((t) => t.name === 'get_balance')!._meta as any).securitySchemes, [{ type: 'oauth2', scopes: ['account:read'] }])
   assert.equal((gpt.find((t) => t.name === 'get_event_markets')!._meta as any)['openai/outputTemplate'], 'ui://bet365/event.html')
   await assert.rejects(connect({ platform: PLATFORMS.grok }).then((c) => c.listTools()), 'Grok needs sign-in for everything')
@@ -306,7 +306,7 @@ test("counsel overrides change the gate without a code change", async () => {
   }
 })
 
-test('sports directory, market search, calculators; racing says where it comes from', async () => {
+test('sports directory, market search; racing says where it comes from', async () => {
   const c = await connect()
   const sports = (await call(c, 'list_sports')).structuredContent!.sports
   assert.ok(sports.length > 30, 'every bet365 sport is listed')
@@ -314,8 +314,6 @@ test('sports directory, market search, calculators; racing says where it comes f
   assert.equal(sports.find((s: any) => s.sport === 'horse_racing').eventCount, 0)
   assert.equal((await call(c, 'search_events', { sport: 'NFL' })).structuredContent!.events.length, 2, 'sport by everyday name')
   assert.ok((await call(c, 'search_markets', { query: 'td passes' })).structuredContent!.results.length >= 1)
-  assert.equal((await call(c, 'convert_odds', { odds: '6/4' })).structuredContent!.american, '+150')
-  assert.match((await call(c, 'calculate_returns', { stake: 10, odds: ['-110', '+150'] })).content[0].text, /returns \$47\.7/)
   assert.match((await call(c, 'get_racecard', { raceId: 'R1' })).content[0].text, /NOT_PRICED_BY_PROVIDER/)
 })
 

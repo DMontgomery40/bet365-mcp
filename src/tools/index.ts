@@ -7,7 +7,7 @@ import {
 import { getBettingReview } from './review'
 import { createAlert, deleteAlert, listAlerts } from './alerts'
 import {
-  calculateReturns, convertOdds, getAlternateLines, getBetBoosts, getFutures, getLiveScores, getPriceHistory, getRacecard, listRaceMeetings, listSports, searchMarkets,
+  getAlternateLines, getBetBoosts, getFutures, getLiveScores, getPriceHistory, getRacecard, listRaceMeetings, listSports, searchMarkets,
 } from './sports'
 import { gamblingHarmSupport } from './support'
 import { sportsLookup, stopSportsCards } from './lookup'
@@ -19,7 +19,7 @@ import type { ToolDef } from './define'
  * (https://modelcontextprotocol.io/specification/2026-07-28/server/tools#capabilities).
  */
 export const TOOLS: ToolDef[] = [
-  listSports, sportsLookup, stopSportsCards, searchEvents, getLiveScores, getEventMarkets, getAlternateLines, getPlayerProps, searchMarkets, getFutures, getPriceHistory, getBetBoosts, listRaceMeetings, getRacecard, convertOdds, calculateReturns,
+  listSports, sportsLookup, stopSportsCards, searchEvents, getLiveScores, getEventMarkets, getAlternateLines, getPlayerProps, searchMarkets, getFutures, getPriceHistory, getBetBoosts, listRaceMeetings, getRacecard,
   quoteBetSlip, placeBet, cancelPendingBet, listPendingApprovals, getBetStatus, listBets, getBettingReview, getCashOutOffer, cashOut, setAutoCashOut, editBet,
   getBalance, getAccountProfile, getAssistantAllowance, getTransactions, getActivitySummary, getLocationStatus, setOddsFormat, stopSuggestions,
   createAlert, listAlerts, deleteAlert,

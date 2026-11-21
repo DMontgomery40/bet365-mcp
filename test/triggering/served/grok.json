@@ -402,62 +402,6 @@
       }
     },
     {
-      "name": "convert_odds",
-      "title": "Convert odds",
-      "description": "Converts odds between American, decimal and fractional, with the implied probability.",
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "odds": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 20,
-            "description": "The odds, e.g. \"+150\", \"2.5\", \"6/4\""
-          }
-        },
-        "required": [
-          "odds"
-        ]
-      }
-    },
-    {
-      "name": "calculate_returns",
-      "title": "Returns calculator",
-      "description": "Works out the return and profit on a stake at given odds, for a single or a parlay of independent legs, without bet365 prices.",
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "stake": {
-            "type": "number",
-            "exclusiveMinimum": 0,
-            "maximum": 1000000,
-            "description": "The stake in major units, e.g. 10 for £10 or $10"
-          },
-          "odds": {
-            "minItems": 1,
-            "maxItems": 20,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 20
-            },
-            "description": "One entry per leg: \"+150\", \"-110\", \"2.5\" or \"6/4\""
-          },
-          "currency": {
-            "description": "Three-letter currency code, e.g. \"GBP\", \"USD\". Default USD",
-            "type": "string"
-          }
-        },
-        "required": [
-          "stake",
-          "odds"
-        ]
-      }
-    },
-    {
       "name": "quote_bet_slip",
       "title": "Price a bet slip",
       "description": "Prices a bet slip on bet365 without placing it: the legs at current prices, the stake, the potential return, any warnings, and a quoteId that holds it briefly. Take the stake from the customer, never a default. Nothing is placed unless they ask to place this exact quote and then approve it on bet365.",

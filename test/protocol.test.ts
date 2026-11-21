@@ -219,7 +219,7 @@ test('MCP Apps: the server declares the extension, and the generic endpoint foll
   assert.equal(plain.getServerCapabilities()?.resources, undefined)
   assert.equal((await cardMeta(plain))?.ui, undefined)
   // Served no cards, it also lists the text-host tool that stops offers.
-  assert.equal((await plain.listTools()).tools.length, 47)
+  assert.equal((await plain.listTools()).tools.length, 45)
   assert.equal((await call(plain, 'get_event_markets', { eventId: 'E1' })).isError, undefined, 'the tool still answers in text')
   // Declaring the extension without the MCP Apps MIME type is not declaring MCP Apps.
   assert.equal((await cardMeta(await client(PLATFORMS.generic, { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html'] } } })))?.ui, undefined)

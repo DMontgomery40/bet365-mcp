@@ -87,7 +87,7 @@ test('ChatGPT: every tool that shows a price declares optional sign-in, so a lin
   const schemes = (name: string) => (tools.find((t) => t.name === name)!._meta as any).securitySchemes
   for (const name of ['search_events', 'get_event_markets', 'get_player_props', 'search_markets', 'get_futures', 'get_price_history', 'get_alternate_lines', 'get_racecard'])
     assert.deepEqual(schemes(name), [{ type: 'noauth' }, { type: 'oauth2', scopes: ['account:read'] }], name)
-  for (const name of ['list_sports', 'get_live_scores', 'list_race_meetings', 'convert_odds', 'calculate_returns']) assert.deepEqual(schemes(name), [{ type: 'noauth' }], name)
+  for (const name of ['list_sports', 'get_live_scores', 'list_race_meetings']) assert.deepEqual(schemes(name), [{ type: 'noauth' }], name)
   // Already optional, unchanged.
   assert.deepEqual(schemes('sports_lookup'), [{ type: 'noauth' }, { type: 'oauth2', scopes: ['account:read'] }])
 })
@@ -146,8 +146,6 @@ test('with no odds feed configured, health says so and tools that need no odds s
     assert.ok(configProblems().some((p) => p.includes('ODDS_FEED_URL')), 'the health check names the missing setting')
     const c = await connect()
     for (const [name, args] of [
-      ['calculate_returns', { stake: 10, odds: ['2.5'] }],
-      ['convert_odds', { odds: '6/4' }],
       ['gambling_harm_support', {}],
     ] as const) {
       const r = await call(c, name, args)

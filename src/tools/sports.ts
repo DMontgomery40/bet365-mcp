@@ -1,11 +1,11 @@
-// Sports directory, live scores, market search, futures, price history, alternate lines, boosts,
-// racing, and two calculators. All work logged out. Every bet365 sport is listed; what has events
+// Sports directory, live scores, market search, futures, price history, alternate lines, boosts
+// and racing. All work logged out. Every bet365 sport is listed; what has events
 // depends on the connected odds service. The tools here that return a price ask `priceAccess`
 // (src/prices.ts) first, the same rule as the sports card and the odds tools: where it withholds
 // prices they answer with what is not a price, if there is any, and say why in `pricesWithheld`.
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
-import { CURRENCIES, decimalOf, money, moneyFromMajor, parlayPrice, parlayReturn, parsePrice, returnFor, shorterThan, showPrice } from '../canonical/price'
+import { shorterThan, showPrice } from '../canonical/price'
 import { Boost, Event, Market, Meeting, PricePoint, Race, SportSummary } from '../canonical/schemas'
 import { SPORT_CATALOG, sportFromText, sportName } from '../canonical/sports'
 import { norm } from '../lib/names'
@@ -266,52 +266,5 @@ export const getRacecard = defineTool({
     }
     const format = await oddsFormatFor(ctx)
     return ok({ race }, `${race.startsAt.slice(11, 16)} ${race.course} ${race.name}${race.eachWay ? ` (each way ${race.eachWay.fraction} ${race.eachWay.places} places)` : ''}\n` + race.runners.map((r) => `${r.number}. ${r.name}${r.status === 'non_runner' ? ' (NR)' : ''} ${r.price ? showPrice(r.price, format) : 'SP'}${r.jockey ? `, ${r.jockey}` : ''} [${r.id}]`).join('\n'))
-  },
-})
-
-export const convertOdds = defineTool({
-  name: 'convert_odds', group: 'Sports and odds',
-  title: 'Convert odds',
-  guide: {
-    returns: 'Converts odds between American, decimal and fractional, with the implied probability.',
-  },
-  input: z.object({ odds: z.string().min(1).max(20).describe('The odds, e.g. "+150", "2.5", "6/4"') }),
-  output: z.object({ american: z.string(), decimal: z.number(), fractional: z.string(), impliedProbability: z.number() }),
-  annotations: { ...READ, openWorldHint: false },
-  scope: null,
-  async run(args) {
-    const p = parsePrice(args.odds)
-    if (!p) throw new Bet365Error('NOT_FOUND', `Couldn't read "${args.odds}" as odds.`)
-    const implied = Math.round((1 / decimalOf(p)) * 1000) / 10
-    return ok({ american: p.american, decimal: p.decimal, fractional: p.fractional!, impliedProbability: implied }, `${p.american} = ${p.decimal} decimal = ${p.fractional} fractional, implied ${implied}%.`)
-  },
-})
-
-export const calculateReturns = defineTool({
-  name: 'calculate_returns', group: 'Sports and odds',
-  title: 'Returns calculator',
-  guide: {
-    returns: 'Works out the return and profit on a stake at given odds, for a single or a parlay of independent legs, without bet365 prices.',
-  },
-  input: z.object({
-    stake: z.number().positive().max(1_000_000).describe('The stake in major units, e.g. 10 for £10 or $10'),
-    odds: z.array(z.string().min(1).max(20)).min(1).max(20).describe('One entry per leg: "+150", "-110", "2.5" or "6/4"'),
-    currency: z.string().refine((c) => CURRENCIES.includes(c), { message: `One of ${CURRENCIES.join(', ')}` }).optional().describe('Three-letter currency code, e.g. "GBP", "USD". Default USD'),
-  }),
-  output: z.object({ combinedOdds: z.string(), decimal: z.number(), returns: z.string(), profit: z.string() }),
-  annotations: { ...READ, openWorldHint: false },
-  scope: null,
-  async run(args) {
-    const prices = args.odds.map((o) => {
-      const p = parsePrice(o)
-      if (!p) throw new Bet365Error('NOT_FOUND', `Couldn't read "${o}" as odds.`)
-      return p
-    })
-    const combined = prices.length === 1 ? prices[0] : parlayPrice(prices)
-    const stake = moneyFromMajor(args.stake, args.currency ?? 'USD')
-    // Worked out from each leg's true price; the combined odds shown are rounded.
-    const ret = prices.length === 1 ? returnFor(stake, prices[0]) : parlayReturn(stake, prices)
-    const profit = money(ret.minor - stake.minor, stake.currency)
-    return ok({ combinedOdds: combined.american, decimal: combined.decimal, returns: ret.display!, profit: profit.display! }, `${stake.display} at ${combined.american}${prices.length > 1 ? ` (${prices.length}-leg parlay)` : ''} returns ${ret.display} (${profit.display} profit).`)
   },
 })

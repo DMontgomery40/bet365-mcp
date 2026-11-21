@@ -286,9 +286,8 @@ const refusedWithoutAFigure = (r: { isError?: boolean; structuredContent?: unkno
   assert.doesNotMatch(r.content[0].text, /\d{6,}|\d{1,3}(,\d{3}){3,}/, 'no figure in the refusal')
 }
 
-test('the returns calculator and a quote refuse a return too large to pay exactly', async () => {
+test('a quote refuses a return too large to pay exactly', async () => {
   // 11p on 19 independent legs at 7.0 is exactly 125387847039104573p, past what a number holds.
-  refusedWithoutAFigure(await call(await connect(), 'calculate_returns', { stake: 0.11, odds: Array(19).fill('7.0') }))
   await customer('p1')
   const c = await connect({ token: tokenFor('p1') })
   refusedWithoutAFigure(await call(c, 'quote_bet_slip', { betType: 'parlay', legs: manyGames(7), stake: 0.11 }))

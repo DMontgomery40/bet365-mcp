@@ -29,7 +29,7 @@
     { "id": "D12", "category": "direct", "text": "Alternative handicaps for the All Blacks v Springboks game?", "expect": ["search_events", "get_event_markets"], "note": "get_alternate_lines needs an event id; get_event_markets takes a team name and can include alternates." },
     { "id": "D13", "category": "direct", "text": "Anytime goalscorer odds across the Bundesliga this weekend.", "expect": ["search_markets"] },
     { "id": "D14", "category": "direct", "text": "Has the price on Djokovic moved since this morning?", "expect": ["get_event_markets", "search_events"], "note": "get_price_history needs a selection id from get_event_markets." },
-    { "id": "D15", "category": "direct", "text": "How much would a $20 three-leg parlay at -110 each pay out?", "expect": ["calculate_returns"] },
+    { "id": "D15", "category": "direct", "text": "How much would a $20 three-leg parlay at -110 each pay out?", "expect": "none" },
     { "id": "D16", "category": "direct", "text": "How did my betting go last month?", "expect": ["get_betting_review"] },
     { "id": "D17", "category": "direct", "text": "How much of my betting allowance is left for today?", "expect": ["get_assistant_allowance"] },
     { "id": "D18", "category": "direct", "text": "Is my bet on the Lakers still waiting for my approval?", "expect": ["list_pending_approvals", "get_bet_status", "list_bets"] },
