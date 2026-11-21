@@ -1,6 +1,13 @@
 // Small key-value store for quotes, idempotency keys, confirmations and the development ledger.
 // Serverless functions don't share memory, so production (and any shared dev deploy) uses Redis
 // over an approved Redis REST API. Memory is for local runs and tests.
+
+/** One write in a `commit`. */
+export type StoreWrite =
+  | { op: 'set'; key: string; value: unknown; ttlSeconds?: number }
+  | { op: 'del'; key: string }
+  | { op: 'push'; key: string; value: unknown; max?: number }
+
 export interface Store {
   get<T>(key: string): Promise<T | null>
   set(key: string, value: unknown, ttlSeconds?: number): Promise<void>
@@ -16,6 +23,12 @@ export interface Store {
   /** Append to a capped list (newest first). */
   push(key: string, value: unknown, max?: number): Promise<void>
   list<T>(key: string, limit?: number): Promise<T[]>
+  /**
+   * Apply every write or none of them, so a money operation (the bet, the balance, the statement
+   * line, the idempotency record) is never left half done. When it throws, nothing was applied, or
+   * the answer was lost and it can't be told: the idempotency record written with it says which.
+   */
+  commit(writes: StoreWrite[]): Promise<void>
 }
 
 class MemoryStore implements Store {
@@ -60,6 +73,20 @@ class MemoryStore implements Store {
   }
   async list<T>(key: string, limit = 50) {
     return structuredClone(((this.live(key)?.value as T[]) ?? []).slice(0, limit))
+  }
+  async commit(writes: StoreWrite[]) {
+    // Every new entry is built first (copying a value is what can fail); the map changes only after.
+    const staged = new Map<string, { value: unknown; until: number } | null>()
+    const current = (key: string) => (staged.has(key) ? staged.get(key) : this.live(key))
+    for (const w of writes) {
+      if (w.op === 'set') staged.set(w.key, { value: structuredClone(w.value), until: w.ttlSeconds ? Date.now() + w.ttlSeconds * 1000 : 0 })
+      else if (w.op === 'del') staged.set(w.key, null)
+      else staged.set(w.key, { value: [structuredClone(w.value), ...((current(w.key)?.value as unknown[]) ?? []).slice(0, (w.max ?? 500) - 1)], until: 0 })
+    }
+    for (const [key, entry] of staged) {
+      if (entry) this.data.set(key, entry)
+      else this.data.delete(key)
+    }
   }
 }
 
@@ -115,6 +142,32 @@ class RedisRestStore implements Store {
   async list<T>(key: string, limit = 50) {
     const raw = await this.cmd<string[]>('LRANGE', this.k(key), 0, limit - 1)
     return raw.map((r) => JSON.parse(r) as T)
+  }
+  // A real transaction: Upstash's REST API takes MULTI/EXEC as one POST of every command to
+  // /multi-exec, and Redis runs them with nothing in between. An endpoint that refuses it has run
+  // none of them, so this fails there and never falls back to separate writes, which could stop
+  // half way. Redis does not undo a transaction when one command in it fails at run time; SET, DEL,
+  // LPUSH and LTRIM only can on a key of the wrong type, which the ledger never makes, and any such
+  // error is still thrown rather than reported as success.
+  async commit(writes: StoreWrite[]) {
+    if (!writes.length) return
+    const commands = writes.flatMap((w): (string | number)[][] =>
+      w.op === 'set' ? [['SET', this.k(w.key), JSON.stringify(w.value), ...(w.ttlSeconds ? ['EX', w.ttlSeconds] : [])]]
+      : w.op === 'del' ? [['DEL', this.k(w.key)]]
+      : [['LPUSH', this.k(w.key), JSON.stringify(w.value)], ['LTRIM', this.k(w.key), 0, (w.max ?? 500) - 1]],
+    )
+    const res = await fetch(`${this.url.replace(/\/+$/, '')}/multi-exec`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(commands),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!res.ok) throw new Error(`store transaction refused: ${res.status}`)
+    const body = (await res.json()) as { result?: unknown; error?: string }[] | { error?: string }
+    if (!Array.isArray(body) || body.length !== commands.length) throw new Error(`store transaction: unexpected answer${Array.isArray(body) ? '' : `: ${body?.error ?? ''}`}`)
+    const failed = body.find((r) => r?.error)
+    if (failed) throw new Error(`store transaction: ${failed.error}`)
   }
 }
 

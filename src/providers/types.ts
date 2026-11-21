@@ -188,12 +188,29 @@ export interface BettingProvider {
   /**
    * Optional: bet365's own Edit Bet (remove legs from an open bet), as one operation: the bet is
    * closed at its current value and that value is staked on the remaining legs at today's prices,
-   * or nothing happens. The value is the one at that moment, so bound it: refuse with
-   * PRICE_CHANGED if it is below `minValue` (what the customer approved) and with STAKE_TOO_HIGH if
-   * it is above `maxValue` (the most the assistant may stake on one slip). Without this method
-   * edit_bet is unavailable: the server never cashes out and re-stakes in two steps itself.
+   * or nothing happens. The value and the prices are the ones at that moment, so check them there,
+   * against every bound given, and refuse rather than restake on worse terms than the customer
+   * approved (the server then asks them again):
+   *  - PRICE_CHANGED if the value is below `minValue`; if a kept leg's price is shorter than in
+   *    `keptLegs`, or its line differs (a line that has gone counts as moved); or if the edited bet
+   *    would return less than `minReturn`.
+   *  - STAKE_TOO_HIGH if the value is above `maxValue`.
+   * Without this method edit_bet is unavailable: the server never cashes out and re-stakes in two
+   * steps itself.
    */
-  editBet?(c: Caller, input: { betId: string; removeSelectionIds: string[]; minValue?: Money; maxValue?: Money; idempotencyKey: string }): Promise<Bet>
+  editBet?(c: Caller, input: {
+    betId: string
+    removeSelectionIds: string[]
+    /** The legs the customer approved keeping, at the prices and lines they were shown. Each is restaked at that price or better. */
+    keptLegs: Pick<QuotedLeg, 'selectionId' | 'price' | 'line'>[]
+    /** The bet's value the customer approved: the least the edit may carry over. */
+    minValue: Money
+    /** The return the customer was shown: the least the edited bet may return. */
+    minReturn: Money
+    /** The most the edit may stake: the assistant's per-slip ceilings, lowered to what is left of the customer's own wager limits. */
+    maxValue: Money
+    idempotencyKey: string
+  }): Promise<Bet>
 }
 
 export interface PromotionsProvider {

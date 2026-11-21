@@ -4,6 +4,7 @@
 // a cash out that succeeds followed by a re-stake that fails would leave the customer with neither.
 // Approved on bet365 like any bet, and held to the same limits as one.
 import { Bet365Error, isBet365Error } from '../canonical/errors'
+import { money } from '../canonical/price'
 import type { Bet, Money, QuotedLeg } from '../canonical/schemas'
 import { getProviders } from '../config'
 import { getStore, withLock } from '../store'
@@ -39,7 +40,8 @@ const NOT_SUPPORTED = 'Edit Bet is not available from the connected betting serv
 
 /**
  * The kept legs as they are now: an edit re-stakes at today's prices, whichever way they moved.
- * A suspended selection, a closed market, a finished event or a moved line stops the edit.
+ * A suspended selection, a closed market, a finished event, a game that has kicked off by the
+ * clock while the feed still says pre-match, or a moved line stops the edit.
  */
 async function currentLegs(kept: QuotedLeg[], p: Providers): Promise<QuotedLeg[]> {
   const current = await p.odds.resolveSelections(kept.map((l) => l.selectionId))
@@ -47,7 +49,12 @@ async function currentLegs(kept: QuotedLeg[], p: Providers): Promise<QuotedLeg[]
     const c = current.get(l.selectionId)
     if (!c || c.selection.status !== 'open' || c.market.status !== 'open') throw new Bet365Error('SELECTION_SUSPENDED', `Suspended: ${l.label}.`)
     if (c.event.status !== 'pre_match' && c.event.status !== 'in_play') throw new Bet365Error('SELECTION_SUSPENDED', `${l.eventName} is ${c.event.status.replace(/_/g, ' ')}.`)
-    if (l.line !== undefined && c.selection.line !== undefined && c.selection.line !== l.line)
+    // The clock as well as the feed, as at placement: a status that lags must not pass a started game as pre-match.
+    const startsAt = Date.parse(c.event.startsAt ?? l.startsAt ?? '')
+    if (c.event.status === 'pre_match' && Number.isFinite(startsAt) && startsAt <= Date.now())
+      throw new Bet365Error('SELECTION_SUSPENDED', `${l.eventName} was due to start by now, so this bet can't be edited until bet365 shows it in play.`)
+    // A line that has gone is a line that moved.
+    if (l.line !== undefined && c.selection.line !== l.line)
       throw new Bet365Error('SELECTION_SUSPENDED', `The line on ${l.label} has moved, so this bet can't be edited here. The customer can edit it in bet365.`)
     return { ...l, price: c.selection.price, inPlay: c.event.status === 'in_play' }
   })
@@ -56,7 +63,8 @@ async function currentLegs(kept: QuotedLeg[], p: Providers): Promise<QuotedLeg[]
 /**
  * Everything that must hold before an edit re-stakes a bet's value: the same checks as a new bet
  * of that size. Run when the edit is requested (so the customer isn't sent to approve something
- * that will be refused) and again at approval. Returns the kept legs at today's prices.
+ * that will be refused) and again at approval. Returns the kept legs at today's prices, and the
+ * most the edit may stake (`maxValue`) for bet365 to hold the value to as it edits.
  */
 export async function checkEdit(caller: Caller, kept: QuotedLeg[], value: Money, p: Providers) {
   if (!editSupported(p)) throw new Bet365Error('BET_TYPE_NOT_SUPPORTED', NOT_SUPPORTED)
@@ -68,7 +76,11 @@ export async function checkEdit(caller: Caller, kept: QuotedLeg[], value: Money,
   await p.saferGambling.assertCanBet(caller, value)
   // The same money staked again: the per-slip ceilings and the rules apply, the day's budget doesn't.
   const { maxStake } = await assertAllowance(caller, { stake: value, inPlay, betType: legs.length > 1 ? 'parlay' : 'single', newMoney: false }, p)
-  return { legs, inPlay, availability, maxStake }
+  // The value can rise before bet365 restakes it, so the ceiling it is given also keeps the
+  // restake inside what is left of the customer's own wager limits.
+  const left = (await p.saferGambling.getStatus(caller)).limits.flatMap((l) => (l.type === 'wager' && l.remaining ? [l.remaining.minor] : []))
+  const maxValue = money(Math.min(maxStake.minor, ...left), value.currency)
+  return { legs, inPlay, availability, maxStake, maxValue }
 }
 
 const editKey = (req: EditRequest) => `edit:${req.id}`
@@ -101,14 +113,15 @@ export async function executeEdit(req: EditRequest, caller: Caller): Promise<Bet
       const offer = await p.betting.getCashOutOffer(caller, req.betId)
       if (!offer.available || !offer.amount) throw new Bet365Error('CASH_OUT_UNAVAILABLE', offer.reason ?? 'Cash out is suspended, so the bet can’t be edited right now.')
       if (offer.amount.minor < req.offerAmount.minor) throw new Bet365Error('PRICE_CHANGED', `The bet's value dropped to ${offer.amount.display} (you approved ${req.offerAmount.display}). Ask again.`)
-      const { availability, maxStake } = await checkEdit(caller, req.keptLegs, offer.amount, p)
+      const { availability, maxValue } = await checkEdit(caller, req.keptLegs, offer.amount, p)
       if (!availability.locationVerified) throw new Bet365Error('LOCATION_REQUIRED')
       // Written before bet365 is asked: if this can't be recorded, nothing is edited.
       await saveEditRequest({ ...req, attempted: true })
       try {
-        // bet365 values the bet again as it edits, so the bounds go with the call: not below what
-        // the customer approved, and not above what the assistant may stake on one slip.
-        return await p.betting.editBet!(caller, { betId: req.betId, removeSelectionIds: req.removeSelectionIds, minValue: req.offerAmount, maxValue: maxStake, idempotencyKey: editKey(req) })
+        // bet365 values the bet and prices the kept legs again as it edits, so what the customer
+        // approved goes with the call: the value, the kept legs' prices and lines, the return they
+        // were shown, and no more than the assistant and the customer's own limits allow.
+        return await p.betting.editBet!(caller, { betId: req.betId, removeSelectionIds: req.removeSelectionIds, keptLegs: req.keptLegs, minValue: req.offerAmount, minReturn: req.expectedReturn, maxValue, idempotencyKey: editKey(req) })
       } catch (e) {
         const found = await p.betting.findByIdempotencyKey(caller, editKey(req)).catch(() => null)
         if (!found) throw e

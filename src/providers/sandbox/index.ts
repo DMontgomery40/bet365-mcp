@@ -6,9 +6,9 @@
 // It is deliberately strict where production is strict: funds, limits, time-outs, idempotency,
 // price checks and cash-out offers all behave like the real thing would. It does not settle bets.
 import { Bet365Error } from '../../canonical/errors'
-import { addMoney, decimalOf, money, parlayDecimal, parlayPrice, parlayReturn, returnFor, showPrice } from '../../canonical/price'
-import type { Account, ActivitySummary, AssistantAllowance, Balance, Bet, BetType, Boost, BonusBet, CashOutOffer, Money, OddsFormat, Promotion, Quote, SaferGambling, Transaction } from '../../canonical/schemas'
-import { getStore, withLock } from '../../store'
+import { addMoney, decimalOf, money, parlayDecimal, parlayPrice, parlayReturn, returnFor, shorterThan, showPrice } from '../../canonical/price'
+import type { Account, ActivitySummary, AssistantAllowance, Balance, Bet, BetType, Boost, BonusBet, CashOutOffer, Money, OddsFormat, Price, Promotion, Quote, SaferGambling, Transaction } from '../../canonical/schemas'
+import { getStore, withLock, type StoreWrite } from '../../store'
 import { currencyFor, helplineFor } from '../../jurisdiction'
 import { bet365Links } from '../../config'
 import { price as mkPrice } from '../../canonical/price'
@@ -49,12 +49,81 @@ const k = {
   allowance: (u: string) => `allowance:${u}`,
   optins: (u: string) => `optin:${u}`,
   tx: (u: string) => `tx:${u}`,
+  usage: (u: string) => `usage:${u}`,
+  open: (u: string) => `open:${u}`,
 }
 
-/** Append a line to the development account statement. */
-async function record(userId: string, type: Transaction['type'], amount: Money, description: string, reference?: string, balanceAfterMinor?: number) {
+/** Every change to one customer's account, allowance, safer-gambling state or bets is made under this lock, from a fresh read. */
+const underLock = <T,>(userId: string, fn: () => Promise<T>) => withLock(`ledger:${userId}`, fn)
+
+/** A line for the development account statement, committed with the money it records. */
+function statementLine(userId: string, type: Transaction['type'], amount: Money, description: string, reference?: string, balanceAfterMinor?: number): StoreWrite {
   const t: Transaction = { id: rid('T'), type, amount, at: new Date().toISOString(), description, reference, balanceAfter: balanceAfterMinor === undefined ? undefined : money(balanceAfterMinor, amount.currency) }
-  await getStore().push(k.tx(userId), t, 1000)
+  return { op: 'push', key: k.tx(userId), value: t, max: 1000 }
+}
+
+/** A bet as the ledger keeps it: `rev` goes up with every change, so a cash-out offer is tied to the state it valued. */
+type LedgerBet = Bet & { rev?: number }
+const shown = ({ rev: _rev, ...bet }: LedgerBet): Bet => bet
+
+/** What an idempotency key holds: the bet, and the receipt of the operation that used the key. */
+interface Done {
+  betId: string
+  result?: Bet
+}
+const IDEM_TTL = 86400 * 30
+
+/** One stake, kept for the wager limits and the assistant allowance. */
+interface Stake {
+  at: string
+  minor: number
+  assistant: boolean
+}
+
+/**
+ * Every stake still inside the longest period anything counts over (a monthly wager limit). Kept
+ * apart from the list of bets shown, so no number of bets can push a stake out of its period.
+ * An account from before this was kept is read from that list once.
+ */
+async function stakesOf(userId: string): Promise<Stake[]> {
+  const kept = await getStore().get<Stake[]>(k.usage(userId))
+  if (kept) return kept
+  return (await getStore().list<Bet>(k.bets(userId), 500)).filter((b) => !b.bonusBetUsed).map((b) => ({ at: b.placedAt, minor: (b.originalStake ?? b.stake).minor, assistant: !!b.channel?.startsWith('assistant') }))
+}
+async function withStakes(userId: string, added: Stake[]): Promise<StoreWrite> {
+  const since = Date.now() - PERIOD_MS.month
+  return { op: 'set', key: k.usage(userId), value: [...(await stakesOf(userId)).filter((s) => Date.parse(s.at) > since), ...added] }
+}
+const stakedWithin = (stakes: Stake[], ms: number, assistantOnly = false) =>
+  stakes.filter((s) => (!assistantOnly || s.assistant) && Date.now() - Date.parse(s.at) < ms).reduce((t, s) => t + s.minor, 0)
+
+/** Ids of bets that were open when last changed; balances read their current state. */
+async function openBetIds(userId: string): Promise<string[]> {
+  return (await getStore().get<string[]>(k.open(userId))) ?? (await getStore().list<Bet>(k.bets(userId), 500)).map((b) => b.betId)
+}
+
+const PARLAY_BOOST = 'PROMO-PARLAY-BOOST'
+
+/**
+ * Parlay Boost's share of the winnings, per 100,000. Shape from bet365's published US Parlay Boost
+ * (2.5% at 2 legs up to 100% at 20; legs shorter than -1000 don't count). bet365's promotions
+ * service supplies the real table.
+ */
+function parlayBoostRate(prices: Price[]) {
+  const counted = prices.filter((p) => p.decimal >= 1.1).length
+  return counted < 2 ? 0 : counted === 2 ? 2_500 : counted === 3 ? 5_000 : Math.min(100_000, 10_000 + (counted - 4) * 5_625)
+}
+
+/**
+ * What one bet pays if it wins, stake included: the legs' true prices (a Bet Boost's price
+ * instead), plus a Parlay Boost's share of the winnings, less the stake of a bonus bet whose stake
+ * is not returned. A quote's boost (applyBoost) and the bet placed from it both come from here,
+ * so the receipt pays what the customer approved.
+ */
+function betReturn(b: { betType: BetType; prices: Price[]; combined?: Price; stake: Money; boost?: { id: string; boostedPrice?: Price }; stakeReturned: boolean }): Money {
+  const gross = b.boost?.boostedPrice ? returnFor(b.stake, b.boost.boostedPrice) : b.betType === 'parlay' ? parlayReturn(b.stake, b.prices) : returnFor(b.stake, b.combined ?? b.prices[0])
+  const extra = b.boost?.id === PARLAY_BOOST && b.betType === 'parlay' ? Math.floor(((gross.minor - b.stake.minor) * parlayBoostRate(b.prices)) / 100_000) : 0
+  return money(gross.minor + extra - (b.stakeReturned ? 0 : b.stake.minor), b.stake.currency)
 }
 
 /** A development boost: about 10% more on the price, rounded like a sportsbook would. */
@@ -71,6 +140,10 @@ const historyOf = (userId: string, a: SandboxAccount) => (a.history ? seededHist
  * synthetic season of settled bets (`history`) so bet history and the betting review have content.
  */
 export async function createSandboxAccount(userId: string, jurisdiction: string, displayName = 'Development account', options: { history?: boolean } = {}) {
+  return underLock(userId, () => writeAccount(userId, jurisdiction, displayName, options))
+}
+
+async function writeAccount(userId: string, jurisdiction: string, displayName = 'Development account', options: { history?: boolean } = {}) {
   const currency = currencyFor(jurisdiction)
   const acct: SandboxAccount = {
     accountId: rid('DEV'),
@@ -88,17 +161,25 @@ export async function createSandboxAccount(userId: string, jurisdiction: string,
     history: options.history,
     suggestionsAllowed: true,
   }
-  await getStore().set(k.account(userId), acct)
-  await record(userId, 'deposit', money(50_000, currency), 'Development account funding', undefined, 50_000)
+  // The opening entry is whatever takes the synthetic season's closing balance to the funded
+  // balance, so the statement adds up to the balance. A reset starts the statement again.
+  const opening = acct.cashMinor - seededTransactions(historyOf(userId, acct), currency).reduce((s, t) => s + t.amount.minor, 0)
+  await getStore().commit([
+    { op: 'set', key: k.account(userId), value: acct },
+    { op: 'del', key: k.tx(userId) },
+    ...(opening ? [statementLine(userId, opening > 0 ? 'deposit' : 'withdrawal', money(opening, currency), opening > 0 ? 'Development account funding' : `Development account: balance set to ${money(acct.cashMinor, currency).display}`, undefined, acct.cashMinor)] : []),
+  ])
   return acct
 }
 
 async function loadAccount(c: Caller): Promise<SandboxAccount> {
   const acct = await getStore().get<SandboxAccount>(k.account(c.userId))
   if (acct) return acct
-  // Development account ids carry their location (dev.GB.x1y2...): rebuild after a store reset.
+  // Development account ids carry their location (dev.GB.x1y2...): rebuild after a store reset,
+  // once: a request racing this one finds the rebuilt account instead of writing over it.
   const jurisdiction = c.userId.split('.')[1]
-  if (c.userId.startsWith('dev.') && jurisdiction) return createSandboxAccount(c.userId, jurisdiction, undefined, { history: true })
+  if (c.userId.startsWith('dev.') && jurisdiction)
+    return withLock(`account-rebuild:${c.userId}`, async () => (await getStore().get<SandboxAccount>(k.account(c.userId))) ?? writeAccount(c.userId, jurisdiction, undefined, { history: true }))
   throw new Bet365Error('NOT_SIGNED_IN', 'This bet365 connection has no account behind it. Reconnect to bet365.')
 }
 
@@ -113,8 +194,9 @@ export class SandboxAccounts implements AccountProvider {
   }
   async getBalance(c: Caller): Promise<Balance> {
     const a = await loadAccount(c)
-    const open = (await getStore().list<Bet>(k.bets(c.userId), 200)).filter((b) => b.status === 'open' || b.status === 'partially_cashed_out')
-    const pending = open.filter((b) => !b.bonusBetUsed).reduce((s, b) => s + b.stake.minor, 0)
+    // Each bet as it is now: a cash out or an edit since it was placed changes what is still riding.
+    const bets = await Promise.all((await openBetIds(c.userId)).map((id) => getStore().get<Bet>(k.bet(c.userId, id))))
+    const pending = bets.filter((b): b is Bet => !!b && (b.status === 'open' || b.status === 'partially_cashed_out') && !b.bonusBetUsed).reduce((s, b) => s + b.stake.minor, 0)
     const live = a.bonusBets.filter((b) => !b.expiresAt || Date.parse(b.expiresAt) > Date.now())
     return {
       currency: a.currency,
@@ -128,9 +210,7 @@ export class SandboxAccounts implements AccountProvider {
   async getAssistantAllowance(c: Caller): Promise<AssistantAllowance> {
     const a = await loadAccount(c)
     const s = (await getStore().get<AllowanceState>(k.allowance(c.userId))) ?? DEFAULT_ALLOWANCE
-    const since = Date.now() - 864e5
-    const bets = await getStore().list<Bet>(k.bets(c.userId), 500)
-    const used = bets.filter((b) => b.channel?.startsWith('assistant') && !b.bonusBetUsed && Date.parse(b.placedAt) > since).reduce((t, b) => t + b.stake.minor, 0)
+    const used = stakedWithin(await stakesOf(c.userId), 864e5, true)
     return {
       enabled: s.enabled,
       paused: s.paused,
@@ -146,23 +226,25 @@ export class SandboxAccounts implements AccountProvider {
     }
   }
   async tightenAssistantAllowance(c: Caller, change: AllowanceChange) {
-    const s = (await getStore().get<AllowanceState>(k.allowance(c.userId))) ?? DEFAULT_ALLOWANCE
-    if (change.perBet && change.perBet.minor > s.perBetMinor) throw new Bet365Error('TIGHTEN_ONLY')
-    if (change.perDay && change.perDay.minor > s.perDayMinor) throw new Bet365Error('TIGHTEN_ONLY')
-    const next: AllowanceState = {
-      ...s,
-      perBetMinor: change.perBet?.minor ?? s.perBetMinor,
-      perDayMinor: change.perDay?.minor ?? s.perDayMinor,
-      inPlay: change.inPlay === false ? false : s.inPlay,
-      paused: change.paused === true ? true : s.paused,
-    }
-    await getStore().set(k.allowance(c.userId), next)
+    // Two changes at once must both stick: each starts from the other's result.
+    await underLock(c.userId, async () => {
+      const s = (await getStore().get<AllowanceState>(k.allowance(c.userId))) ?? DEFAULT_ALLOWANCE
+      if (change.perBet && change.perBet.minor > s.perBetMinor) throw new Bet365Error('TIGHTEN_ONLY')
+      if (change.perDay && change.perDay.minor > s.perDayMinor) throw new Bet365Error('TIGHTEN_ONLY')
+      const next: AllowanceState = {
+        ...s,
+        perBetMinor: change.perBet?.minor ?? s.perBetMinor,
+        perDayMinor: change.perDay?.minor ?? s.perDayMinor,
+        inPlay: change.inPlay === false ? false : s.inPlay,
+        paused: change.paused === true ? true : s.paused,
+      }
+      await getStore().set(k.allowance(c.userId), next)
+    })
     return this.getAssistantAllowance(c)
   }
   async setOddsFormat(c: Caller, format: OddsFormat) {
-    const a = await loadAccount(c)
-    a.oddsFormat = format
-    await saveAccount(c, a)
+    // A fresh read under the ledger lock: writing back an older copy would undo a debit made since.
+    await underLock(c.userId, async () => saveAccount(c, { ...(await loadAccount(c)), oddsFormat: format }))
     return this.getAccount(c)
   }
   /** The live statement plus the lines the synthetic season implies, newest first. */
@@ -187,7 +269,8 @@ export class SandboxAccounts implements AccountProvider {
   }
   async suggestionsAllowed(c: Caller) {
     const a = await loadAccount(c)
-    return a.status === 'active' && a.suggestionsAllowed !== false
+    // Consent is a yes only when it was given: no flag at all is a no.
+    return a.status === 'active' && a.suggestionsAllowed === true
   }
   links() {
     return bet365Links()
@@ -196,8 +279,10 @@ export class SandboxAccounts implements AccountProvider {
 
 /** Development stand-in for the customer's marketing consent and bet365's flags. */
 export async function setSandboxSuggestionsAllowed(userId: string, allowed: boolean) {
-  const a = await getStore().get<SandboxAccount>(k.account(userId))
-  if (a) await getStore().set(k.account(userId), { ...a, suggestionsAllowed: allowed })
+  await underLock(userId, async () => {
+    const a = await getStore().get<SandboxAccount>(k.account(userId))
+    if (a) await getStore().set(k.account(userId), { ...a, suggestionsAllowed: allowed })
+  })
 }
 
 interface AllowanceState {
@@ -214,7 +299,7 @@ const DEFAULT_ALLOWANCE: AllowanceState = { enabled: false, paused: false, perBe
 
 /** The customer's choices from the development sign-in page (bet365's app does this in production). */
 export async function setSandboxAllowance(userId: string, choice: { enabled: boolean; perBetMinor?: number; perDayMinor?: number; inPlay?: boolean }) {
-  await getStore().set(k.allowance(userId), { ...DEFAULT_ALLOWANCE, ...Object.fromEntries(Object.entries(choice).filter(([, v]) => v !== undefined)) })
+  await underLock(userId, () => getStore().set(k.allowance(userId), { ...DEFAULT_ALLOWANCE, ...Object.fromEntries(Object.entries(choice).filter(([, v]) => v !== undefined)) }))
 }
 
 export class SandboxBetting implements BettingProvider {
@@ -228,11 +313,12 @@ export class SandboxBetting implements BettingProvider {
   constructor(private odds: OddsProvider) {}
 
   async placeBet(c: Caller, input: PlaceBetInput): Promise<Bet> {
-    // One customer's ledger changes one at a time: check, debit and record happen under a lock.
-    return withLock(`ledger:${c.userId}`, async () => {
+    // One customer's ledger changes one at a time: check, debit and record happen under a lock,
+    // and land in one commit, so a failure part way leaves nothing behind.
+    return underLock(c.userId, async () => {
       const store = getStore()
-      const existing = await this.findByIdempotencyKey(c, input.idempotencyKey)
-      if (existing) return existing
+      const done = await this.done(c, input.idempotencyKey)
+      if (done) return done
       const q = input.quote
       const a = await loadAccount(c)
       const stake = q.totalStake
@@ -240,6 +326,9 @@ export class SandboxBetting implements BettingProvider {
       if (q.bonusBet) {
         const i = a.bonusBets.findIndex((b) => b.id === q.bonusBet!.id)
         if (i < 0) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'That bonus bet is no longer available.')
+        // Checked as it is spent: one that ran out between the quote and the approval stays unspent.
+        const expires = a.bonusBets[i].expiresAt
+        if (expires && Date.parse(expires) <= Date.now()) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'That bonus bet has expired.')
         a.bonusBets.splice(i, 1)
         bonusBetUsed = true
       } else {
@@ -248,14 +337,13 @@ export class SandboxBetting implements BettingProvider {
         a.withdrawableMinor = Math.max(0, Math.min(a.withdrawableMinor, a.cashMinor))
       }
       const prices = input.legs.map((l) => l.price)
-      const combined = q.betType === 'parlay' ? parlayPrice(prices) : q.betType === 'single' && input.legs.length === 1 ? prices[0] : q.combinedPrice
+      const single = q.betType === 'single' && input.legs.length === 1
+      const combined = q.betType === 'parlay' ? parlayPrice(prices) : single ? prices[0] : q.combinedPrice
       // Returns come from the legs' true prices; the combined price is rounded for showing.
       const potentialReturn =
         q.betCount !== 1 || !combined ? q.potentialReturn
-        : q.boost?.boostedPrice ? returnFor(stake, q.boost.boostedPrice)
-        : q.betType === 'parlay' ? parlayReturn(stake, prices)
-        : returnFor(stake, combined)
-      const bet: Bet = {
+        : betReturn({ betType: q.betType, prices, combined: single ? prices[0] : q.combinedPrice, stake, boost: q.boost, stakeReturned: q.bonusBet ? q.bonusBet.stakeReturned : true })
+      const bet: LedgerBet = {
         betId: rid('B'),
         reference: rid('').slice(0, 10),
         betType: q.betType,
@@ -263,21 +351,35 @@ export class SandboxBetting implements BettingProvider {
         legs: input.legs.map((l) => ({ ...l, result: 'open' as const })),
         stake,
         price: combined,
-        potentialReturn: bonusBetUsed ? money(potentialReturn.minor - stake.minor, stake.currency) : potentialReturn,
+        potentialReturn,
         placedAt: now(),
         cashOut: { available: !bonusBetUsed && q.betType !== 'round_robin' && q.betType !== 'system' },
         bonusBetUsed,
         channel: input.channel,
+        rev: 0,
       }
-      // Key (pointing at the bet id) first, then the bet, then the money: a retry after a crash
-      // finds the bet instead of placing a second one.
-      await store.set(k.idem(c.userId, input.idempotencyKey), { betId: bet.betId, at: now() }, 86400 * 30)
-      await store.set(k.bet(c.userId, bet.betId), bet)
-      await store.push(k.bets(c.userId), bet)
-      await saveAccount(c, a)
-      if (!bonusBetUsed) await record(c.userId, 'bet', money(-stake.minor, stake.currency), `${bet.betType.replace(/_/g, ' ')}: ${bet.legs.map((l) => l.label).join(' + ')}`, bet.reference, a.cashMinor)
-      return bet
+      const receipt = shown(bet)
+      await store.commit([
+        { op: 'set', key: k.bet(c.userId, bet.betId), value: bet },
+        { op: 'push', key: k.bets(c.userId), value: receipt },
+        { op: 'set', key: k.open(c.userId), value: [...(await openBetIds(c.userId)), bet.betId] },
+        { op: 'set', key: k.account(c.userId), value: a },
+        ...(bonusBetUsed
+          ? []
+          : [
+              statementLine(c.userId, 'bet', money(-stake.minor, stake.currency), `${bet.betType.replace(/_/g, ' ')}: ${bet.legs.map((l) => l.label).join(' + ')}`, bet.reference, a.cashMinor),
+              await withStakes(c.userId, [{ at: bet.placedAt, minor: stake.minor, assistant: !!input.channel?.startsWith('assistant') }]),
+            ]),
+        { op: 'set', key: k.idem(c.userId, input.idempotencyKey), value: { betId: bet.betId, result: receipt } satisfies Done, ttlSeconds: IDEM_TTL },
+      ])
+      return receipt
     })
+  }
+
+  /** What an earlier placeBet or editBet with this key returned, if there was one. */
+  private async done(c: Caller, key: string): Promise<Bet | null> {
+    const hit = await getStore().get<Done>(k.idem(c.userId, key))
+    return hit?.result ?? (hit?.betId ? this.getBet(c, hit.betId) : null)
   }
 
   async findByIdempotencyKey(c: Caller, key: string) {
@@ -286,7 +388,13 @@ export class SandboxBetting implements BettingProvider {
   }
 
   async getBet(c: Caller, betId: string) {
-    const live = await getStore().get<Bet>(k.bet(c.userId, betId))
+    const bet = await this.record(c, betId)
+    return bet && shown(bet)
+  }
+
+  /** The bet as the ledger keeps it, revision included. */
+  private async record(c: Caller, betId: string): Promise<LedgerBet | null> {
+    const live = await getStore().get<LedgerBet>(k.bet(c.userId, betId))
     if (live || !betId.startsWith('H')) return live
     // A bet from the synthetic season: listed by listBets, so it has to be findable here too.
     const a = await getStore().get<SandboxAccount>(k.account(c.userId))
@@ -297,11 +405,13 @@ export class SandboxBetting implements BettingProvider {
     const ids = (await getStore().list<Bet>(k.bets(c.userId), 500)).map((b) => b.betId)
     const live = (await Promise.all(ids.map((id) => this.getBet(c, id)))).filter((b): b is Bet => !!b)
     const open = (b: Bet) => b.status === 'open' || b.status === 'pending' || b.status === 'partially_cashed_out'
+    // Settled is how a bet ended. A rejected bet never ran, so it is in neither.
+    const settled = (b: Bet) => b.status === 'won' || b.status === 'lost' || b.status === 'void' || b.status === 'cashed_out'
     const at = (b: Bet) => Date.parse(b.placedAt)
     // Newest first, ties broken by id, so paging never skips bets that share a timestamp.
     const newestFirst = (x: { placedAt: string; betId: string }, y: { placedAt: string; betId: string }) => Date.parse(y.placedAt) - Date.parse(x.placedAt) || (x.betId < y.betId ? 1 : x.betId > y.betId ? -1 : 0)
     return [...live, ...historyOf(c.userId, await loadAccount(c)).bets]
-      .filter((b) => (q.status === 'all' ? true : q.status === 'open' ? open(b) : !open(b)))
+      .filter((b) => (q.status === 'all' ? true : q.status === 'open' ? open(b) : settled(b)))
       .filter((b) => (!q.from || at(b) >= Date.parse(q.from)) && (!q.to || at(b) < Date.parse(q.to)))
       .filter((b) => !q.settledFrom || (!!b.settledAt && Date.parse(b.settledAt) >= Date.parse(q.settledFrom)))
       .filter((b) => !q.sport || b.legs.some((l) => l.sport === q.sport))
@@ -311,31 +421,43 @@ export class SandboxBetting implements BettingProvider {
       .slice(0, q.limit)
   }
 
-  /** bet365's Edit Bet, as one ledger operation: close the bet at its value and stake that on the kept legs. */
-  async editBet(c: Caller, input: { betId: string; removeSelectionIds: string[]; minValue?: Money; maxValue?: Money; idempotencyKey: string }): Promise<Bet> {
-    return withLock(`ledger:${c.userId}`, async () => {
+  /**
+   * bet365's Edit Bet, as one ledger operation: close the bet at its value and stake that on the
+   * kept legs. Valued and priced here, at the moment it commits, and held to every bound the
+   * customer approved: nothing is restaked on worse terms than they saw.
+   */
+  async editBet(c: Caller, input: Parameters<NonNullable<BettingProvider['editBet']>>[1]): Promise<Bet> {
+    return underLock(c.userId, async () => {
       const store = getStore()
       // The same key the edited bet is found by afterwards (findByIdempotencyKey).
-      const done = await this.findByIdempotencyKey(c, input.idempotencyKey)
+      const done = await this.done(c, input.idempotencyKey)
       if (done) return done
-      const bet = await this.getBet(c, input.betId)
+      const bet = await this.record(c, input.betId)
       if (!bet) throw new Bet365Error('NOT_FOUND', 'No bet with that id on this account.')
       const kept = bet.legs.filter((l) => !input.removeSelectionIds.includes(l.selectionId))
       if (!kept.length || kept.length === bet.legs.length) throw new Bet365Error('INVALID_COMBINATION', 'An edit removes some legs and keeps at least one.')
+      const approved = new Map(input.keptLegs.map((l) => [l.selectionId, l]))
+      if (kept.length !== approved.size || kept.some((l) => !approved.has(l.selectionId))) throw new Bet365Error('INVALID_COMBINATION', 'The legs this edit keeps are not the ones approved.')
       const { amount: value, reason } = await this.valueNow(bet)
       if (!value) throw new Bet365Error('CASH_OUT_UNAVAILABLE', reason)
-      if (input.minValue && value.minor < input.minValue.minor) throw new Bet365Error('PRICE_CHANGED', `The bet's value dropped to ${value.display}.`)
-      if (input.maxValue && value.minor > input.maxValue.minor) throw new Bet365Error('STAKE_TOO_HIGH', `The bet's value rose to ${value.display}, above the ${input.maxValue.display} this edit may stake.`)
+      if (value.minor < input.minValue.minor) throw new Bet365Error('PRICE_CHANGED', `The bet's value dropped to ${value.display}.`)
+      if (value.minor > input.maxValue.minor) throw new Bet365Error('STAKE_TOO_HIGH', `The bet's value rose to ${value.display}, above the ${input.maxValue.display} this edit may stake.`)
       const current = await this.odds.resolveSelections(kept.map((l) => l.selectionId))
       const legs = kept.map((l) => {
         const now = current.get(l.selectionId)
         if (!now || now.selection.status !== 'open' || now.market.status !== 'open') throw new Bet365Error('SELECTION_SUSPENDED', `Suspended: ${l.label}.`)
+        const was = approved.get(l.selectionId)!
+        // The same line (one that has gone has moved) at the price approved or better.
+        if (was.line !== undefined && now.selection.line !== was.line) throw new Bet365Error('PRICE_CHANGED', `The line on ${l.label} has moved since the edit was approved.`)
+        if (shorterThan(now.selection.price, was.price)) throw new Bet365Error('PRICE_CHANGED', `The price of ${l.label} has shortened since the edit was approved.`)
         return { ...l, price: now.selection.price, inPlay: now.event.status === 'in_play', result: 'open' as const }
       })
       const prices = legs.map((l) => l.price)
+      const potentialReturn = legs.length > 1 ? parlayReturn(value, prices) : returnFor(value, prices[0])
+      if (potentialReturn.minor < input.minReturn.minor) throw new Bet365Error('PRICE_CHANGED', `The edited bet would now return ${potentialReturn.display}, less than the ${input.minReturn.display} approved.`)
       const a = await loadAccount(c)
-      const closed: Bet = { ...bet, status: 'cashed_out', returned: addMoney(bet.returned ?? money(0, value.currency), value), settledAt: now(), cashOut: { available: false }, autoCashOutAt: undefined }
-      const edited: Bet = {
+      const closed: LedgerBet = { ...bet, rev: (bet.rev ?? 0) + 1, status: 'cashed_out', returned: addMoney(bet.returned ?? money(0, value.currency), value), settledAt: now(), cashOut: { available: false }, autoCashOutAt: undefined }
+      const edited: LedgerBet = {
         betId: rid('B'),
         reference: rid('').slice(0, 10),
         betType: legs.length > 1 ? 'parlay' : 'single',
@@ -343,35 +465,41 @@ export class SandboxBetting implements BettingProvider {
         legs,
         stake: value,
         price: legs.length > 1 ? parlayPrice(prices) : prices[0],
-        potentialReturn: legs.length > 1 ? parlayReturn(value, prices) : returnFor(value, prices[0]),
+        potentialReturn,
         placedAt: now(),
         cashOut: { available: true },
         bonusBetUsed: false,
         // The same money re-staked, not a new stake: it doesn't count again towards the daily allowance.
         channel: `edit:${bet.channel ?? 'bet365'}`,
+        rev: 0,
       }
-      // Key first, then both bets: a retry after a crash finds the edited bet instead of editing twice.
-      await store.set(k.idem(c.userId, input.idempotencyKey), { betId: edited.betId, at: now() }, 86400 * 30)
-      await store.set(k.bet(c.userId, bet.betId), closed)
-      await store.set(k.bet(c.userId, edited.betId), edited)
-      await store.push(k.bets(c.userId), edited)
-      await record(c.userId, 'cash_out', value, `Edit Bet: ${bet.reference} closed at its value`, bet.reference, a.cashMinor + value.minor)
-      await record(c.userId, 'bet', money(-value.minor, value.currency), `Edit Bet: ${edited.betType}: ${legs.map((l) => l.label).join(' + ')}`, edited.reference, a.cashMinor)
-      return edited
+      const receipt = shown(edited)
+      await store.commit([
+        { op: 'set', key: k.bet(c.userId, bet.betId), value: closed },
+        { op: 'set', key: k.bet(c.userId, edited.betId), value: edited },
+        { op: 'push', key: k.bets(c.userId), value: receipt },
+        { op: 'set', key: k.open(c.userId), value: [...(await openBetIds(c.userId)).filter((id) => id !== bet.betId), edited.betId] },
+        statementLine(c.userId, 'cash_out', value, `Edit Bet: ${bet.reference} closed at its value`, bet.reference, a.cashMinor + value.minor),
+        statementLine(c.userId, 'bet', money(-value.minor, value.currency), `Edit Bet: ${edited.betType}: ${legs.map((l) => l.label).join(' + ')}`, edited.reference, a.cashMinor),
+        // A wager under the customer's own limits, though not new money for the assistant allowance.
+        await withStakes(c.userId, [{ at: edited.placedAt, minor: value.minor, assistant: false }]),
+        { op: 'set', key: k.idem(c.userId, input.idempotencyKey), value: { betId: edited.betId, result: receipt } satisfies Done, ttlSeconds: IDEM_TTL },
+      ])
+      return receipt
     })
   }
 
   async setAutoCashOut(c: Caller, betId: string, target: Money | null): Promise<Bet> {
-    return withLock(`ledger:${c.userId}`, async () => {
-      const bet = await this.getBet(c, betId)
+    return underLock(c.userId, async () => {
+      const bet = await this.record(c, betId)
       if (!bet) throw new Bet365Error('NOT_FOUND', 'No bet with that id on this account.')
       if (bet.status !== 'open' && bet.status !== 'partially_cashed_out') throw new Bet365Error('CASH_OUT_UNAVAILABLE', `The bet is ${bet.status.replace(/_/g, ' ')}.`)
       if (!bet.cashOut?.available) throw new Bet365Error('CASH_OUT_UNAVAILABLE', 'Cash out is not offered on this bet.')
       if (target && target.minor >= bet.potentialReturn.minor) throw new Bet365Error('CASH_OUT_UNAVAILABLE', `The target must be below the potential return (${bet.potentialReturn.display}).`)
       // bet365 runs the rule; the development sandbox records it and does not trigger it.
-      const updated: Bet = { ...bet, autoCashOutAt: target ?? undefined }
+      const updated: LedgerBet = { ...bet, rev: (bet.rev ?? 0) + 1, autoCashOutAt: target ?? undefined }
       await getStore().set(k.bet(c.userId, bet.betId), updated)
-      return updated
+      return shown(updated)
     })
   }
 
@@ -392,48 +520,63 @@ export class SandboxBetting implements BettingProvider {
   }
 
   async getCashOutOffer(c: Caller, betId: string): Promise<CashOutOffer> {
-    const bet = await this.getBet(c, betId)
+    const bet = await this.record(c, betId)
     if (!bet) throw new Bet365Error('NOT_FOUND', 'No bet with that id on this account.')
     const { amount, reason } = await this.valueNow(bet)
     if (!amount) return { offerId: 'none', betId, available: false, partialAllowed: false, reason }
     const offer: CashOutOffer = { offerId: rid('CO'), betId, available: true, amount, partialAllowed: true, minPartialStake: money(100, bet.stake.currency), expiresAt: new Date(Date.now() + 30_000).toISOString() }
-    await getStore().set(k.offer(c.userId, offer.offerId), offer, 60)
+    // Kept with the revision of the bet it valued: once the bet changes, the offer is spent.
+    await getStore().set(k.offer(c.userId, offer.offerId), { ...offer, rev: bet.rev ?? 0 }, 60)
     return offer
   }
 
   async cashOut(c: Caller, input: { betId: string; offerId: string; amount?: Money; idempotencyKey: string }): Promise<Bet> {
-    return withLock(`ledger:${c.userId}`, async () => {
+    return underLock(c.userId, async () => {
       const store = getStore()
-      const done = await store.get<{ betId: string }>(k.idem(c.userId, `cashout:${input.idempotencyKey}`))
-      if (done) return (await this.getBet(c, done.betId))!
-      const offer = await store.get<CashOutOffer>(k.offer(c.userId, input.offerId))
-      if (!offer || offer.betId !== input.betId || !offer.amount) throw new Bet365Error('CASH_OUT_UNAVAILABLE', 'That cash out offer has expired. Get a new one with get_cash_out_offer.')
-      const bet = await this.getBet(c, input.betId)
+      const key = k.idem(c.userId, `cashout:${input.idempotencyKey}`)
+      // A replay gets this cash out's own receipt, not the bet as later cash outs have left it.
+      const done = await store.get<Done>(key)
+      if (done) return done.result ?? (await this.getBet(c, done.betId))!
+      const offer = await store.get<CashOutOffer & { rev?: number }>(k.offer(c.userId, input.offerId))
+      if (!offer || offer.betId !== input.betId || !offer.amount || !offer.expiresAt || Date.parse(offer.expiresAt) <= Date.now())
+        throw new Bet365Error('CASH_OUT_UNAVAILABLE', 'That cash out offer has expired. Get a new one with get_cash_out_offer.')
+      const bet = await this.record(c, input.betId)
       if (!bet) throw new Bet365Error('NOT_FOUND')
       if (bet.status !== 'open' && bet.status !== 'partially_cashed_out') throw new Bet365Error('CASH_OUT_UNAVAILABLE', `The bet is ${bet.status.replace(/_/g, ' ')}.`)
+      // The offer valued the bet as it was then; after any change (another cash out, an edit) it would pay for a share already paid.
+      if (offer.rev !== (bet.rev ?? 0)) throw new Bet365Error('CASH_OUT_UNAVAILABLE', 'The bet has changed since that offer. Get a new one with get_cash_out_offer.')
       const full = offer.amount.minor
       const take = input.amount ? Math.min(input.amount.minor, full) : full
-      const fraction = take / full
+      if (take < 1) throw new Bet365Error('CASH_OUT_UNAVAILABLE', 'Say how much to cash out.')
+      // Whole minor units, compared exactly: anything short of the offer leaves the rest running.
+      const partial = take < full
+      const left = (minor: number) => Math.round((minor * (full - take)) / full)
+      if (partial && left(bet.stake.minor) < 1) throw new Bet365Error('CASH_OUT_UNAVAILABLE', `That would leave no stake running. Cash out all of it (${offer.amount.display}) or take less.`)
+      const cur = bet.stake.currency
       const a = await loadAccount(c)
-      const partial = fraction < 0.999
-      const updated: Bet = {
+      const updated: LedgerBet = {
         ...bet,
+        rev: (bet.rev ?? 0) + 1,
         status: partial ? 'partially_cashed_out' : 'cashed_out',
-        returned: addMoney(bet.returned ?? money(0, bet.stake.currency), money(take, bet.stake.currency)),
-        stake: partial ? money(Math.round(bet.stake.minor * (1 - fraction)), bet.stake.currency) : bet.stake,
+        returned: addMoney(bet.returned ?? money(0, cur), money(take, cur)),
+        stake: partial ? money(left(bet.stake.minor), cur) : bet.stake,
         originalStake: partial ? (bet.originalStake ?? bet.stake) : bet.originalStake,
-        potentialReturn: partial ? money(Math.round(bet.potentialReturn.minor * (1 - fraction)), bet.stake.currency) : bet.potentialReturn,
+        potentialReturn: partial ? money(left(bet.potentialReturn.minor), cur) : bet.potentialReturn,
         settledAt: partial ? undefined : now(),
         cashOut: { available: partial },
       }
-      await store.set(k.bet(c.userId, bet.betId), updated)
-      await store.del(k.offer(c.userId, input.offerId))
       a.cashMinor += take
       a.withdrawableMinor += take
-      await saveAccount(c, a)
-      await record(c.userId, 'cash_out', money(take, bet.stake.currency), `Cash out${partial ? ' (partial)' : ''}`, bet.reference, a.cashMinor)
-      await store.set(k.idem(c.userId, `cashout:${input.idempotencyKey}`), { betId: bet.betId }, 86400 * 30)
-      return updated
+      const receipt = shown(updated)
+      await store.commit([
+        { op: 'set', key: k.bet(c.userId, bet.betId), value: updated },
+        { op: 'del', key: k.offer(c.userId, input.offerId) },
+        ...(partial ? [] : [{ op: 'set', key: k.open(c.userId), value: (await openBetIds(c.userId)).filter((id) => id !== bet.betId) } as const]),
+        { op: 'set', key: k.account(c.userId), value: a },
+        statementLine(c.userId, 'cash_out', money(take, cur), `Cash out${partial ? ' (partial)' : ''}`, bet.reference, a.cashMinor),
+        { op: 'set', key, value: { betId: bet.betId, result: receipt } satisfies Done, ttlSeconds: IDEM_TTL },
+      ])
+      return receipt
     })
   }
 }
@@ -518,8 +661,10 @@ export class SandboxPromotions implements PromotionsProvider {
     const promo = (await this.listPromotions(c, {})).find((p) => p.id === promotionId)
     if (!promo) throw new Bet365Error('NOT_FOUND', 'No promotion with that id is available to this account.')
     if (!promo.optInRequired) return promo
-    const optins = (await getStore().get<string[]>(k.optins(c.userId))) ?? []
-    await getStore().set(k.optins(c.userId), [...new Set([...optins, promotionId])])
+    await underLock(c.userId, async () => {
+      const optins = (await getStore().get<string[]>(k.optins(c.userId))) ?? []
+      await getStore().set(k.optins(c.userId), [...new Set([...optins, promotionId])])
+    })
     return { ...promo, optedIn: true }
   }
   async applyBoost(c: Caller, boostId: string, quote: Quote) {
@@ -528,20 +673,20 @@ export class SandboxPromotions implements PromotionsProvider {
       if (quote.betType !== 'single' || quote.legs.length !== 1 || quote.legs[0].selectionId !== selectionId) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'A Bet Boost applies to a single on its own selection.')
       if (quote.totalStake.minor > 5_000) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', `Bet Boost max stake is ${money(5_000, quote.totalStake.currency).display}.`)
       const boostedPrice = boostOf(quote.legs[0].price.decimal)
-      const extra = returnFor(quote.totalStake, boostedPrice).minor - quote.potentialReturn.minor
+      const slip = { betType: quote.betType, prices: [quote.legs[0].price], stake: quote.totalStake, stakeReturned: true }
+      const extra = betReturn({ ...slip, boost: { id: boostId, boostedPrice } }).minor - betReturn(slip).minor
       const format = (await new SandboxAccounts().getAccount(c)).oddsFormat
       return { id: boostId, description: `Bet Boost ${showPrice(quote.legs[0].price, format)} → ${showPrice(boostedPrice, format)}`, boostedPrice, extraReturn: money(Math.max(0, extra), quote.totalStake.currency) }
     }
-    if (boostId !== 'PROMO-PARLAY-BOOST') throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'That boost does not apply to this slip.')
+    if (boostId !== PARLAY_BOOST) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'That boost does not apply to this slip.')
     if (quote.betType !== 'parlay' || quote.legs.length < 2 || !quote.combinedPrice) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'Parlay Boost needs a parlay of 2 or more legs.')
-    // Shape from bet365's published US Parlay Boost (2.5% at 2 legs up to 100% at 20; legs shorter
-    // than -1000 don't count). bet365's promotions service supplies the real table.
-    const counted = quote.legs.filter((l) => l.price.decimal >= 1.1).length
-    if (counted < 2) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', `Parlay Boost needs 2 or more legs at ${showPrice(mkPrice(1.1), (await new SandboxAccounts().getAccount(c)).oddsFormat)} or longer.`)
-    const pct = counted === 2 ? 0.025 : counted === 3 ? 0.05 : Math.min(1, 0.1 + (counted - 4) * 0.05625)
-    const winnings = quote.potentialReturn.minor - quote.totalStake.minor
-    const extra = Math.floor(winnings * pct)
-    return { id: boostId, description: `Parlay Boost +${Math.round(pct * 100)}% on winnings`, extraReturn: money(extra, quote.totalStake.currency) }
+    const prices = quote.legs.map((l) => l.price)
+    const rate = parlayBoostRate(prices)
+    if (!rate) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', `Parlay Boost needs 2 or more legs at ${showPrice(mkPrice(1.1), (await new SandboxAccounts().getAccount(c)).oddsFormat)} or longer.`)
+    // The boost is the winnings before any bonus bet stake comes off, so it is worked out on the whole return.
+    const slip = { betType: quote.betType, prices, stake: quote.totalStake, stakeReturned: true }
+    const extra = betReturn({ ...slip, boost: { id: boostId } }).minor - betReturn(slip).minor
+    return { id: boostId, description: `Parlay Boost +${Math.round(rate / 1_000)}% on winnings`, extraReturn: money(extra, quote.totalStake.currency) }
   }
 }
 
@@ -561,10 +706,10 @@ export class SandboxSaferGambling implements SaferGamblingProvider {
   async getStatus(c: Caller): Promise<SaferGambling> {
     const s = await this.state(c)
     const a = await loadAccount(c)
-    const bets = await getStore().list<Bet>(k.bets(c.userId), 500)
+    const stakes = await stakesOf(c.userId)
     const limits = s.limits.map((l) => {
       if (l.type !== 'wager' || !l.amount) return l
-      const used = bets.filter((b) => !b.bonusBetUsed && Date.now() - Date.parse(b.placedAt) < PERIOD_MS[l.period]).reduce((t, b) => t + b.stake.minor, 0)
+      const used = stakedWithin(stakes, PERIOD_MS[l.period])
       return { ...l, used: money(used, a.currency), remaining: money(Math.max(0, l.amount.minor - used), a.currency) }
     })
     const timeOut = s.timeOutUntil && Date.parse(s.timeOutUntil) > Date.now() ? s.timeOutUntil : undefined
@@ -579,22 +724,25 @@ export class SandboxSaferGambling implements SaferGamblingProvider {
         throw new Bet365Error('LIMIT_REACHED', `This stake would go over the ${{ day: 'daily', week: 'weekly', month: 'monthly' }[l.period]} wager limit (${l.remaining.display} left).`)
   }
   async restrict(c: Caller, r: Restriction) {
-    const s = await this.state(c)
-    if (r.kind === 'reality_check') {
-      // More frequent reminders only; making them rarer happens in bet365's own app.
-      if (s.realityCheckMinutes && r.minutes > s.realityCheckMinutes) throw new Bet365Error('TIGHTEN_ONLY')
-      s.realityCheckMinutes = r.minutes
-    } else if (r.kind === 'time_out') {
-      // A new time-out never shortens one already running.
-      const until = Date.now() + r.days * 864e5
-      s.timeOutUntil = new Date(Math.max(until, s.timeOutUntil ? Date.parse(s.timeOutUntil) : 0)).toISOString()
-    } else {
-      const existing = s.limits.find((l) => l.type === r.type && l.period === r.period)
-      if (existing?.amount && r.amount.minor > existing.amount.minor)
-        throw new Bet365Error('TIGHTEN_ONLY')
-      s.limits = [...s.limits.filter((l) => l !== existing), { type: r.type, period: r.period, amount: r.amount }]
-    }
-    await getStore().set(k.safer(c.userId), s)
+    // Under the lock from a fresh read, so two restrictions at once both stick.
+    await underLock(c.userId, async () => {
+      const s = await this.state(c)
+      if (r.kind === 'reality_check') {
+        // More frequent reminders only; making them rarer happens in bet365's own app.
+        if (s.realityCheckMinutes && r.minutes > s.realityCheckMinutes) throw new Bet365Error('TIGHTEN_ONLY')
+        s.realityCheckMinutes = r.minutes
+      } else if (r.kind === 'time_out') {
+        // A new time-out never shortens one already running.
+        const until = Date.now() + r.days * 864e5
+        s.timeOutUntil = new Date(Math.max(until, s.timeOutUntil ? Date.parse(s.timeOutUntil) : 0)).toISOString()
+      } else {
+        const existing = s.limits.find((l) => l.type === r.type && l.period === r.period)
+        if (existing?.amount && r.amount.minor > existing.amount.minor)
+          throw new Bet365Error('TIGHTEN_ONLY')
+        s.limits = [...s.limits.filter((l) => l !== existing), { type: r.type, period: r.period, amount: r.amount }]
+      }
+      await getStore().set(k.safer(c.userId), s)
+    })
     return this.getStatus(c)
   }
 }

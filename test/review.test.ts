@@ -96,7 +96,7 @@ test('the statement and the activity summary agree with the bet history', async 
   assert.equal(year.staked.minor, review.staked.minor)
   assert.equal(year.returned.minor, review.returned.minor)
   assert.equal(year.betCount, review.bets)
-  assert.equal(year.deposits.minor, 4 * 15_000 + 50_000)
+  assert.equal(year.deposits.minor - year.withdrawals.minor + year.net.minor, 50_000)
 })
 
 test('a bet placed now carries what the review groups by, and a partial cash out keeps the original stake', async () => {
