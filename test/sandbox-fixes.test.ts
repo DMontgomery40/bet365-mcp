@@ -176,3 +176,16 @@ test('a daily loss limit counts stakes less returns in the day, reports what is 
   await assert.rejects(providers.saferGambling.assertCanBet(c, gbp(1_500 - lost + 1)), { code: 'LIMIT_REACHED', message: /daily loss limit/ })
   await providers.saferGambling.assertCanBet(c, gbp(1_500 - lost))
 })
+
+// ── 6. The synthetic season counts towards the customer's own wager limits ──────────────────────
+
+test("a new monthly wager limit counts the month's stakes the statement shows, synthetic season included, but the assistant allowance does not", async () => {
+  await customer('w1', 'GB', { enabled: true, perBetMinor: 10_000, perDayMinor: 50_000 }, { history: true })
+  const c = caller('w1')
+  const staked = (await providers.account.getActivitySummary(c, 'month')).staked.minor
+  assert.ok(staked > 0, 'the synthetic season has stakes in the last month')
+  const limit = (await providers.saferGambling.restrict(c, { kind: 'limit', type: 'wager', period: 'month', amount: gbp(2_000) })).limits.find((l) => l.type === 'wager')!
+  assert.equal(limit.used?.minor, staked)
+  assert.equal(limit.remaining?.minor, Math.max(0, 2_000 - staked))
+  assert.equal((await providers.account.getAssistantAllowance(c)).usedToday.minor, 0)
+})

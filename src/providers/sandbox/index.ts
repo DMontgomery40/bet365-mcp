@@ -786,7 +786,9 @@ export class SandboxSaferGambling implements SaferGamblingProvider {
   async getStatus(c: Caller): Promise<SaferGambling> {
     const s = await this.state(c)
     const a = await loadAccount(c)
-    const stakes = await stakesOf(c.userId)
+    // The synthetic season's stakes count towards the customer's own limits, as its statement shows
+    // them; not towards the assistant allowance, as none was staked through an assistant.
+    const stakes = [...(await stakesOf(c.userId)), ...historyOf(c.userId, a).bets.map((b) => ({ at: b.placedAt, minor: b.stake.minor, assistant: false }))]
     const limits = await Promise.all(s.limits.map(async (l) => {
       if ((l.type !== 'wager' && l.type !== 'loss') || !l.amount) return l
       // A loss limit counts net losses on the statement: stakes less returns in the period, so an

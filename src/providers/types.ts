@@ -263,8 +263,8 @@ export interface SaferGamblingProvider {
   getStatus(c: Caller): Promise<SaferGambling>
   /**
    * Throw SELF_EXCLUDED, TIMED_OUT or LIMIT_REACHED if this stake can't be bet now: LIMIT_REACHED
-   * when it is over what is left of a wager limit, or of a loss limit (net losses over its period:
-   * the stake could be lost). getStatus gives each such limit's `used` and `remaining`.
+   * when it is over what is left of a wager limit (every stake in its period, through any channel),
+   * or of a loss limit (net losses over its period: the stake could be lost). getStatus gives each such limit's `used` and `remaining`.
    */
   assertCanBet(c: Caller, stake: Money): Promise<void>
   /**
