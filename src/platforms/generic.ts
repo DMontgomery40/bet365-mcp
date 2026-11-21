@@ -5,7 +5,7 @@
 // client's word on cards (`cardMode: 'negotiate'`, as `/mcp/claude` and `/mcp/grok` do): a
 // 2026-07-28 request whose capabilities leave out `io.modelcontextprotocol/ui` gets no card
 // metadata (`src/server.ts`, `buildServer`). The result size limit copies Claude's documented
-// number; MCP itself sets none. What each lab does differently: docs/per-lab.md.
+// number. What each lab does differently: docs/per-lab.md.
 // - MCP specification (2026-07-28): https://modelcontextprotocol.io/specification/2026-07-28
 // - MCP Apps overview: https://modelcontextprotocol.io/extensions/apps/overview
 // - MCP Inspector: https://modelcontextprotocol.io/docs/2026-07-28/tools/inspector
