@@ -23,7 +23,7 @@ const PERIODLY = { day: 'daily', week: 'weekly', month: 'monthly' } as const
 const titleCase = (s: string) => s[0].toUpperCase() + s.slice(1)
 
 export const getBalance = defineTool({
-  name: 'get_balance',
+  name: 'get_balance', group: 'Account',
   title: 'Balance and account',
   guide: {
     returns:
@@ -59,7 +59,7 @@ export const getBalance = defineTool({
 })
 
 export const listPromotions = defineTool({
-  name: 'list_promotions',
+  name: 'list_promotions', group: 'Promotions',
   title: 'Promotions and bonus bets',
   guide: {
     returns: "bet365 promotions, boosts and the customer's bonus bets, with their key terms",
@@ -96,7 +96,7 @@ export const listPromotions = defineTool({
 })
 
 export const optInPromotion = defineTool({
-  name: 'opt_in_promotion',
+  name: 'opt_in_promotion', group: 'Promotions',
   title: 'Opt in to a promotion',
   guide: {
     returns: 'Opts the customer in to a promotion that needs it, once they agree to its terms on a form or on bet365',
@@ -147,7 +147,7 @@ export const optInPromotion = defineTool({
 })
 
 export const getSaferGambling = defineTool({
-  name: 'get_safer_gambling_status',
+  name: 'get_safer_gambling_status', group: 'Safer gambling',
   title: 'Safer gambling',
   guide: {
     returns: "The customer's safer gambling settings on bet365: deposit, loss and wager limits and what is left of them, any time-out or self-exclusion, the reality check setting, and where to get help",
@@ -171,7 +171,7 @@ export const getSaferGambling = defineTool({
 })
 
 export const setSaferGamblingLimit = defineTool({
-  name: 'set_safer_gambling_limit',
+  name: 'set_safer_gambling_limit', group: 'Safer gambling',
   title: 'Lower a limit or take a break',
   guide: {
     returns: "Lowers a deposit, loss or wager limit, starts a time-out, or tightens or pauses the customer's assistant allowance on bet365",
@@ -225,7 +225,7 @@ export const setSaferGamblingLimit = defineTool({
 })
 
 export const getAccountProfile = defineTool({
-  name: 'get_account_profile',
+  name: 'get_account_profile', group: 'Account',
   title: 'Account details',
   guide: {
     returns: "The customer's bet365 account details: status, verification, where it's registered, currency, odds format and time zone",
@@ -247,7 +247,7 @@ export const getAccountProfile = defineTool({
 })
 
 export const getAssistantAllowance = defineTool({
-  name: 'get_assistant_allowance',
+  name: 'get_assistant_allowance', group: 'Account',
   title: 'Assistant allowance',
   guide: {
     returns: 'What the customer lets assistants do, set in bet365: whether betting through assistants is on, the per-slip and per-day limits, in-play, and bet types',
@@ -271,7 +271,7 @@ export const getAssistantAllowance = defineTool({
 })
 
 export const getTransactions = defineTool({
-  name: 'get_transactions',
+  name: 'get_transactions', group: 'Account',
   title: 'Account statement',
   guide: {
     returns: "The customer's account statement on bet365, newest first: deposits, withdrawals, stakes, winnings and cash outs",
@@ -295,7 +295,7 @@ export const getTransactions = defineTool({
 })
 
 export const getActivitySummary = defineTool({
-  name: 'get_activity_summary',
+  name: 'get_activity_summary', group: 'Account',
   title: 'Activity summary',
   guide: {
     returns: 'How much the customer has staked, won back, deposited and withdrawn on bet365 over a day, week, month or year, and where that leaves them',
@@ -318,7 +318,7 @@ export const getActivitySummary = defineTool({
 })
 
 export const getLocationStatus = defineTool({
-  name: 'get_location_status',
+  name: 'get_location_status', group: 'Account',
   title: 'Location check',
   guide: {
     returns: 'Whether bet365 has verified where the customer is, which betting needs in places like US states',
@@ -342,7 +342,7 @@ export const getLocationStatus = defineTool({
 })
 
 export const setOddsFormat = defineTool({
-  name: 'set_odds_format',
+  name: 'set_odds_format', group: 'Account',
   title: 'Odds format',
   guide: {
     returns: "Changes how odds are shown on the customer's account: American (+150), decimal (2.50) or fractional (6/4)",
@@ -363,7 +363,7 @@ export const setOddsFormat = defineTool({
 })
 
 export const getPromotionTerms = defineTool({
-  name: 'get_promotion_terms',
+  name: 'get_promotion_terms', group: 'Promotions',
   title: 'Promotion terms',
   guide: {
     returns: "The full terms of one promotion: eligibility, minimum odds, maximum stake, expiry, and a link to bet365's full terms",
@@ -390,7 +390,7 @@ export const getPromotionTerms = defineTool({
 })
 
 export const listBonusBets = defineTool({
-  name: 'list_bonus_bets',
+  name: 'list_bonus_bets', group: 'Promotions',
   title: 'Bonus bets',
   guide: {
     returns: "The customer's unused bonus bets (bet credits): amount, expiry, minimum odds and what they can be used on",
@@ -414,7 +414,7 @@ export const listBonusBets = defineTool({
 })
 
 export const setRealityCheck = defineTool({
-  name: 'set_reality_check',
+  name: 'set_reality_check', group: 'Safer gambling',
   title: 'Reality check reminders',
   guide: {
     returns: 'Sets how often bet365 reminds the customer of time spent and money staked, every so many minutes',
@@ -437,7 +437,7 @@ export const setRealityCheck = defineTool({
 })
 
 export const getSelfExclusionOptions = defineTool({
-  name: 'get_self_exclusion_options',
+  name: 'get_self_exclusion_options', group: 'Safer gambling',
   title: 'Self-exclusion',
   guide: {
     returns: "How the customer can self-exclude from bet365, and from gambling more widely where there's a national scheme, with links and help lines",
@@ -473,7 +473,7 @@ export const getSelfExclusionOptions = defineTool({
 })
 
 export const stopSuggestions = defineTool({
-  name: 'stop_suggestions',
+  name: 'stop_suggestions', group: 'Account',
   title: 'Stop suggestions',
   guide: {
     returns: "Stops the assistant's occasional offers of extra help with bet365, such as a review of past bets or a check of team news, for this customer",

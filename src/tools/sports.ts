@@ -17,7 +17,7 @@ const SportText = z.string().max(40).optional().describe('Any sport, as the cust
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const
 
 export const listSports = defineTool({
-  name: 'list_sports',
+  name: 'list_sports', group: 'Sports and odds',
   title: 'Sports and competitions',
   guide: {
     returns: 'Every sport bet365 covers, with its competitions and how many games are open and live in each right now',
@@ -54,7 +54,7 @@ export const listSports = defineTool({
 })
 
 export const getLiveScores = defineTool({
-  name: 'get_live_scores',
+  name: 'get_live_scores', group: 'Sports and odds',
   title: 'Live scores',
   guide: {
     returns: 'Live scores for games in play right now on bet365: each game, its competition, the score and the game clock where available',
@@ -80,7 +80,7 @@ export const getLiveScores = defineTool({
 })
 
 export const searchMarkets = defineTool({
-  name: 'search_markets',
+  name: 'search_markets', group: 'Sports and odds',
   title: 'Search markets',
   guide: {
     returns: 'Specific bets on upcoming games on bet365, found by what they are, with odds: anytime touchdown, first goalscorer, over 2.5 goals, both teams to score, receiving yards and so on',
@@ -123,7 +123,7 @@ export const searchMarkets = defineTool({
 })
 
 export const getFutures = defineTool({
-  name: 'get_futures',
+  name: 'get_futures', group: 'Sports and odds',
   title: 'Futures and outrights',
   guide: {
     returns: 'Outright odds on bet365 for who wins a championship, league, tournament or award, top scorer and the like',
@@ -152,7 +152,7 @@ export const getFutures = defineTool({
 })
 
 export const getPriceHistory = defineTool({
-  name: 'get_price_history',
+  name: 'get_price_history', group: 'Sports and odds',
   title: 'Price history',
   guide: {
     returns: "How one selection's price on bet365 has moved: shortened, drifted or held, from what to what, since when",
@@ -184,7 +184,7 @@ export const getPriceHistory = defineTool({
 })
 
 export const getAlternateLines = defineTool({
-  name: 'get_alternate_lines',
+  name: 'get_alternate_lines', group: 'Sports and odds',
   title: 'Alternate lines',
   guide: {
     returns: 'Every alternate spread (handicap) or total (over/under) bet365 offers on one game, not just the main line, with odds',
@@ -214,7 +214,7 @@ export const getAlternateLines = defineTool({
 })
 
 export const getBetBoosts = defineTool({
-  name: 'get_bet_boosts',
+  name: 'get_bet_boosts', group: 'Sports and odds',
   title: 'Bet boosts',
   guide: {
     returns: 'Boosted prices on bet365 right now: the selection, its usual price and the boosted price',
@@ -252,7 +252,7 @@ const racing = (ctx: ToolContext) => {
 }
 
 export const listRaceMeetings = defineTool({
-  name: 'list_race_meetings',
+  name: 'list_race_meetings', group: 'Sports and odds',
   title: 'Race meetings',
   guide: {
     returns: "Horse and greyhound race meetings for today or a given day, with each race's off time and race id",
@@ -275,7 +275,7 @@ export const listRaceMeetings = defineTool({
 })
 
 export const getRacecard = defineTool({
-  name: 'get_racecard',
+  name: 'get_racecard', group: 'Sports and odds',
   title: 'Racecard',
   guide: {
     returns: "One race's card on bet365: the runners and their numbers, jockeys, trainers, form, fixed odds, non-runners and each-way terms, with the off time",
@@ -311,7 +311,7 @@ export const getRacecard = defineTool({
 })
 
 export const convertOdds = defineTool({
-  name: 'convert_odds',
+  name: 'convert_odds', group: 'Sports and odds',
   title: 'Convert odds',
   guide: {
     returns: 'The same odds in American (+150 / -120), decimal (2.50) and fractional (6/4) form, with the implied probability',
@@ -332,7 +332,7 @@ export const convertOdds = defineTool({
 })
 
 export const calculateReturns = defineTool({
-  name: 'calculate_returns',
+  name: 'calculate_returns', group: 'Sports and odds',
   title: 'Returns calculator',
   guide: {
     returns: 'What a stake would return, and the profit, at given odds, for a single or a parlay (accumulator) of independent legs',

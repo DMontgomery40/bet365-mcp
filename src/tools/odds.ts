@@ -47,7 +47,7 @@ async function findEvent(ctx: ToolContext, args: { eventId?: string; team?: stri
 }
 
 export const searchEvents = defineTool({
-  name: 'search_events',
+  name: 'search_events', group: 'Sports and odds',
   title: 'Search events',
   guide: {
     returns:
@@ -107,7 +107,7 @@ export const searchEvents = defineTool({
 })
 
 export const getEventMarkets = defineTool({
-  name: 'get_event_markets',
+  name: 'get_event_markets', group: 'Sports and odds',
   title: 'Get event odds',
   guide: {
     returns:
@@ -191,7 +191,7 @@ export const getEventMarkets = defineTool({
 })
 
 export const getPlayerProps = defineTool({
-  name: 'get_player_props',
+  name: 'get_player_props', group: 'Sports and odds',
   title: 'Get player props',
   guide: {
     returns:

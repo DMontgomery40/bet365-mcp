@@ -40,26 +40,6 @@ const pkg = JSON.parse(read('package.json'))
 
 // ── Tools ─────────────────────────────────────────────────────────────────────────────────────
 
-/** Group headings are the comments in TOOLS (`// Sports and odds` ...), read from the source. */
-function toolGroups(): Map<string, string> {
-  const src = read('src/tools/index.ts')
-  const body = src.slice(src.indexOf('export const TOOLS'))
-  const exportName = new Map<string, string>()
-  for (const file of readdirSync(join(ROOT, 'src/tools')).filter((f) => f.endsWith('.ts'))) {
-    const text = read(`src/tools/${file}`)
-    for (const m of text.matchAll(/export const (\w+) = defineTool\(\{\s*name: '([a-z_]+)'/g)) exportName.set(m[1], m[2])
-  }
-  const groups = new Map<string, string>()
-  let group = ''
-  for (const line of body.split('\n')) {
-    const heading = /^\s*\/\/\s*(.+?)\s*$/.exec(line)
-    if (heading) group = heading[1]
-    const item = /^\s*(\w+),\s*$/.exec(line)
-    if (item && exportName.has(item[1])) groups.set(exportName.get(item[1])!, group)
-  }
-  return groups
-}
-
 /** Which file defines each tool. */
 function toolFiles(): Map<string, string> {
   const files = new Map<string, string>()
@@ -126,7 +106,6 @@ function extraScopeRules(def: (typeof TOOLS)[number]) {
   return rules
 }
 
-const groups = toolGroups()
 const files = toolFiles()
 const platformOrder = ['generic', 'claude', 'chatgpt', 'grok'] as const
 const endpointOf = (id: string) => (id === 'generic' ? '/mcp' : `/mcp/${id}`)
@@ -142,7 +121,7 @@ const listedOn = (def: (typeof TOOLS)[number], id: (typeof platformOrder)[number
 const tools = TOOLS.map((def) => ({
   name: def.name,
   title: def.title,
-  group: groups.get(def.name) ?? 'Other',
+  group: def.group,
   file: files.get(def.name),
   // What /mcp serves; `served` has every endpoint's text, rendered from `guide` by each profile.
   description: describeTool(PLATFORMS.generic, def),

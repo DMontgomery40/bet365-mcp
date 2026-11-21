@@ -55,7 +55,7 @@ const STEPS: Record<Need, (ctx: { signedIn: boolean; helpline: string }) => stri
 }
 
 export const gamblingHarmSupport = defineTool({
-  name: 'gambling_harm_support',
+  name: 'gambling_harm_support', group: 'Safer gambling',
   title: 'Gambling harm support',
   guide: {
     returns:

@@ -83,7 +83,7 @@ const sameAlert = (a: Alert, b: NewAlert) =>
   a.amount?.minor === b.amount?.minor && a.minutesBefore === b.minutesBefore && (a.price && b.price ? decimalOf(a.price) === decimalOf(b.price) : !a.price && !b.price)
 
 export const createAlert = defineTool({
-  name: 'create_alert',
+  name: 'create_alert', group: 'Alerts',
   title: 'Set an alert',
   guide: {
     returns:
@@ -196,7 +196,7 @@ export const createAlert = defineTool({
 })
 
 export const listAlerts = defineTool({
-  name: 'list_alerts',
+  name: 'list_alerts', group: 'Alerts',
   title: 'Alerts',
   guide: {
     returns: "The customer's alerts on bet365: those waiting, those that have triggered since a given time (default the last 7 days), and which kinds they may set",
@@ -243,7 +243,7 @@ export const listAlerts = defineTool({
 })
 
 export const deleteAlert = defineTool({
-  name: 'delete_alert',
+  name: 'delete_alert', group: 'Alerts',
   title: 'Remove an alert',
   guide: {
     returns: "Removes one of the customer's alerts",

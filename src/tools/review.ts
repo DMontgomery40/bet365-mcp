@@ -135,7 +135,7 @@ export function parseDay(text: string | undefined, name: string, timeZone: strin
 }
 
 export const getBettingReview = defineTool({
-  name: 'get_betting_review',
+  name: 'get_betting_review', group: 'Betting',
   title: 'Betting review',
   guide: {
     returns:

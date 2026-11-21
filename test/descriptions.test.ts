@@ -10,7 +10,6 @@ import { PLATFORMS, call, customer, handleMcp, reset, tokenFor, type Profile } f
 import { TOOLS, toolByName } from '../src/tools'
 import { describeTool } from '../src/tools/define'
 import { RULES, SPORTS_SEQUENCE, CATEGORIES } from '../src/platforms/text'
-import { PROMOTION_TOOLS } from '../src/platforms/tools'
 import { ALL_SCOPES } from '../src/auth/scopes'
 import { defaultResourceFor } from '../src/auth/devServer'
 
@@ -127,7 +126,7 @@ test('no description or instruction served on any endpoint uses wording a lab re
       for (const [what, re] of REFUSED) assert.doesNotMatch(text, re, `${id} ${name}: ${what}`)
       // Instructions name promotions once, in the rule that keeps them out of the conversation.
       if (name === 'instructions') assert.doesNotMatch(text.replace('bring up promotions only if asked', ''), PROMOTIONAL, `${id} instructions`)
-      else if (!(PROMOTION_TOOLS as readonly string[]).includes(name) && name !== 'get_bet_boosts') assert.doesNotMatch(text, PROMOTIONAL, `${id} ${name}: promotional terms`)
+      else if (toolByName(name)?.group !== 'Promotions' && name !== 'get_bet_boosts') assert.doesNotMatch(text, PROMOTIONAL, `${id} ${name}: promotional terms`)
     }
   }
 })

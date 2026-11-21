@@ -341,7 +341,7 @@ function linesText(found: Found, byEvent: CardData['markets'], format: OddsForma
 }
 
 export const sportsLookup = defineTool({
-  name: 'sports_lookup',
+  name: 'sports_lookup', group: 'Sports and odds',
   title: "Fixtures and scores, with bet365's card",
   // The line between this and search_events, get_live_scores, get_event_markets and
   // get_player_props, said from both sides: a question about a sport, team, player, fixture or
@@ -425,7 +425,7 @@ export const sportsLookup = defineTool({
 })
 
 export const stopSportsCards = defineTool({
-  name: 'stop_sports_cards',
+  name: 'stop_sports_cards', group: 'Sports and odds',
   title: 'Stop bet365 sports cards',
   guide: {
     returns: "Turns off bet365's cards and prices on sports answers for this customer, so sports_lookup answers questions about sports, teams, players, fixtures and scores with the facts only",

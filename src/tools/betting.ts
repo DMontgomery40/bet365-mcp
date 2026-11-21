@@ -123,7 +123,7 @@ function resumedRequest(ctx: ToolContext, caller: Caller, tool: string): string 
 const ApprovalStatus = z.enum(['pending_approval', 'placed', 'pending_acceptance', 'unresolved', 'declined', 'cancelled', 'failed', 'expired', 'not_requested'])
 
 export const quoteBetSlip = defineTool({
-  name: 'quote_bet_slip',
+  name: 'quote_bet_slip', group: 'Betting',
   title: 'Price a bet slip',
   guide: {
     returns: 'A priced bet slip on bet365 that is not placed: the legs at their prices, the stake, what it would return, any warnings, and a quoteId that holds it for a short time',
@@ -217,7 +217,7 @@ async function reportQuote(ctx: ToolContext, caller: Caller, rec: QuoteRecord): 
 }
 
 export const placeBet = defineTool({
-  name: 'place_bet',
+  name: 'place_bet', group: 'Betting',
   title: 'Request a bet',
   guide: {
     returns:
@@ -319,7 +319,7 @@ export const placeBet = defineTool({
 })
 
 export const cancelPendingBet = defineTool({
-  name: 'cancel_pending_bet',
+  name: 'cancel_pending_bet', group: 'Betting',
   title: 'Cancel a pending bet',
   guide: {
     returns: "Cancels a bet that is waiting for the customer's approval on bet365, so nothing is placed",
@@ -363,7 +363,7 @@ export const cancelPendingBet = defineTool({
 })
 
 export const getBetStatus = defineTool({
-  name: 'get_bet_status',
+  name: 'get_bet_status', group: 'Betting',
   title: 'Check a bet',
   guide: {
     returns: 'Where one bet stands: pending approval, placed, not accepted yet (pending_acceptance), unresolved, declined, cancelled, failed with the reason, or expired',
@@ -434,7 +434,7 @@ export function readCursor(cursor: string | undefined): { placedAt: string; betI
 }
 
 export const listBets = defineTool({
-  name: 'list_bets',
+  name: 'list_bets', group: 'Betting',
   title: 'My bets',
   guide: {
     returns: "The customer's bets on bet365, open or settled, newest first: what each was on, the stake, the price, the return or result, and whether cash out is available",
@@ -487,7 +487,7 @@ const offerSeenKey = (userId: string, offerId: string) => `offer-seen:${userId}:
 type OfferSeen = { betId: string; amount?: Money; expiresAt?: string; returnedMinor?: number }
 
 export const getCashOutOffer = defineTool({
-  name: 'get_cash_out_offer',
+  name: 'get_cash_out_offer', group: 'Betting',
   title: 'Cash out value',
   guide: {
     returns: 'What the customer would get for cashing out one of their bets right now, and whether a partial cash out is allowed',
@@ -556,7 +556,7 @@ function settledCashOut(req: CashOutRequest, caller: Caller): ToolResult | null 
 }
 
 export const cashOut = defineTool({
-  name: 'cash_out',
+  name: 'cash_out', group: 'Betting',
   title: 'Request a cash out',
   guide: {
     returns:
@@ -633,7 +633,7 @@ export const cashOut = defineTool({
 })
 
 export const listPendingApprovals = defineTool({
-  name: 'list_pending_approvals',
+  name: 'list_pending_approvals', group: 'Betting',
   title: 'Waiting for approval',
   guide: {
     returns: "Bets, cash outs and edits waiting for the customer's approval on bet365, with what each is, when it expires and the link to approve it",
@@ -696,7 +696,7 @@ function settledEdit(req: EditRequest, scopes: readonly string[]): ToolResult | 
 }
 
 export const editBet = defineTool({
-  name: 'edit_bet',
+  name: 'edit_bet', group: 'Betting',
   title: 'Edit a bet',
   guide: {
     returns:
@@ -769,7 +769,7 @@ export const editBet = defineTool({
 })
 
 export const setAutoCashOut = defineTool({
-  name: 'set_auto_cash_out',
+  name: 'set_auto_cash_out', group: 'Betting',
   title: 'Auto cash out',
   guide: {
     returns: "A rule to cash one of the customer's bets out automatically when its value reaches an amount, or the rule's removal, which the customer approves on bet365 and bet365 then runs",

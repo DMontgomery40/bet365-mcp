@@ -106,8 +106,12 @@ export interface ToolGuide {
   next?: string
 }
 
+/** The headings tools are listed under, in `TOOLS` (`./index.ts`) and the engineering guide. */
+export type ToolGroup = 'Sports and odds' | 'Betting' | 'Account' | 'Alerts' | 'Promotions' | 'Safer gambling'
+
 export interface ToolDef<I extends z.ZodObject = z.ZodObject> {
   name: string
+  group: ToolGroup
   title: string
   /** The description's parts, rendered per lab by the profile's `describe`. */
   guide: ToolGuide
