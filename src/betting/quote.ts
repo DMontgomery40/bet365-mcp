@@ -401,21 +401,32 @@ export async function buildQuote(caller: Caller | null, req: QuoteRequest, p: Pr
  * One decision per quote: the first of execute, cancel or decline wins, atomically, so a cancel
  * can't race a placement and a placed bet can't later be reported as cancelled. `failed` is set
  * when an approval was refused for good.
+ *
+ * An approval under way holds `executing <request id>`, and only for as long as a request can run
+ * (`APPROVAL_CLAIM_SECONDS`): one killed part way, as a serverless function is at its time limit,
+ * lets go by itself, and the quote is back to waiting for approval. The request id says which
+ * approval holds it, so one that has lost it neither places the bet nor settles the quote.
  */
 type Claim = 'executing' | 'cancelled' | 'declined' | 'failed'
+/** The longest an approval request runs (`maxDuration` in app/confirm/[quoteId]/route.ts), and a margin. */
+export const APPROVAL_CLAIM_SECONDS = 75
 const claimKey = (quoteId: string) => `quote-claim:${quoteId}`
-export async function claimQuote(quoteId: string, claim: Claim): Promise<{ ok: true } | { ok: false; current: Claim | null }> {
-  if (await getStore().setIfAbsent(claimKey(quoteId), claim, QUOTE_RECORD_TTL)) return { ok: true }
-  return { ok: false, current: await getStore().get<Claim>(claimKey(quoteId)) }
+const claimOf = (held: string | null): Claim | null => (held?.startsWith('executing') ? 'executing' : (held as Claim | null))
+const heldClaim = (quoteId: string) => getStore().get<string>(claimKey(quoteId))
+export async function claimQuote(quoteId: string, claim: Claim): Promise<{ ok: true; held: string } | { ok: false; current: Claim | null }> {
+  const held = claim === 'executing' ? `executing ${crypto.randomUUID()}` : claim
+  if (await getStore().setIfAbsent(claimKey(quoteId), held, claim === 'executing' ? APPROVAL_CLAIM_SECONDS : QUOTE_RECORD_TTL)) return { ok: true, held }
+  return { ok: false, current: claimOf(await heldClaim(quoteId)) }
 }
-const releaseClaim = (quoteId: string) => getStore().del(claimKey(quoteId))
+/** Let go of an approval's claim, unless another approval holds it now. */
+const releaseClaim = (quoteId: string, held: string) => getStore().delIfEquals(claimKey(quoteId), held)
 
 /**
  * Whether the customer has pressed Approve on this quote at least once: one is under way (its claim
  * is held), one reached bet365, or one didn't go through. From then on what they approved under,
  * such as the price-change policy, stays as it was.
  */
-export const approvalTried = async (rec: QuoteRecord) => !!rec.attempted || !!rec.failure || (await getStore().get<Claim>(claimKey(rec.quote.quoteId))) === 'executing'
+export const approvalTried = async (rec: QuoteRecord) => !!rec.attempted || !!rec.failure || claimOf(await heldClaim(rec.quote.quoteId)) === 'executing'
 
 /**
  * What an error from an approval means, in one place for bets, cash outs and edits.
@@ -423,10 +434,13 @@ export const approvalTried = async (rec: QuoteRecord) => !!rec.attempted || !!re
  *    never heard (a timeout, a fault); 'decided' when another request already settled the matter.
  *  - `final`: the request is finished and has to be started again. Otherwise the same request can
  *    still be approved, which repeats the same call with the same idempotency key.
+ *  - `retry`: turned away before anything was tried, so there is nothing to record and the same
+ *    approval link can be used again: busy with another request for the account (`withLock`).
  */
-export function outcomeOf(e: unknown): { happened: 'no' | 'unknown' | 'decided'; final: boolean } {
+export function outcomeOf(e: unknown): { happened: 'no' | 'unknown' | 'decided'; final: boolean; retry?: true } {
   if (!isBet365Error(e) || e.code === 'UPSTREAM_UNAVAILABLE') return { happened: 'unknown', final: false }
   if (e.code === 'DUPLICATE_REQUEST') return { happened: 'decided', final: false }
+  if (e.code === 'RATE_LIMITED') return { happened: 'no', final: false, retry: true }
   // Nothing about the request itself was wrong: a location check to do, or a service not connected.
   if (e.code === 'LOCATION_REQUIRED' || e.code === 'NOT_WIRED') return { happened: 'no', final: false }
   return { happened: 'no', final: true }
@@ -469,28 +483,40 @@ export async function executeQuote(quoteId: string, caller: Caller, p: Providers
   const first = await recoverPlacement(caller, loaded, p)
   if (first.betId) return (await p.betting.getBet(caller, first.betId))!
   const claim = await claimQuote(quoteId, 'executing')
+  let held = claim.ok ? claim.held : ''
   if (!claim.ok) {
     const latest = await loadQuote(quoteId)
     const again = latest && (await recoverPlacement(caller, latest, p))
     if (again?.betId) return (await p.betting.getBet(caller, again.betId))!
     if (claim.current === 'cancelled' || claim.current === 'declined') throw new Bet365Error('CONFIRMATION_DECLINED', `This bet was ${claim.current}.`)
     if (claim.current === 'failed') throw new Bet365Error('QUOTE_EXPIRED', AGAIN)
-    throw new Bet365Error('DUPLICATE_REQUEST', 'This bet is already being placed. Check it with get_bet_status.')
+    // An approval that reached bet365 and was never answered is repeated now, as a cash out is:
+    // the same call with the same key, which bet365 can't act on twice. This request takes the
+    // claim over from the one that went quiet (killed, most likely).
+    if (!again || quoteState(again) !== 'unresolved') throw new Bet365Error('DUPLICATE_REQUEST', 'This bet is already being placed. Check it with get_bet_status.')
+    held = `executing ${crypto.randomUUID()}`
+    await getStore().set(claimKey(quoteId), held, APPROVAL_CLAIM_SECONDS)
   }
   try {
     // One placement at a time per customer, so two approvals can't both fit under one allowance.
-    return await withLock(`place:${caller.userId}`, () => placeClaimed(quoteId, caller, p))
+    return await withLock(`place:${caller.userId}`, () => placeClaimed(quoteId, caller, p, held))
   } catch (e) {
+    // Only the approval that still holds the claim settles the quote. One that lost it (it ran
+    // past APPROVAL_CLAIM_SECONDS, and the quote was cancelled or approved again since) leaves
+    // that to whoever holds it now.
+    if ((await heldClaim(quoteId).catch(() => null)) !== held) throw e
     // Keep the reason where get_bet_status can find it, and settle the quote: a definite refusal
     // finishes it; a fault that says nothing about the bet leaves it approvable (and, once the
-    // request has reached bet365, unresolved: see quoteState).
-    const { final } = outcomeOf(e)
-    await bookkeeping('record a failed approval', async () => {
-      const failure = { at: new Date().toISOString(), code: isBet365Error(e) ? e.code : ('UPSTREAM_UNAVAILABLE' as const), message: isBet365Error(e) ? e.message : 'bet365 did not answer.', final }
-      const { changed } = await updateQuote(quoteId, (rec) => (rec.betId ? null : { ...rec, failure, quote: final ? { ...rec.quote, status: 'rejected' } : rec.quote }))
-      if (changed) await audit(caller, 'bet_approval_failed', { quoteId, code: failure.code, final })
-    })
-    await bookkeeping('settle the claim', () => (final ? getStore().set(claimKey(quoteId), 'failed' satisfies Claim, QUOTE_RECORD_TTL) : releaseClaim(quoteId)))
+    // request has reached bet365, unresolved: see quoteState). Turned away before anything was
+    // tried (`retry`), there is nothing to keep.
+    const { final, retry } = outcomeOf(e)
+    if (!retry)
+      await bookkeeping('record a failed approval', async () => {
+        const failure = { at: new Date().toISOString(), code: isBet365Error(e) ? e.code : ('UPSTREAM_UNAVAILABLE' as const), message: isBet365Error(e) ? e.message : 'bet365 did not answer.', final }
+        const { changed } = await updateQuote(quoteId, (rec) => (rec.betId ? null : { ...rec, failure, quote: final ? { ...rec.quote, status: 'rejected' } : rec.quote }))
+        if (changed) await audit(caller, 'bet_approval_failed', { quoteId, code: failure.code, final })
+      })
+    await bookkeeping('settle the claim', () => (final ? getStore().set(claimKey(quoteId), 'failed' satisfies Claim, QUOTE_RECORD_TTL) : releaseClaim(quoteId, held)))
     throw e
   }
 }
@@ -524,8 +550,10 @@ export async function repriceSameGame(caller: Caller, rec: QuoteRecord, rs: Reso
   return { ...now, move: worse ? 'worse' : same ? 'same' : 'better' }
 }
 
-async function placeClaimed(quoteId: string, caller: Caller, p: Providers): Promise<Bet> {
+async function placeClaimed(quoteId: string, caller: Caller, p: Providers, held: string): Promise<Bet> {
   const rec = (await loadQuote(quoteId))!
+  // Another approval repeating a lost one may have placed it while this one waited for the lock.
+  if (rec.betId) return (await p.betting.getBet(caller, rec.betId))!
   let legs: Awaited<ReturnType<typeof recheckLegs>>
   /** The slip as it is placed: as quoted, or a same game parlay at a better price bet365 gives now. */
   let quote = rec.quote
@@ -583,8 +611,14 @@ async function placeClaimed(quoteId: string, caller: Caller, p: Providers): Prom
 
   const key = rec.pending!.idempotencyKey
   // Written before bet365 is asked: if this can't be recorded, nothing is placed. Afterwards the
-  // bet may exist whatever happens to the answer, and every later check looks for it first.
-  await updateQuote(quoteId, (fresh) => (fresh.betId ? null : { ...fresh, attempted: true }))
+  // bet may exist whatever happens to the answer, and every later check looks for it first. Only
+  // the approval holding the claim goes on, checked under the quote's lock, which a cancel or a
+  // decline also takes: one that ran past its claim may find the quote cancelled since.
+  await updateQuote(quoteId, async (fresh) => {
+    if (fresh.betId) return null
+    if ((await heldClaim(quoteId)) !== held) throw new Bet365Error('DUPLICATE_REQUEST', 'This approval took too long and another request has this bet now, so nothing was placed by this one. Check it with get_bet_status.')
+    return fresh.attempted ? null : { ...fresh, attempted: true }
+  })
   let bet: Bet
   try {
     bet = await p.betting.placeBet(caller, { quote, legs: legs.map((l) => l.leg), idempotencyKey: key, channel: rec.pending!.channel })

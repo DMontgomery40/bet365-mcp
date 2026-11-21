@@ -1,6 +1,7 @@
 // Small key-value store for quotes, idempotency keys, confirmations and the development ledger.
 // Serverless functions don't share memory, so production (and any shared dev deploy) uses Redis
 // over an approved Redis REST API. Memory is for local runs and tests.
+import { Bet365Error } from '../canonical/errors'
 
 /** One write in a `commit`. */
 export type StoreWrite =
@@ -209,6 +210,8 @@ export function useMemoryStore() {
  *
  * The lock expires after `ttlSeconds` so a holder that dies can't keep it, and is renewed every
  * third of that while `fn` runs, so slow work doesn't lose it while still believing it holds it.
+ * Still held by another request after about five seconds, it gives up without running `fn`:
+ * RATE_LIMITED, which says nothing was done and to try again.
  */
 export async function withLock<T>(key: string, fn: () => Promise<T>, ttlSeconds = 15): Promise<T> {
   const store = getStore()
@@ -240,10 +243,12 @@ export async function withLock<T>(key: string, fn: () => Promise<T>, ttlSeconds 
       } finally {
         done = true
         clearTimeout(timer)
-        await store.delIfEquals(lock, owner) // never release a lock someone else now holds
+        // Never release a lock someone else now holds. A release that fails leaves the lock to
+        // expire after `ttlSeconds`; it must not replace what `fn` returned or threw.
+        await store.delIfEquals(lock, owner).catch((e) => console.error(`[bet365-mcp] could not release the lock ${lock}`, e))
       }
     }
     await new Promise((r) => setTimeout(r, 100))
   }
-  throw new Error('busy: try again')
+  throw new Bet365Error('RATE_LIMITED', 'Another request for this account is still going through, so nothing was done. Try again in a moment.')
 }

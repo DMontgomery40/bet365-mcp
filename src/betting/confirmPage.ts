@@ -126,7 +126,8 @@ const sameOrigin = (request: Request) => {
   return !origin || origin === new URL(request.url).origin
 }
 
-export async function confirmGet(id: string, token: string, request: Request) {
+/** The page for this link as it stands. `notice` heads it: why the customer is seeing it again. */
+export async function confirmGet(id: string, token: string, request: Request, notice?: string) {
   try {
     const { pending, caller, claims } = await loadForConfirmation(id, token)
     const refused = refuseUnlessOwner(request, claims.u)
@@ -137,8 +138,9 @@ export async function confirmGet(id: string, token: string, request: Request) {
     // Sent to bet365 with the answer lost: say so before anything else. Approving again repeats the
     // same request, which bet365 can't act on twice; a quote past its expiry can't be approved again.
     // There is nothing to decline until bet365 answers, so there is no Decline button.
+    const heading = notice ? `<p class="bad">${esc(notice)}</p>` : ''
     const unresolved = (text: string, again: boolean) =>
-      page(`<h1 class="bad">Not confirmed</h1><p>${esc(text)}</p>${d.body}${again ? `<p style="font-size:13px">Approving again repeats the same request, so it can't go through twice.</p>${form(false)}` : ''}${helpline(d.jurisdiction)}`)
+      page(`<h1 class="bad">Not confirmed</h1>${heading}<p>${esc(text)}</p>${d.body}${again ? `<p style="font-size:13px">Approving again repeats the same request, so it can't go through twice.</p>${form(false)}` : ''}${helpline(d.jurisdiction)}`)
     if (pending.kind === 'bet') {
       // Look for the bet first: a GET never acts, but it can find out.
       const rec = await recoverPlacement(caller, pending.rec, getProviders())
@@ -157,7 +159,7 @@ export async function confirmGet(id: string, token: string, request: Request) {
     } else if (pending.req.status !== 'pending_approval') {
       return page(`<h1>Nothing to approve</h1><p>This ${pending.kind === 'edit' ? 'edit' : 'cash out'} is ${esc(pending.req.status.replace(/_/g, ' '))}.</p>`)
     }
-    return page(`<h1>${d.title}</h1>${d.body}${note}
+    return page(`<h1>${d.title}</h1>${heading}${d.body}${note}
 ${form()}${helpline(d.jurisdiction)}`)
   } catch (e) {
     return page(`<h1>Can't open this</h1><p>${esc(isBet365Error(e) ? e.message : 'Something went wrong.')}</p>`, 400)
@@ -182,7 +184,9 @@ export async function confirmPost(id: string, request: Request) {
     const msg = isBet365Error(e) ? e.message : 'Something went wrong.'
     // Only a definite refusal lets us say nothing happened. After a timeout or a fault we don't
     // know; and "already decided" (a second press of the button) says nothing about what the first did.
-    const { happened } = outcomeOf(e)
+    const { happened, retry } = outcomeOf(e)
+    // Turned away before anything was tried: the same page again, with why, and the link still works.
+    if (retry) return confirmGet(id, token, request, msg)
     if (happened === 'decided') return page(`<h1>Already answered</h1><p>${esc(msg)}</p><p>Go back to your assistant, or check My Bets in bet365, to see what happened.</p>`, 409)
     const after = happened === 'no' ? 'Nothing was placed or changed. Ask your assistant to try again.' : "We couldn't confirm what happened. Check My Bets in bet365 before trying again."
     return page(`<h1 class="bad">Not done</h1><p>${esc(msg)}</p><p>${after}</p>`, 400)

@@ -105,8 +105,9 @@ export async function loadForConfirmation(id: string, token: string): Promise<{ 
 }
 
 /** Links work once: the first POST consumes the token. */
+const usedKey = (claims: ConfirmClaims) => `confirm-used:${claims.jti}`
 async function consume(claims: ConfirmClaims) {
-  if (!(await getStore().setIfAbsent(`confirm-used:${claims.jti}`, 1, 86400))) throw new Bet365Error('DUPLICATE_REQUEST', 'This confirmation link was already used.')
+  if (!(await getStore().setIfAbsent(usedKey(claims), 1, 86400))) throw new Bet365Error('DUPLICATE_REQUEST', 'This confirmation link was already used.')
 }
 
 /** Production: bet365's page signs the customer in as this owner and runs geolocation here. */
@@ -136,11 +137,17 @@ export async function approve(id: string, token: string): Promise<{ kind: Approv
     if (!answered || Date.parse(pending.req.expiresAt) < Date.now()) throw new Bet365Error('UPSTREAM_UNAVAILABLE', EDIT_UNRESOLVED)
   }
   await consume(claims)
-  await stepUpAndLocate(caller)
-  if (pending.kind === 'bet') return { kind, bet: await executeQuote(id, caller, getProviders()) }
-  if (pending.kind === 'edit') return { kind, bet: await executeEdit(pending.req, caller) }
-  const bet = await executeCashOut(pending.req, caller)
-  return { kind, bet, paid: (await loadCashOutRequest(id))?.paid }
+  try {
+    await stepUpAndLocate(caller)
+    if (pending.kind === 'bet') return { kind, bet: await executeQuote(id, caller, getProviders()) }
+    if (pending.kind === 'edit') return { kind, bet: await executeEdit(pending.req, caller) }
+    const bet = await executeCashOut(pending.req, caller)
+    return { kind, bet, paid: (await loadCashOutRequest(id))?.paid }
+  } catch (e) {
+    // Turned away before anything was tried (`outcomeOf`'s retry): the same link approves again.
+    if (outcomeOf(e).retry) await bookkeeping('free a confirmation link nothing was done with', () => getStore().del(usedKey(claims)))
+    throw e
+  }
 }
 
 /** `recoverEdit`, telling a lookup bet365 didn't answer apart from one that found nothing. */

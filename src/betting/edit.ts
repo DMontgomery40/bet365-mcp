@@ -9,7 +9,7 @@ import type { Bet, BetType, Money, QuotedLeg } from '../canonical/schemas'
 import { getProviders } from '../config'
 import { getStore, withLock } from '../store'
 import type { Caller, Providers, ResolvedSelection } from '../providers/types'
-import { assertAllowance, audit, bookkeeping, outcomeOf, priceOneBet } from './quote'
+import { APPROVAL_CLAIM_SECONDS, assertAllowance, audit, bookkeeping, outcomeOf, priceOneBet } from './quote'
 import { availabilityFor } from '../tools/define'
 
 /** Said whenever an edit reached bet365 and its answer was lost, until bet365 says whether it was made. */
@@ -137,8 +137,16 @@ export async function executeEdit(req: EditRequest, caller: Caller): Promise<Bet
     await saveEditRequest({ ...req, status: 'expired' })
     throw new Bet365Error('QUOTE_EXPIRED', 'The edit expired. Ask for it again.')
   }
+  // First decision wins, as for a bet (`claimQuote`): an approval holds `approve <request id>` only
+  // as long as a request runs, so one killed part way lets go by itself. One that reached bet365
+  // and was never answered is repeated now, as a cash out is, with the same key: this request
+  // takes the claim over.
   const claim = `edit-claim:${req.id}`
-  if (!(await getStore().setIfAbsent(claim, 'approve', 86400))) throw new Bet365Error('DUPLICATE_REQUEST', 'This edit was already decided.')
+  const held = `approve ${crypto.randomUUID()}`
+  if (!(await getStore().setIfAbsent(claim, held, APPROVAL_CLAIM_SECONDS))) {
+    if (!req.attempted) throw new Bet365Error('DUPLICATE_REQUEST', 'This edit was already decided.')
+    await getStore().set(claim, held, APPROVAL_CLAIM_SECONDS)
+  }
   let bet: Bet
   try {
     bet = await withLock(`place:${caller.userId}`, async () => {
@@ -157,7 +165,9 @@ export async function executeEdit(req: EditRequest, caller: Caller): Promise<Bet
         if (req.attempted) throw new Bet365Error('UPSTREAM_UNAVAILABLE', `${isBet365Error(e) ? `${e.message} ` : ''}${EDIT_UNRESOLVED}`)
         throw e
       }
-      // Written before bet365 is asked: if this can't be recorded, nothing is edited.
+      // Written before bet365 is asked: if this can't be recorded, nothing is edited. Only the
+      // approval holding the claim goes on: one that ran past it may find the edit declined since.
+      if ((await getStore().get<string>(claim)) !== held) throw new Bet365Error('DUPLICATE_REQUEST', 'This approval took too long and another request has this edit now, so nothing was changed by this one.')
       await saveEditRequest({ ...req, attempted: true })
       try {
         // bet365 values the bet and prices the kept legs again as it edits, so what the customer
@@ -171,13 +181,17 @@ export async function executeEdit(req: EditRequest, caller: Caller): Promise<Bet
       }
     })
   } catch (e) {
+    // Only the approval still holding the claim settles the request.
+    if ((await getStore().get<string>(claim).catch(() => null)) !== held) throw e
     await bookkeeping('record a failed edit', async () => {
       // A definite refusal finishes the request. Otherwise it stays open: approving it again looks
       // for the edited bet first, then repeats the same call with the same idempotency key.
       const { final } = outcomeOf(e)
       const latest = (await loadEditRequest(req.id)) ?? req
-      if (final) await saveEditRequest({ ...latest, status: 'failed', error: (e as Error).message })
-      else await getStore().del(claim)
+      if (final) {
+        await saveEditRequest({ ...latest, status: 'failed', error: (e as Error).message })
+        await getStore().set(claim, 'failed', 86400)
+      } else await getStore().delIfEquals(claim, held)
       await audit(caller, 'bet_edit_failed', { requestId: req.id, betId: req.betId, final })
     })
     throw e
