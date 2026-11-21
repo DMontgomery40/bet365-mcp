@@ -4,6 +4,9 @@
 import { test, beforeEach, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { APPROVAL_CLAIM_SECONDS, loadQuote } from '../src/betting/quote'
+import { executeCashOut, loadCashOutRequest } from '../src/betting/confirm'
+import { executeEdit, loadEditRequest } from '../src/betting/edit'
+import type { Caller } from '../src/providers/types'
 import { approveOnPage, call, config, confirmGet, confirmPost, connect, customer, getStore, link, odds, placed, providers, quoteAndRequest, reset, signDevBrowserId, tokenFor } from './helpers'
 
 beforeEach(() => {
@@ -48,6 +51,9 @@ async function press(userId: string, url: string, fields: Record<string, string>
   const html = await res.text()
   return { status: res.status, html, text: text(html), buttons: /<button/.test(html) }
 }
+
+/** Who the approval page acts as. */
+const onPage = (userId: string): Caller => ({ userId, scopes: ['bets:place', 'bets:cashout', 'bets:read'], host: 'confirmation-page' })
 
 const betsOf = async (userId: string) => (await providers.betting.listBets({ userId, scopes: [], host: 't' }, { status: 'all', limit: 50 })).length
 
@@ -257,4 +263,48 @@ test('a price-change policy changed while the page was open is shown for approva
 
   const again = await viewPage('t1', url)
   assert.match((await press('t1', url, again.fields)).text, /Bet placed/)
+})
+
+// ── 6. Expiry from the latest record, by the approval holding the decision ───────────────────
+
+test('a cash out one approval finished is not written over as expired by another that read it before', async () => {
+  clock()
+  await customer('x1')
+  const c = await connect({ token: tokenFor('x1') })
+  const bet = await placed(c, ['E1|ml|away'], 5)
+  const offer = (await call(c, 'get_cash_out_offer', { betId: bet.betId })).structuredContent!.offer
+  const url = (await call(c, 'cash_out', { betId: bet.betId, offerId: offer.offerId })).structuredContent!.approveUrl
+  const read = (await loadCashOutRequest(link(url).id))! // a second approval's read, before the first finishes
+  assert.match((await approveOnPage('x1', url)).text, /Cashed out/)
+  mock.timers.tick(121_000)
+  await executeCashOut(read, onPage('x1')).catch(() => null)
+  assert.equal((await loadCashOutRequest(link(url).id))!.status, 'cashed_out')
+})
+
+test('an edit one approval made is not written over as expired by another that read it before', async () => {
+  clock()
+  await customer('x2')
+  const c = await connect({ token: tokenFor('x2') })
+  const bet = await placed(c, ['E1|ml|away', 'E2|ml|away', 'E3|ml|home'], 5)
+  const url = (await call(c, 'edit_bet', { betId: bet.betId, removeSelectionIds: ['E3|ml|home'] })).structuredContent!.approveUrl
+  const read = (await loadEditRequest(link(url).id))!
+  assert.match((await approveOnPage('x2', url)).text, /Bet edited/)
+  mock.timers.tick(121_000)
+  await executeEdit(read, onPage('x2')).catch(() => null)
+  const now = (await loadEditRequest(link(url).id))!
+  assert.equal(now.status, 'edited')
+  assert.ok(now.result)
+})
+
+test('an unanswered cash out past its expiry is still called expired, whoever holds its decision', async () => {
+  clock()
+  await customer('x3')
+  const c = await connect({ token: tokenFor('x3') })
+  const bet = await placed(c, ['E1|ml|away'], 5)
+  const offer = (await call(c, 'get_cash_out_offer', { betId: bet.betId })).structuredContent!.offer
+  const url = (await call(c, 'cash_out', { betId: bet.betId, offerId: offer.offerId })).structuredContent!.approveUrl
+  mock.timers.tick(121_000)
+  const res = await approveOnPage('x3', url)
+  assert.match(res.text, /expired/, res.text)
+  assert.equal((await loadCashOutRequest(link(url).id))!.status, 'expired')
 })

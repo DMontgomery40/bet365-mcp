@@ -130,20 +130,28 @@ export async function executeEdit(req: EditRequest, caller: Caller): Promise<Bet
   // because every check below would now fail against a bet that has already been edited.
   const recovered = await recoverEdit(req, caller, p)
   if (recovered) return recovered
+  // First decision wins, as for a bet (`claimQuote`): an approval holds `approve <request id>` only
+  // as long as a request runs, so one killed part way lets go by itself. The decision is made from
+  // the request as it is now: another approval may have finished it since this one read it.
+  const claim = `edit-claim:${req.id}`
+  const held = `approve ${crypto.randomUUID()}`
+  const won = await getStore().setIfAbsent(claim, held, APPROVAL_CLAIM_SECONDS)
+  req = (await loadEditRequest(req.id)) ?? req
+  if (req.result) return req.result
   if (req.status !== 'pending_approval') throw new Bet365Error('CASH_OUT_UNAVAILABLE', `This edit is ${req.status.replace(/_/g, ' ')}.`)
   if (Date.parse(req.expiresAt) < Date.now()) {
     // One that may have reached bet365 is never called expired: only bet365's answer settles it.
     if (req.attempted) throw new Bet365Error('UPSTREAM_UNAVAILABLE', EDIT_UNRESOLVED)
-    await saveEditRequest({ ...req, status: 'expired' })
+    // Only the approval holding the decision records the expiry, and keeps it decided.
+    if (won) {
+      await saveEditRequest({ ...req, status: 'expired' })
+      await getStore().set(claim, 'expired', 86400)
+    }
     throw new Bet365Error('QUOTE_EXPIRED', 'The edit expired. Ask for it again.')
   }
-  // First decision wins, as for a bet (`claimQuote`): an approval holds `approve <request id>` only
-  // as long as a request runs, so one killed part way lets go by itself. One that reached bet365
-  // and was never answered is repeated now, as a cash out is, with the same key: this request
-  // takes the claim over.
-  const claim = `edit-claim:${req.id}`
-  const held = `approve ${crypto.randomUUID()}`
-  if (!(await getStore().setIfAbsent(claim, held, APPROVAL_CLAIM_SECONDS))) {
+  // One that reached bet365 and was never answered is repeated now, as a cash out is, with the
+  // same key: this request takes the claim over.
+  if (!won) {
     if (!req.attempted) throw new Bet365Error('DUPLICATE_REQUEST', 'This edit was already decided.')
     await getStore().set(claim, held, APPROVAL_CLAIM_SECONDS)
   }

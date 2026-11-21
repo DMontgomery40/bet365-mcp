@@ -212,16 +212,22 @@ export async function decline(id: string, token: string) {
 }
 
 export async function executeCashOut(req: CashOutRequest, caller: Caller): Promise<Bet> {
+  // First decision wins (approve or decline), and is made from the request as it is now: another
+  // approval may have finished it since this one read it.
+  const claim = `cashout-claim:${req.id}`
+  const won = await getStore().setIfAbsent(claim, 'approve', 86400)
+  req = (await loadCashOutRequest(req.id)) ?? req
+  if (req.result) return req.result
   if (req.status !== 'pending_approval') throw new Bet365Error('CASH_OUT_UNAVAILABLE', `This cash out is ${req.status.replace(/_/g, ' ')}.`)
   // An attempt whose answer was lost is never abandoned to the clock: it is repeated to find out.
+  // Only the approval holding the decision records the expiry.
   if (!req.attempt && Date.parse(req.expiresAt) < Date.now()) {
-    await saveCashOutRequest({ ...req, status: 'expired' })
+    if (won) await saveCashOutRequest({ ...req, status: 'expired' })
     throw new Bet365Error('CASH_OUT_UNAVAILABLE', 'The cash out offer expired. Ask for a new one.')
   }
-  // First decision wins (approve or decline). A losing duplicate changes nothing, unless an earlier
-  // approval is unresolved: then this one repeats that same call, which is safe to repeat.
-  const claim = `cashout-claim:${req.id}`
-  if (!(await getStore().setIfAbsent(claim, 'approve', 86400)) && !req.attempt) throw new Bet365Error('DUPLICATE_REQUEST', 'This cash out was already decided.')
+  // A losing duplicate changes nothing, unless an earlier approval is unresolved: then this one
+  // repeats that same call, which is safe to repeat.
+  if (!won && !req.attempt) throw new Bet365Error('DUPLICATE_REQUEST', 'This cash out was already decided.')
   const betting = getProviders().betting
   const idempotencyKey = `cashout:${req.id}`
   let bet: Bet
