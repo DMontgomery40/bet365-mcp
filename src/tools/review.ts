@@ -8,8 +8,7 @@ import { IsoTime, Money, type Bet, type MarketType, type OddsFormat } from '../c
 import { SPORT_CATALOG, sportFromText, sportName } from '../canonical/sports'
 import { timeZoneFor } from '../jurisdiction'
 import { recordReviewUptake } from '../suggestions'
-import { defineTool, ok, requireCaller } from './define'
-import { requireCapability } from './account'
+import { defineTool, ok, requireCapability, requireCaller } from './define'
 
 const PAGE = 100
 /** The most bets one review reads. Beyond it the review covers the most recent and says so. */

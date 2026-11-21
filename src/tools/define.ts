@@ -10,7 +10,7 @@
 import type * as z from 'zod'
 import { Bet365Error, ERROR_CODES, isBet365Error, type ErrorCode } from '../canonical/errors'
 import { AmountTooLargeError } from '../canonical/price'
-import type { Availability, OddsFormat } from '../canonical/schemas'
+import type { Availability, Capability, OddsFormat } from '../canonical/schemas'
 import { config, getProviders } from '../config'
 import { availability } from '../jurisdiction'
 import type { Caller, Providers } from '../providers/types'
@@ -240,6 +240,16 @@ export async function availabilityFor(caller: Caller | null, providers: Provider
   const verified = location.verified && !!location.jurisdiction
   const jurisdiction = verified ? location.jurisdiction : account.jurisdiction
   return availability({ jurisdiction, locationVerified: verified, accountBlocked: blocked, appLink: providers.account.links(caller).account })
+}
+
+/**
+ * Refuses with JURISDICTION_BLOCKED where `capability` is off through an assistant for this
+ * customer (src/jurisdiction: for the account and promotions, only where the matrix grades it "no").
+ */
+export async function requireCapability(caller: Caller, capability: Capability, ctx: Pick<ToolContext, 'providers'>): Promise<Availability> {
+  const availability = await availabilityFor(caller, ctx.providers)
+  if (!availability.can[capability]) throw new Bet365Error('JURISDICTION_BLOCKED', availability.reasons.join(' '), { appLink: availability.appLink })
+  return availability
 }
 
 /** The description this endpoint serves for a tool: its guide in the profile's form, or its plain description. */

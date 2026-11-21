@@ -72,7 +72,7 @@ const nickname = (team: string, feedSport: string) => (feedSport === 'epl' ? tea
 
 export class DevFeedOdds implements OddsProvider {
   readonly name = 'dev-feed'
-  readonly priceRegion = process.env.ODDS_FEED_LABEL || 'development odds feed'
+  readonly priceRegion = process.env.ODDS_FEED_LABEL || 'bet365'
   readonly capabilities = {
     sports: ['american_football', 'basketball', 'soccer', 'ice_hockey'] as Sport[],
     inPlayPrices: false,

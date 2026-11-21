@@ -12,7 +12,7 @@ export function proxy(request: NextRequest) {
     return new NextResponse('Corporate dev host required.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } })
   if (isOpenPath(request.nextUrl.pathname)) return NextResponse.next()
   if (inviteName(request.cookies.get(COOKIE)?.value)) return NextResponse.next()
-  if (process.env.NODE_ENV !== 'production' && !process.env.SITE_INVITES && !process.env.ROOM_INVITES) return NextResponse.next() // loopback development
+  if (process.env.NODE_ENV !== 'production' && !process.env.SITE_INVITES) return NextResponse.next() // loopback development
   return new NextResponse('This page is invite-only. Open the invite link you were sent.', { status: 401, headers: { 'content-type': 'text/plain; charset=utf-8' } })
 }
 

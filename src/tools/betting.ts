@@ -27,7 +27,7 @@ import { Suggestion, bettingReviewSuggestion, suggestionLine } from '../suggesti
 import { timeZoneFor } from '../jurisdiction'
 import { parseDay } from './review'
 import type { Caller } from '../providers/types'
-import { availabilityFor, defineTool, oddsFormatFor, ok, requireCaller, type InputRequired, type ToolContext, type ToolResult } from './define'
+import { availabilityFor, defineTool, oddsFormatFor, ok, requireCapability, requireCaller, type InputRequired, type ToolContext, type ToolResult } from './define'
 
 const describeQuote = (q: Quote, format: OddsFormat) => {
   const legs = q.legs.map((l) => `${l.label} ${showPrice(l.price, format)}`).join(' + ')
@@ -380,6 +380,7 @@ export const getBetStatus = defineTool({
   widget: 'receipt',
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'bets:read')
+    await requireCapability(caller, 'view_account', ctx)
     let betId = args.betId
     let fromQuote: QuoteRecord | undefined
     if (!betId && args.quoteId) {
@@ -457,6 +458,7 @@ export const listBets = defineTool({
   widget: 'bets',
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'bets:read')
+    await requireCapability(caller, 'view_account', ctx)
     // A bare date is a whole day in the account's time zone, and `to` takes in all of its day.
     const tz = args.from || args.to ? timeZoneFor((await ctx.providers.account.getAccount(caller)).jurisdiction) : 'UTC'
     const when = (text: string | undefined, name: string, edge: 'start' | 'end') => {
@@ -502,6 +504,7 @@ export const getCashOutOffer = defineTool({
   widget: 'bets',
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'bets:read')
+    await requireCapability(caller, 'view_account', ctx)
     const bet = await findBet(ctx, caller, args.betId)
     if (!bet) throw new Bet365Error('NOT_FOUND', 'No bet with that id or reference on this account.')
     const offer = await ctx.providers.betting.getCashOutOffer(caller, bet.betId)

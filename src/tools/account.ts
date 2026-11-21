@@ -7,28 +7,17 @@
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
 import { moneyFromMajor, showPrice } from '../canonical/price'
-import { Account, ActivitySummary, AssistantAllowance, Availability, Balance, BonusBet, type Capability, Helpline, OddsFormat, Promotion, SaferGambling, Transaction, TransactionType } from '../canonical/schemas'
+import { Account, ActivitySummary, AssistantAllowance, Availability, Balance, BonusBet, Helpline, OddsFormat, Promotion, SaferGambling, Transaction, TransactionType } from '../canonical/schemas'
 import { sportFromText } from '../canonical/sports'
 import { helplineFor, rule, timeZoneFor } from '../jurisdiction'
 import { audit } from '../betting/quote'
 import { choiceNotSaved, realAccountsWithoutSharedStore } from '../config'
-import { availabilityFor, defineTool, oddsFormatFor, ok, requireCaller, type ToolContext } from './define'
-import type { Caller } from '../providers/types'
+import { availabilityFor, defineTool, oddsFormatFor, ok, requireCapability, requireCaller } from './define'
 import { sign, verify } from '../auth/tokens'
 import { Suggestion, bettingReviewSuggestion, quietSuggestions, stopSuggestions as stopOffers, suggestionLine } from '../suggestions'
 
 /** After any safer-gambling tool is used, no offers of extras for this long. */
 const QUIET_DAYS = 30
-
-/**
- * Refuses with JURISDICTION_BLOCKED where `capability` is off through an assistant for this
- * customer (src/jurisdiction: for the account and promotions, only where the matrix grades it "no").
- */
-export async function requireCapability(caller: Caller, capability: Capability, ctx: Pick<ToolContext, 'providers'>): Promise<Availability> {
-  const availability = await availabilityFor(caller, ctx.providers)
-  if (!availability.can[capability]) throw new Bet365Error('JURISDICTION_BLOCKED', availability.reasons.join(' '), { appLink: availability.appLink })
-  return availability
-}
 
 const PERIODLY = { day: 'daily', week: 'weekly', month: 'monthly' } as const
 const titleCase = (s: string) => s[0].toUpperCase() + s.slice(1)
@@ -84,7 +73,7 @@ export const listPromotions = defineTool({
     sport: z.string().max(40).optional().describe('Only promotions for this sport, as the customer said it'),
     eventId: z.string().max(200).optional().describe('Only promotions on this game: its event id from search_events'),
   }),
-  output: z.object({ promotions: z.array(Promotion), bonusBets: z.array(BonusBet), availability: Availability }),
+  output: z.object({ promotions: z.array(Promotion), bonusBets: z.array(BonusBet), message: z.string().optional().describe('Why no promotions are shown, where promotions are not available to this customer through an assistant'), availability: Availability }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: null,
   optionalAuth: true,
@@ -93,7 +82,10 @@ export const listPromotions = defineTool({
     const caller = ctx.caller?.scopes.includes('promotions:read') ? ctx.caller : null
     const availability = await availabilityFor(ctx.caller, ctx.providers)
     // Where promotions can't be offered through an assistant, say so and show none.
-    if (ctx.caller && !availability.can.promotions) return ok({ promotions: [], bonusBets: [], availability }, `Promotions are not available through an assistant here. ${availability.reasons.join(' ')}`)
+    if (ctx.caller && !availability.can.promotions) {
+      const message = `Promotions are not available through an assistant here. ${availability.reasons.join(' ')}`
+      return ok({ promotions: [], bonusBets: [], message, availability }, message)
+    }
     const [promotions, bonusBets] = await Promise.all([ctx.providers.promotions.listPromotions(caller, { ...args, sport: sportFromText(args.sport) }), caller ? ctx.providers.promotions.listBonusBets(caller) : Promise.resolve([])])
     const text = [
       ...promotions.map((p) => `${p.title}${p.optInRequired ? (p.optedIn ? ' (opted in)' : ' (opt-in required)') : ''}: ${p.terms.summary} [${p.id}]`),
@@ -342,8 +334,10 @@ export const getLocationStatus = defineTool({
   async run(_args, ctx) {
     const caller = requireCaller(ctx, 'account:read')
     const l = await ctx.providers.location.getVerifiedLocation(caller)
-    const message = l.verified ? `Location verified in ${l.jurisdiction} until ${l.expiresAt}.` : 'No current location check. It happens on the customer\'s device when they approve a bet on bet365.'
-    return ok({ jurisdiction: l.jurisdiction, verified: l.verified, checkedAt: l.checkedAt, expiresAt: l.expiresAt, message }, message)
+    // A check that names no jurisdiction has verified nothing (as in `availabilityFor`).
+    const verified = l.verified && !!l.jurisdiction
+    const message = verified ? `Location verified in ${l.jurisdiction} until ${l.expiresAt}.` : 'No current location check. It happens on the customer\'s device when they approve a bet on bet365.'
+    return ok({ jurisdiction: l.jurisdiction, verified, checkedAt: l.checkedAt, expiresAt: l.expiresAt, message }, message)
   },
 })
 

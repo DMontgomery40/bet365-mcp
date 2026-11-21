@@ -4,7 +4,7 @@
 // so none answers where another refuses.
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { EVERYTHING, call, connect, customer, reset, tokenFor } from './helpers'
+import { EVERYTHING, call, connect, customer, install, reset, sandbox, tokenFor } from './helpers'
 
 beforeEach(() => reset())
 
@@ -15,6 +15,9 @@ const ACCOUNT_READS: [string, Record<string, unknown>][] = [
   ['get_transactions', {}],
   ['get_activity_summary', { period: 'month' }],
   ['get_betting_review', {}],
+  ['list_bets', {}],
+  ['get_bet_status', { betId: 'B-none' }],
+  ['get_cash_out_offer', { betId: 'B-none' }],
 ]
 const PROMOTION_READS: [string, Record<string, unknown>][] = [
   ['list_bonus_bets', {}],
@@ -48,4 +51,16 @@ test('every promotion read answers where promotions are "unclear", and every one
   }
   const list = await call(tx, 'list_promotions', {})
   assert.deepEqual(list.structuredContent!.promotions, [])
+  // The reason travels in the result, where the promotions card reads it, not only in the text.
+  assert.match(String(list.structuredContent!.message), /^Promotions are not available through an assistant here/)
+})
+
+test('get_location_status does not call a location verified when the check names no jurisdiction', async () => {
+  const location = new sandbox.SandboxLocation()
+  location.getVerifiedLocation = async () => ({ verified: true, jurisdiction: null })
+  install({ location })
+  await customer('loc-1', 'GB')
+  const r = await call(await connect({ token: tokenFor('loc-1', 'generic', EVERYTHING) }), 'get_location_status')
+  assert.equal(r.structuredContent!.verified, false)
+  assert.match(r.content[0].text, /^No current location check/)
 })

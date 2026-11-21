@@ -183,15 +183,15 @@ export function getStore(): Store {
     console.warn(`[bet365-mcp] ${MEMORY_STORE_WARNING}`)
   }
   if (store) return store
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN
+  const url = process.env.KV_REST_API_URL
+  const token = process.env.KV_REST_API_TOKEN
   store = url && token ? new RedisRestStore(url, token) : new MemoryStore()
   return store
 }
 
 // Redis only when both the URL and the token are set, as `getStore` decides.
 export const storeKind = () =>
-  (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL) && (process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN) ? 'redis' : 'memory'
+  process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN ? 'redis' : 'memory'
 
 /** A production deployment with no shared store: everything above lives in one instance's memory. */
 export const memoryStoreInProduction = () => process.env.NODE_ENV === 'production' && storeKind() === 'memory'
