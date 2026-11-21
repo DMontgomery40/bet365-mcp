@@ -474,7 +474,7 @@ export const Alert = z
   .object({
     alertId: Id,
     kind: AlertKind,
-    status: z.enum(['active', 'paused', 'triggered', 'expired']).describe('active: waiting. paused: on hold, and nothing is sent, while the account is on a time-out or this kind of alert is switched off for the customer. triggered: it happened and the customer was told. expired: it can no longer happen'),
+    status: z.enum(['active', 'paused', 'triggered', 'expired']).describe('active: waiting. paused: on hold, and nothing is sent, while the account is on a time-out, this kind of alert is switched off for the customer, or (for a price alert) prices may not be shown to them. triggered: it happened and the customer was told. expired: it can no longer happen'),
     description: z.string().describe('What the customer asked to be told, in words'),
     betId: Id.optional().describe('bet_settled, cash_out_value: the bet being watched'),
     selectionId: Id.optional().describe('price: the selection being watched'),
