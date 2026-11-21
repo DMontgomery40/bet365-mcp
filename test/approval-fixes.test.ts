@@ -7,7 +7,8 @@ import { APPROVAL_CLAIM_SECONDS, loadQuote } from '../src/betting/quote'
 import { executeCashOut, loadCashOutRequest } from '../src/betting/confirm'
 import { executeEdit, loadEditRequest } from '../src/betting/edit'
 import type { Caller } from '../src/providers/types'
-import { approveOnPage, call, config, confirmGet, confirmPost, connect, customer, getStore, install, link, odds, placed, providers, quoteAndRequest, reset, signDevBrowserId, tokenFor } from './helpers'
+import { approveOnPage, call, config, confirmGet, confirmPost, connect, customer, getStore, install, link, odds, placed, providers, quoteAndRequest, reset, sandbox, signDevBrowserId, tokenFor } from './helpers'
+import { money } from '../src/canonical/price'
 
 beforeEach(() => {
   reset()
@@ -404,4 +405,46 @@ test("the audit records what each cash out paid, not the bet's running total", a
   }
   const cashOuts = (await getStore().list<{ action: string; amount?: { minor: number } }>('audit:c3', 50)).filter((e) => e.action === 'cash_out')
   assert.deepEqual(cashOuts.map((e) => e.amount?.minor), [100, 100])
+})
+
+// ── 11. Figures a connection may not see ─────────────────────────────────────────────────────
+
+/** A connection that can bet and read bets, but not the balance, the allowance or the limits. */
+const BETS_ONLY = 'bets:read bets:place'
+
+test('why an approval was refused reaches a connection without the scope as the reason, without the limit figure', async () => {
+  await customer('s1')
+  await providers.saferGambling.restrict({ userId: 's1', scopes: [], host: 't' }, { kind: 'limit', type: 'wager', period: 'day', amount: money(700, 'GBP') })
+  const c = await connect({ token: tokenFor('s1', 'generic', BETS_ONLY) })
+  const { q, p } = await quoteAndRequest(c, ['E1|ml|away'], 10)
+  assert.match((await approveOnPage('s1', p.structuredContent!.approveUrl)).text, /£7\.00/, 'the customer sees the figure on their own page')
+  for (const r of [await call(c, 'get_bet_status', { quoteId: q.quoteId }), await call(c, 'place_bet', { quoteId: q.quoteId })]) {
+    assert.doesNotMatch(r.content[0].text, /£/, r.content[0].text)
+    assert.match(r.content[0].text, /limit the customer set/)
+  }
+  const full = await connect({ token: tokenFor('s1') })
+  assert.match((await call(full, 'get_bet_status', { quoteId: q.quoteId })).content[0].text, /£7\.00/, 'a connection with the scope still sees it')
+})
+
+test('an assistant allowance that changed before approval is named without its figure to a connection without account:read', async () => {
+  await customer('s2')
+  const c = await connect({ token: tokenFor('s2', 'generic', BETS_ONLY) })
+  const { q, p } = await quoteAndRequest(c, ['E1|ml|away'], 10)
+  await sandbox.setSandboxAllowance('s2', { enabled: true, perBetMinor: 500, perDayMinor: 50_000 })
+  assert.match((await approveOnPage('s2', p.structuredContent!.approveUrl)).text, /£5\.00/)
+  const st = await call(c, 'get_bet_status', { quoteId: q.quoteId })
+  assert.equal(st.structuredContent!.status, 'failed')
+  assert.doesNotMatch(st.content[0].text, /£/, st.content[0].text)
+  assert.match(st.content[0].text, /assistant allowance for one slip/)
+})
+
+test('an edit refused for a limit names the limit, not its figure, to a connection without safer_gambling:read', async () => {
+  await customer('s3')
+  const c = await connect({ token: tokenFor('s3', 'generic', BETS_ONLY) })
+  const bet = await placed(c, ['E1|ml|away', 'E2|ml|away', 'E3|ml|home'], 5)
+  await providers.saferGambling.restrict({ userId: 's3', scopes: [], host: 't' }, { kind: 'limit', type: 'wager', period: 'day', amount: money(600, 'GBP') })
+  const e = await call(c, 'edit_bet', { betId: bet.betId, removeSelectionIds: ['E3|ml|home'] })
+  assert.equal(e.isError, true, e.content[0].text)
+  assert.doesNotMatch(e.content[0].text, /£/, e.content[0].text)
+  assert.match(e.content[0].text, /limit the customer set/)
 })

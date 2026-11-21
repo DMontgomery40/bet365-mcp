@@ -16,7 +16,7 @@ import { money, moneyFromMajor, showPrice } from '../canonical/price'
 import { Availability, Bet, CashOutOffer, PriceChangePolicy, Quote, QuoteRequest, type Money, type OddsFormat } from '../canonical/schemas'
 import { SPORT_CATALOG, sportFromText } from '../canonical/sports'
 import { sign, verify } from '../auth/tokens'
-import { approvalTried, betOutcome, buildQuote, claimQuote, lastKnownOutcome, loadQuote, quoteState, recoverPlacement, updateQuote, audit, UNRESOLVED_BET, type QuoteRecord } from '../betting/quote'
+import { approvalTried, betOutcome, buildQuote, claimQuote, forConnection, lastKnownOutcome, loadQuote, refusalFor, quoteState, recoverPlacement, updateQuote, audit, UNRESOLVED_BET, type QuoteRecord } from '../betting/quote'
 import { CASH_OUT_UNRESOLVED, cashOutUnresolved, confirmUrl, EDIT_UNRESOLVED, loadCashOutRequest, newCashOutRequest, pendingIndex, saveCashOutRequest, trackPending, type CashOutRequest } from '../betting/confirm'
 import { checkEdit, loadEditRequest, newEditId, recoverEdit, saveEditRequest, type EditRequest } from '../betting/edit'
 import type { BetHistoryQuery } from '../providers/types'
@@ -209,7 +209,7 @@ async function reportQuote(ctx: ToolContext, caller: Caller, rec: QuoteRecord): 
   }
   if (state === 'declined' || state === 'cancelled') return ok({ status: state, message: `This bet was ${state}. Quote it again to start over.` }, `This bet was ${state}. Quote it again to start over.`)
   if (state === 'failed') {
-    const message = `Not placed: ${rec.failure!.message} Nothing was staked. Quote the slip again.`
+    const message = `Not placed: ${refusalFor(caller.scopes, rec.failure!)} Nothing was staked. Quote the slip again.`
     return ok({ status: 'failed', message }, message)
   }
   if (state === 'expired') throw new Bet365Error('QUOTE_EXPIRED')
@@ -312,7 +312,7 @@ export const placeBet = defineTool({
     const settled = after && (await reportQuote(ctx, caller, after))
     if (settled) return underPolicy(settled, after)
     // An approval that didn't go through but can be tried again (a location check, a fault at bet365).
-    const lastTry = after?.failure ? ` The last attempt to approve it didn't go through: ${after.failure.message}` : ''
+    const lastTry = after?.failure ? ` The last attempt to approve it didn't go through: ${refusalFor(caller.scopes, after.failure)}` : ''
     const message = `The customer approves it on bet365: ${url} . Nothing is placed until they do. Then check with get_bet_status.${lastTry}${onMove}`
     return underPolicy(ok({ status: 'pending_approval', quote: rec.quote, approveUrl: url, message }, `${readBack} ${message}`), rec)
   },
@@ -393,12 +393,12 @@ export const getBetStatus = defineTool({
         const msg = {
           quoted: 'Not requested: nobody asked to place this quote.',
           // The customer tried and it didn't go through, but the same quote can still be approved.
-          pending_approval: `Waiting for the customer to approve it on bet365.${rec.failure ? ` The last attempt didn't go through: ${rec.failure.message}` : ''}`,
+          pending_approval: `Waiting for the customer to approve it on bet365.${rec.failure ? ` The last attempt didn't go through: ${refusalFor(caller.scopes, rec.failure)}` : ''}`,
           // Looked up again (recoverPlacement above) every time this is asked, until bet365 says.
           unresolved: UNRESOLVED_BET,
           declined: 'The customer declined it on bet365; nothing was placed.',
           cancelled: 'Cancelled; nothing was placed.',
-          failed: `Not placed: ${rec.failure?.message ?? 'it could not be placed when it was approved.'} Nothing was staked. Quote the slip again.`,
+          failed: `Not placed: ${rec.failure ? refusalFor(caller.scopes, rec.failure) : 'it could not be placed when it was approved.'} Nothing was staked. Quote the slip again.`,
           expired: 'Not placed, and the quote has expired.',
         }[state]
         return ok({ status: state === 'quoted' ? 'not_requested' : state, message: msg }, msg)
@@ -680,7 +680,7 @@ export const listPendingApprovals = defineTool({
 
 const EditResult = z.object({ status: z.enum(['pending_approval', 'edited', 'unresolved', 'declined', 'expired', 'failed']), kind: Asked.optional(), approveUrl: z.string().url().optional(), bet: Bet.optional(), message: z.string() })
 
-function settledEdit(req: EditRequest): ToolResult | null {
+function settledEdit(req: EditRequest, scopes: readonly string[]): ToolResult | null {
   // Sent to bet365 with the answer lost, and still not found: unresolved, never "unchanged".
   if (req.status === 'pending_approval' && req.attempted && !req.result) return ok({ status: 'unresolved', kind: 'edit', message: EDIT_UNRESOLVED }, EDIT_UNRESOLVED)
   if (req.status === 'pending_approval') return null
@@ -688,7 +688,7 @@ function settledEdit(req: EditRequest): ToolResult | null {
     const message = `Edited: new bet ${req.result?.reference}, stake ${req.result?.stake.display}, returns ${req.result?.potentialReturn.display}. [${req.result?.betId}]`
     return ok({ status: 'edited', kind: 'edit', bet: req.result, message }, message)
   }
-  const message = req.status === 'failed' ? `Not edited: ${req.error ?? 'it could not be done when it was approved.'} The bet is unchanged.` : `This edit was ${req.status}. The bet is unchanged.`
+  const message = req.status === 'failed' ? `Not edited: ${req.error ? refusalFor(scopes, { message: req.error, withheld: req.withheld }) : 'it could not be done when it was approved.'} The bet is unchanged.` : `This edit was ${req.status}. The bet is unchanged.`
   return ok({ status: req.status, kind: 'edit', message }, message)
 }
 
@@ -735,7 +735,10 @@ export const editBet = defineTool({
         // something that would be refused. They run again at approval. The return is the kept legs
         // priced as a new slip of their kind (a same game parlay by bet365's pricer): what the
         // customer is shown here and on the page, and what bet365 is held to (`minReturn`).
-        const { legs: keptLegs, expectedReturn } = await checkEdit(caller, kept.map(({ result: _result, closingPrice: _closing, ...l }) => l), offer.amount, ctx.providers)
+        // Worded for this connection: a limit or allowance figure only with the scope that shows it.
+        const { legs: keptLegs, expectedReturn } = await checkEdit(caller, kept.map(({ result: _result, closingPrice: _closing, ...l }) => l), offer.amount, ctx.providers).catch((e) => {
+          throw forConnection(e, caller.scopes)
+        })
         const created: EditRequest = { id: newEditId(), userId: caller.userId, betId: bet.betId, reference: bet.reference, removeSelectionIds: args.removeSelectionIds, keptLegs, offerAmount: offer.amount, expectedReturn, expiresAt: new Date(Date.now() + 120_000).toISOString(), status: 'pending_approval' }
         await saveEditRequest(created)
         await getStore().set(key, created.id, 3600)
@@ -749,13 +752,13 @@ export const editBet = defineTool({
       const found = await recoverEdit(req, caller, ctx.providers)
       if (found) req = { ...req, status: 'edited', result: found }
     }
-    const reported = settledEdit(req)
+    const reported = settledEdit(req, caller.scopes)
     if (reported) return reported
     const url = confirmUrl(req.id, caller.userId, req.expiresAt)
     const step = approvalStep(ctx, caller, 'edit_bet', req.id, url, `Approve on bet365: edit bet ${req.reference}`)
     if (step) return step
     const after = await loadEditRequest(req.id)
-    const settled = after && settledEdit(after)
+    const settled = after && settledEdit(after, caller.scopes)
     if (settled) return settled
     const message = `Edit ${req.reference}: keep ${req.keptLegs.map((l) => l.label).join(' + ')}, staking the bet's ${req.offerAmount.display} value to return ${req.expectedReturn.display}. The customer approves it on bet365: ${url}`
     return ok({ status: 'pending_approval', kind: 'edit', approveUrl: url, message }, message)

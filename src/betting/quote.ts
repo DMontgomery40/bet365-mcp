@@ -29,7 +29,33 @@ export interface QuoteRecord {
    * The last approval that did not go through, so the assistant can say why. `final` means the
    * quote is finished and has to be quoted again; otherwise the same quote can still be approved.
    */
-  failure?: { at: string; code: ErrorCode; message: string; final: boolean }
+  failure?: { at: string; code: ErrorCode; message: string; final: boolean; withheld?: Withheld | null }
+}
+
+/**
+ * A refusal at approval can carry figures a connection sees only with a scope: the balance and the
+ * assistant allowance with account:read, the customer's limits with safer_gambling:read. `withheld`
+ * is its wording for a connection without that scope, the reason without the figure, as the quote
+ * path words its warnings (`buildQuote`). The customer's own approval page always gets the figures.
+ */
+export type Withheld = { scope: string; message: string }
+export function withheldOf(e: unknown): Withheld | null {
+  if (!isBet365Error(e)) return null
+  const w = e.details?.withheld as Withheld | undefined
+  if (w) return w
+  if (e.code === 'LIMIT_REACHED') return { scope: 'safer_gambling:read', message: ERROR_CODES.LIMIT_REACHED }
+  if (e.code === 'INSUFFICIENT_FUNDS') return { scope: 'account:read', message: ERROR_CODES.INSUFFICIENT_FUNDS }
+  return null
+}
+/** A stored refusal as a connection with these scopes may read it. One stored without `withheld` (before it was kept) is worded by its code. */
+export function refusalFor(scopes: readonly string[], r: { code?: ErrorCode; message: string; withheld?: Withheld | null }): string {
+  const w = r.withheld !== undefined ? r.withheld : r.code === 'ASSISTANT_STAKE_CAP' ? { scope: 'account:read', message: ERROR_CODES.ASSISTANT_STAKE_CAP } : withheldOf(r.code && new Bet365Error(r.code))
+  return w && !scopes.includes(w.scope) ? w.message : r.message
+}
+/** An error thrown to a connection, worded for its scopes (`withheldOf`). */
+export function forConnection(e: unknown, scopes: readonly string[]): unknown {
+  const w = withheldOf(e)
+  return w && !scopes.includes(w.scope) && isBet365Error(e) ? new Bet365Error(e.code, w.message) : e
 }
 
 const qkey = (id: string) => `quote:${id}`
@@ -534,7 +560,7 @@ export async function executeQuote(quoteId: string, caller: Caller, p: Providers
     const { final, retry } = outcomeOf(e)
     if (!retry)
       await bookkeeping('record a failed approval', async () => {
-        const failure = { at: new Date().toISOString(), code: isBet365Error(e) ? e.code : ('UPSTREAM_UNAVAILABLE' as const), message: isBet365Error(e) ? e.message : 'bet365 did not answer.', final }
+        const failure = { at: new Date().toISOString(), code: isBet365Error(e) ? e.code : ('UPSTREAM_UNAVAILABLE' as const), message: isBet365Error(e) ? e.message : 'bet365 did not answer.', final, withheld: withheldOf(e) }
         const { changed } = await updateQuote(quoteId, (rec) => (rec.betId ? null : { ...rec, failure, quote: final ? { ...rec.quote, status: 'rejected' } : rec.quote }))
         if (changed) await audit(caller, 'bet_approval_failed', { quoteId, code: failure.code, final })
       })
@@ -716,9 +742,11 @@ export async function assertAllowance(caller: Caller, slip: { stake: Money; inPl
   if (!a.enabled) throw new Bet365Error('ASSISTANT_STAKE_CAP', 'Betting through assistants is off for this account. The customer can turn it on in bet365.')
   if (a.paused) throw new Bet365Error('ASSISTANT_STAKE_CAP', 'Betting through assistants is paused for this account.')
   if (stake.minor > config.maxStakeMinor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Through an assistant the most per slip is ${money(config.maxStakeMinor, stake.currency).display}.`)
-  if (stake.minor > a.perBet.minor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Over the customer's assistant allowance of ${a.perBet.display} a slip.`)
+  // The allowance's figures are the customer's: `withheld` words them for a connection without account:read.
+  const withheld = (message: string) => ({ withheld: { scope: 'account:read', message } satisfies Withheld })
+  if (stake.minor > a.perBet.minor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Over the customer's assistant allowance of ${a.perBet.display} a slip.`, withheld("Over the customer's assistant allowance for one slip."))
   if (slip.newMoney !== false) {
-    if (stake.minor > a.remainingToday.minor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Over the customer's assistant allowance for today: ${a.remainingToday.display} left of ${a.perDay.display}.`)
+    if (stake.minor > a.remainingToday.minor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Over the customer's assistant allowance for today: ${a.remainingToday.display} left of ${a.perDay.display}.`, withheld("Over the customer's assistant allowance for today."))
     if (a.usedToday.minor + stake.minor > config.dailyStakeMinor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Through an assistant the most per day is ${money(config.dailyStakeMinor, stake.currency).display}.`)
   }
   if (!a.inPlay && slip.inPlay) throw new Bet365Error('ASSISTANT_STAKE_CAP', "The customer's assistant allowance doesn't include in-play bets.")

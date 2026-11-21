@@ -9,7 +9,7 @@ import type { Bet, BetType, Money, QuotedLeg } from '../canonical/schemas'
 import { getProviders } from '../config'
 import { getStore, withLock } from '../store'
 import type { Caller, Providers, ResolvedSelection } from '../providers/types'
-import { APPROVAL_CLAIM_SECONDS, assertAllowance, audit, bookkeeping, outcomeOf, priceOneBet } from './quote'
+import { APPROVAL_CLAIM_SECONDS, assertAllowance, audit, bookkeeping, outcomeOf, priceOneBet, withheldOf, type Withheld } from './quote'
 import { availabilityFor } from '../tools/define'
 
 /** Said whenever an edit reached bet365 and its answer was lost, until bet365 says whether it was made. */
@@ -31,6 +31,8 @@ export interface EditRequest {
   attempted?: boolean
   result?: Bet
   error?: string
+  /** `error` for a connection without the scope that shows its figures (`withheldOf`). */
+  withheld?: Withheld | null
 }
 
 const ekey = (id: string) => `edit-req:${id}`
@@ -197,7 +199,7 @@ export async function executeEdit(req: EditRequest, caller: Caller): Promise<Bet
       const { final } = outcomeOf(e)
       const latest = (await loadEditRequest(req.id)) ?? req
       if (final) {
-        await saveEditRequest({ ...latest, status: 'failed', error: (e as Error).message })
+        await saveEditRequest({ ...latest, status: 'failed', error: (e as Error).message, withheld: withheldOf(e) })
         await getStore().set(claim, 'failed', 86400)
       } else await getStore().delIfEquals(claim, held)
       await audit(caller, 'bet_edit_failed', { requestId: req.id, betId: req.betId, final })
