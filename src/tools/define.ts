@@ -79,9 +79,10 @@ export function fail(e: unknown, platform?: PlatformProfile): ToolResult {
   // return structured content that matches it, and a client that checks would otherwise throw the
   // whole result away, error message included. The model reads the text; a card reads `_meta`.
   const link = typeof err.details?.appLink === 'string' && !err.message.includes(err.details.appLink) ? ` In bet365: ${err.details.appLink}` : ''
+  const ids = Array.isArray(err.details?.selectionIds) && err.details.selectionIds.length ? ` Not found: ${err.details.selectionIds.join(', ')}.` : ''
   const result: ToolResult = {
     isError: true,
-    content: [{ type: 'text', text: `${err.code}: ${err.message}${link}` }],
+    content: [{ type: 'text', text: `${err.code}: ${err.message}${ids}${link}` }],
     _meta: { [ERROR_META_KEY]: { code: err.code, message: err.message, ...(err.details ?? {}) } },
   }
   // Some hosts start sign-in from a tool result rather than an HTTP 401 (see src/platforms).

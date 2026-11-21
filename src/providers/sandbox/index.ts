@@ -439,7 +439,7 @@ export class SandboxBetting implements BettingProvider {
 }
 
 // Representative bet365 promotion shapes. bet365's promotions service supplies the real ones.
-function promotionsFor(currency: string): Promotion[] {
+function promotionsFor(currency: string, format: OddsFormat): Promotion[] {
   const m = (minor: number) => money(minor, currency)
   return [
     {
@@ -480,7 +480,7 @@ function promotionsFor(currency: string): Promotion[] {
       title: 'NBA Bet and Get',
       description: 'Opt in, then place a qualifying NBA bet to receive a bonus bet.',
       optInRequired: true,
-      terms: { sports: ['basketball'], minOdds: { decimal: 1.5, american: '-200' }, summary: 'Opt in, then bet on an NBA game at -200 or longer. Bonus bet stakes are not returned.', expiresAt: new Date(Date.now() + 3 * 864e5).toISOString() },
+      terms: { sports: ['basketball'], minOdds: { decimal: 1.5, american: '-200' }, summary: `Opt in, then bet on an NBA game at ${showPrice(mkPrice(1.5), format)} or longer. Bonus bet stakes are not returned.`, expiresAt: new Date(Date.now() + 3 * 864e5).toISOString() },
     },
   ]
 }
@@ -505,8 +505,9 @@ export class SandboxPromotions implements PromotionsProvider {
 
   async listPromotions(c: Caller | null, q: { eventId?: string; sport?: string }) {
     const currency = c ? (await loadAccount(c)).currency : 'USD'
+    const format = c ? (await new SandboxAccounts().getAccount(c)).oddsFormat : 'decimal'
     const optins = c ? ((await getStore().get<string[]>(k.optins(c.userId))) ?? []) : []
-    return promotionsFor(currency)
+    return promotionsFor(currency, format)
       .filter((p) => !q.sport || !p.terms.sports || p.terms.sports.includes(q.sport))
       .map((p) => (p.optInRequired && c ? { ...p, optedIn: optins.includes(p.id) } : p))
   }
@@ -536,7 +537,7 @@ export class SandboxPromotions implements PromotionsProvider {
     // Shape from bet365's published US Parlay Boost (2.5% at 2 legs up to 100% at 20; legs shorter
     // than -1000 don't count). bet365's promotions service supplies the real table.
     const counted = quote.legs.filter((l) => l.price.decimal >= 1.1).length
-    if (counted < 2) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', 'Parlay Boost needs 2 or more legs at -1000 or longer.')
+    if (counted < 2) throw new Bet365Error('PROMOTION_NOT_ELIGIBLE', `Parlay Boost needs 2 or more legs at ${showPrice(mkPrice(1.1), (await new SandboxAccounts().getAccount(c)).oddsFormat)} or longer.`)
     const pct = counted === 2 ? 0.025 : counted === 3 ? 0.05 : Math.min(1, 0.1 + (counted - 4) * 0.05625)
     const winnings = quote.potentialReturn.minor - quote.totalStake.minor
     const extra = Math.floor(winnings * pct)

@@ -28,7 +28,7 @@ import * as z from 'zod'
 import { config } from './config'
 import type { Event } from './canonical/schemas'
 import type { Caller } from './providers/types'
-import { getStore } from './store'
+import { getStore, withLock } from './store'
 import type { ToolContext } from './tools/define'
 
 export const SUGGESTION_KINDS = ['betting_review', 'team_news'] as const
@@ -66,8 +66,39 @@ interface State {
 }
 
 const key = (userId: string) => `suggest:${userId}`
-const load = async (userId: string): Promise<State> => ({ kinds: {}, ...((await getStore().get<Partial<State>>(key(userId))) ?? {}) })
-const save = (userId: string, s: State) => getStore().set(key(userId), s)
+async function load(userId: string): Promise<State> {
+  const raw = (await getStore().get<Partial<State> & Partial<KindState>>(key(userId))) ?? {}
+  // The first version kept only the betting review, with its fields at the top level.
+  const kinds = raw.kinds ?? (raw.ignored !== undefined || raw.uptakeAt ? { betting_review: { lastShownAt: raw.lastShownAt, ignored: raw.ignored ?? 0, uptakeAt: raw.uptakeAt } } : {})
+  return { lastShownAt: raw.lastShownAt, kinds, off: raw.off, quietUntil: raw.quietUntil }
+}
+
+/**
+ * Change one customer's offer state. The read, the change and the write happen under a lock, so
+ * two calls in flight cannot overwrite each other: an offer check that started first can never
+ * undo a "stop" or a quiet period that arrived while it was running. Return null to leave the
+ * state as it is.
+ */
+async function update(userId: string, change: (s: State) => State | null): Promise<State | null> {
+  return withLock(key(userId), async () => {
+    const next = change(await load(userId))
+    if (next) await getStore().set(key(userId), next)
+    return next
+  })
+}
+
+/** Whether what the server remembers allows this kind of offer now, and how many it has ignored in a row. */
+function due(s: State, kind: SuggestionKind, now: number): { ok: boolean; ignored: number } {
+  const k = s.kinds[kind] ?? { ignored: 0 }
+  const tookUpLast = !!k.uptakeAt && !!k.lastShownAt && Date.parse(k.uptakeAt) >= Date.parse(k.lastShownAt)
+  const ignored = !k.lastShownAt || tookUpLast ? 0 : k.ignored + 1
+  const ok =
+    !s.off &&
+    !(s.quietUntil && Date.parse(s.quietUntil) > now) &&
+    !(s.lastShownAt && now - Date.parse(s.lastShownAt) < SUGGESTION_GAP_DAYS * DAY) &&
+    !(ignored >= IGNORED_BEFORE_BACKOFF && k.lastShownAt && now - Date.parse(k.lastShownAt) < SUGGESTION_BACKOFF_DAYS * DAY)
+  return { ok, ignored }
+}
 
 /** Whether this kind of offer may go on this result. Never throws: it rides on someone else's tool. */
 async function offer(ctx: ToolContext, kind: SuggestionKind): Promise<boolean> {
@@ -75,31 +106,29 @@ async function offer(ctx: ToolContext, kind: SuggestionKind): Promise<boolean> {
     const caller = ctx.caller
     if (!caller || !config.suggestionKinds.includes(kind) || ctx.platform.widgets !== 'none') return false
     const now = Date.now()
-    const s = await load(caller.userId)
-    if (s.off) return false
-    if (s.quietUntil && Date.parse(s.quietUntil) > now) return false
-    if (s.lastShownAt && now - Date.parse(s.lastShownAt) < SUGGESTION_GAP_DAYS * DAY) return false
-    const k = s.kinds[kind] ?? { ignored: 0 }
-    const tookUpLast = !!k.uptakeAt && !!k.lastShownAt && Date.parse(k.uptakeAt) >= Date.parse(k.lastShownAt)
-    const ignored = !k.lastShownAt || tookUpLast ? 0 : k.ignored + 1
-    if (ignored >= IGNORED_BEFORE_BACKOFF && k.lastShownAt && now - Date.parse(k.lastShownAt) < SUGGESTION_BACKOFF_DAYS * DAY) return false
+    if (!due(await load(caller.userId), kind, now).ok) return false
 
     const { account, betting, saferGambling } = ctx.providers
     if (!(await account.suggestionsAllowed(caller))) return false
     if ((await account.getAccount(caller)).status !== 'active') return false
     const sg = await saferGambling.getStatus(caller)
     if (sg.selfExcluded || sg.timeOutUntil || sg.limits.some((l) => l.remaining && l.remaining.minor <= 0)) return false
-    // Anything that settled in the last day, whenever it was placed. A loss is money down: a
-    // losing bet, or a cash out for less than was staked.
+    // Anything that settled in the last day, whenever it was placed. A loss is a losing bet
+    // (a bonus bet too: it still lost), or a cash out for less than was staked.
     const justSettled = await betting.listBets(caller, { status: 'settled', limit: 50, settledFrom: new Date(now - HOURS_AFTER_A_LOSS * 3600e3).toISOString() })
     const staked = (b: (typeof justSettled)[number]) => (b.bonusBetUsed ? 0 : (b.originalStake ?? b.stake).minor)
-    if (justSettled.some((b) => b.status !== 'void' && (b.returned?.minor ?? 0) < staked(b))) return false
+    if (justSettled.some((b) => b.status === 'lost' || (b.status !== 'void' && (b.returned?.minor ?? 0) < staked(b)))) return false
     // A review needs something to review.
     if (kind === 'betting_review' && !justSettled.length && !(await betting.listBets(caller, { status: 'settled', limit: 1 })).length) return false
 
+    // Decide and record in one step, against the state as it is now: a stop, a quiet period or
+    // another call's offer may have landed while the checks above were running.
     const shownAt = new Date(now).toISOString()
-    await save(caller.userId, { ...s, lastShownAt: shownAt, kinds: { ...s.kinds, [kind]: { ...k, lastShownAt: shownAt, ignored } } })
-    return true
+    const recorded = await update(caller.userId, (s) => {
+      const d = due(s, kind, now)
+      return d.ok ? { ...s, lastShownAt: shownAt, kinds: { ...s.kinds, [kind]: { ...s.kinds[kind], lastShownAt: shownAt, ignored: d.ignored } } } : null
+    })
+    return !!recorded
   } catch (e) {
     console.error('[bet365-mcp] suggestion check failed', e)
     return false
@@ -131,8 +160,7 @@ export const suggestionLine = (s: Suggestion | undefined) =>
 /** The customer asked for a review: the last offer of one (if any) was wanted. */
 export async function recordReviewUptake(caller: Caller) {
   try {
-    const s = await load(caller.userId)
-    await save(caller.userId, { ...s, kinds: { ...s.kinds, betting_review: { ...s.kinds.betting_review, uptakeAt: new Date().toISOString(), ignored: 0 } } })
+    await update(caller.userId, (s) => ({ ...s, kinds: { ...s.kinds, betting_review: { ...s.kinds.betting_review, uptakeAt: new Date().toISOString(), ignored: 0 } } }))
   } catch (e) {
     console.error('[bet365-mcp] suggestion uptake not recorded', e)
   }
@@ -142,9 +170,7 @@ export async function recordReviewUptake(caller: Caller) {
 export async function quietSuggestions(caller: Caller | null, days: number) {
   if (!caller) return
   try {
-    const s = await load(caller.userId)
-    const until = Math.max(Date.now() + days * DAY, s.quietUntil ? Date.parse(s.quietUntil) : 0)
-    await save(caller.userId, { ...s, quietUntil: new Date(until).toISOString() })
+    await update(caller.userId, (s) => ({ ...s, quietUntil: new Date(Math.max(Date.now() + days * DAY, s.quietUntil ? Date.parse(s.quietUntil) : 0)).toISOString() }))
   } catch (e) {
     console.error('[bet365-mcp] suggestion quiet period not recorded', e)
   }
@@ -152,8 +178,7 @@ export async function quietSuggestions(caller: Caller | null, days: number) {
 
 /** The customer said no more offers, of any kind. There is no tool that undoes this. */
 export async function stopSuggestions(caller: Caller) {
-  const s = await load(caller.userId)
-  await save(caller.userId, { ...s, off: true })
+  await update(caller.userId, (s) => ({ ...s, off: true }))
 }
 
 /**
@@ -161,6 +186,5 @@ export async function stopSuggestions(caller: Caller) {
  * surface (a setting in its app, where the customer asks for it themselves) and for tests.
  */
 export async function allowSuggestionsAgain(userId: string) {
-  const s = await load(userId)
-  await save(userId, { ...s, off: false })
+  await update(userId, (s) => ({ ...s, off: false }))
 }

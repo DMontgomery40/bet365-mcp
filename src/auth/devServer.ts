@@ -152,11 +152,14 @@ async function readAuthzParams(p: URLSearchParams): Promise<{ params?: AuthzPara
   if (!client.redirectUris.includes(redirectUri)) return { error: 'redirect_uri is not registered for this client.' }
   if (p.get('response_type') !== 'code') return { error: 'response_type must be code', redirectable: true }
   if (p.get('code_challenge_method') !== 'S256' || !p.get('code_challenge')) return { error: 'PKCE with S256 is required', redirectable: true }
-  const requested = (p.get('scope') ?? ALL_SCOPES.join(' ')).split(/\s+/).filter(Boolean)
+  const requested = (p.get('scope') ?? '').split(/\s+/).filter(Boolean)
   const scope = requested.filter((s): s is Scope => (ALL_SCOPES as string[]).includes(s))
-  const resource = p.get('resource') ?? defaultResourceFor(redirectUri)
-  if (!resources().includes(resource.replace(/\/$/, ''))) return { error: 'Unknown resource', redirectable: true }
-  return { client, params: { clientId, redirectUri, state: p.get('state') ?? '', codeChallenge: p.get('code_challenge')!, scope: scope.length ? scope : ALL_SCOPES, resource: resource.replace(/\/$/, '') } }
+  const resource = (p.get('resource') ?? defaultResourceFor(redirectUri)).replace(/\/$/, '')
+  if (!resources().includes(resource)) return { error: 'Unknown resource', redirectable: true }
+  // A client that names no scope gets what the endpoint's metadata lists: everything, or under
+  // step-up consent only the first-consent set. Naming none must never be a way to get more.
+  const unasked = platformForResource(resource)?.consent === 'step-up' ? FIRST_CONSENT_SCOPES : ALL_SCOPES
+  return { client, params: { clientId, redirectUri, state: p.get('state') ?? '', codeChallenge: p.get('code_challenge')!, scope: scope.length ? scope : unasked, resource } }
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)

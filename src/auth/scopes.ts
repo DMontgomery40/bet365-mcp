@@ -3,7 +3,7 @@
 // Those stay in bet365's own app.
 export const SCOPES = {
   'account:read': 'See your account, balance, statement and activity',
-  'account:preferences': 'Change display preferences, like how odds are shown',
+  'account:preferences': 'Change display preferences, like how odds are shown, and set alerts you ask for',
   'bets:read': 'See your open and settled bets and cash out values',
   'promotions:read': 'See your promotions and bonus bets',
   'safer_gambling:read': 'See your safer gambling limits',

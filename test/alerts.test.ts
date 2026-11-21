@@ -162,7 +162,7 @@ test('a time-out holds alerts and a self-exclusion deletes them; neither account
   assert.deepEqual(now.triggered, [], 'nothing is sent during a time-out, even when the price is reached')
   assert.equal(now.alerts[0].status, 'paused')
   assert.deepEqual(now.kinds, [])
-  assert.match((await call(c, 'list_alerts')).content[0].text, /held while the account is on a time-out/)
+  assert.match((await call(c, 'list_alerts')).content[0].text, /on hold: nothing is sent while the account is on a time-out/)
   assert.match((await call(c, 'create_alert', { kind: 'event_start', eventId: 'E1' })).content[0].text, /TIMED_OUT/)
 
   // The time-out ends: the alert is waiting again and can trigger.
@@ -178,4 +178,53 @@ test('a time-out holds alerts and a self-exclusion deletes them; neither account
   assert.match((await call(c, 'create_alert', { kind: 'event_start', eventId: 'E1' })).content[0].text, /SELF_EXCLUDED/)
   await getStore().set('safer:a8', { limits: [], selfExcluded: false, realityCheckMinutes: 60 })
   assert.deepEqual((await alerts(c)).alerts, [], 'an exclusion ending does not bring alerts back')
+})
+
+test('calls arriving at once: the same alert is set once, and the cap holds', async () => {
+  await customer('a9')
+  const c = await everything('a9')
+  // A host retrying, or a model calling in parallel: one alert, and every caller is told about that one.
+  const same = await Promise.all(Array.from({ length: 6 }, () => call(c, 'create_alert', { kind: 'event_start', eventId: 'E1', minutesBefore: 45 })))
+  assert.equal(new Set(same.map((r) => r.structuredContent!.alert.alertId)).size, 1)
+  assert.equal(same.filter((r) => r.structuredContent!.alreadySet === false).length, 1)
+  assert.equal((await alerts(c)).alerts.length, 1)
+  // Twenty-five different ones at once: twenty are set and the rest are refused.
+  const many = await Promise.all(Array.from({ length: 25 }, (_, i) => call(c, 'create_alert', { kind: 'event_start', eventId: 'E2', minutesBefore: 100 + i })))
+  assert.equal(many.filter((r) => !r.isError).length, 19)
+  assert.equal((await alerts(c)).alerts.filter((a: any) => a.status === 'active').length, 20)
+})
+
+test('what ends an alert is something known; a lookup that comes back empty leaves it waiting', async () => {
+  await customer('a10')
+  const c = await everything('a10')
+  await call(c, 'create_alert', { kind: 'price', selectionId: 'E1|ml|away', price: '7.0' })
+  // The odds service answers without this selection for a moment.
+  delete odds.prices['E1|ml|away']
+  assert.equal((await alerts(c)).alerts[0].status, 'active')
+  odds.prices['E1|ml|away'] = 8
+  assert.equal((await alerts(c)).triggered.length, 1, 'and it still triggers once the service is back')
+  // A price nobody offers could never be reached.
+  assert.match((await call(c, 'create_alert', { kind: 'price', selectionId: 'E1|ml|home', price: '1e19' })).content[0].text, /ALERT_NOT_AVAILABLE: .*longer than any price/)
+})
+
+test('withdrawing consent holds alerts about betting; a self-exclusion clears the record of what was sent', async () => {
+  await customer('a11')
+  const c = await everything('a11')
+  await call(c, 'create_alert', { kind: 'price', selectionId: 'E1|ml|away', price: '7.0' })
+  // The customer no longer agrees to be contacted about betting: the price is reached and nothing is sent.
+  await sandbox.setSandboxSuggestionsAllowed('a11', false)
+  odds.prices['E1|ml|away'] = 8
+  let now = await alerts(c)
+  assert.deepEqual([now.triggered.length, now.alerts[0].status], [0, 'paused'])
+  await sandbox.setSandboxSuggestionsAllowed('a11', true)
+  now = await alerts(c)
+  assert.equal(now.triggered.length, 1)
+
+  // The alert is removed, so nothing is waiting; a self-exclusion still clears what was sent.
+  await call(c, 'delete_alert', { alertId: now.alerts[0].alertId })
+  assert.equal((await alerts(c)).triggered.length, 1)
+  await getStore().set('safer:a11', { limits: [], selfExcluded: true, realityCheckMinutes: 60 })
+  assert.deepEqual((await alerts(c)).triggered, [])
+  await getStore().set('safer:a11', { limits: [], selfExcluded: false, realityCheckMinutes: 60 })
+  assert.deepEqual((await alerts(c)).triggered, [])
 })

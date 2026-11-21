@@ -52,7 +52,15 @@ async function scopesCalledFor(request: Request, platform: PlatformProfile): Pro
  * with no Origin header is not from a browser page and passes.
  */
 function allowedOrigins(): string[] {
-  const extra = (process.env.MCP_ALLOWED_ORIGINS ?? '').split(',').map((h) => h.trim()).filter(Boolean)
+  // The SDK's check wants bare lowercase hostnames; people reasonably write `https://Claude.ai` too.
+  const hostnameOf = (entry: string) => {
+    try {
+      return new URL(entry.includes('://') ? entry : `https://${entry}`).hostname
+    } catch {
+      return ''
+    }
+  }
+  const extra = (process.env.MCP_ALLOWED_ORIGINS ?? '').split(',').map((h) => hostnameOf(h.trim())).filter(Boolean)
   return [new URL(config.baseUrl).hostname, ...extra, ...(process.env.NODE_ENV === 'production' ? [] : localhostAllowedOrigins())]
 }
 

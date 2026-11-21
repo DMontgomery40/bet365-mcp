@@ -146,11 +146,18 @@ const VIEWS: Record<string, (d: Any) => string> = {
     `<footer>Terms apply. Age limits vary by location. Gamble responsibly.</footer>`,
 }
 
-function render(data: Any | undefined, isError?: boolean, meta?: Any) {
+/** What a failed call said, without its leading error code: "QUOTE_EXPIRED: The quote expired." */
+const errorText = (r?: Any) => {
+  const text = (r?.content ?? []).map((c: Any) => c?.text ?? '').join(' ').trim()
+  return text.replace(/^[A-Z][A-Z_]+: /, '')
+}
+
+function render(data: Any | undefined, isError?: boolean, meta?: Any, result?: Any) {
   if (meta?.[FORMAT_KEY]) oddsFormat = meta[FORMAT_KEY]
-  // A failed call has no structured result; what went wrong is in `_meta` (fail() in src/tools/define.ts).
+  // A failed call has no structured result. What went wrong is in `_meta` (fail() in
+  // src/tools/define.ts), and in the result's text for a host that does not pass `_meta` on.
   if (isError || meta?.[ERROR_KEY]) {
-    root.innerHTML = header('bet365') + `<p class="notice">${esc(meta?.[ERROR_KEY]?.message ?? 'Something went wrong.')}</p>`
+    root.innerHTML = header('bet365') + `<p class="notice">${esc(meta?.[ERROR_KEY]?.message || errorText(result) || 'Something went wrong.')}</p>`
     return
   }
   root.innerHTML = (VIEWS[kind] ?? VIEWS.event)(data ?? {})
@@ -168,10 +175,17 @@ function watchApproval(quoteId: string) {
     if (++checks > 36) return clearInterval(approvalTimer) // three minutes; quotes last two
     try {
       const r = await callTool('get_bet_status', { quoteId })
+      if (r.isError) {
+        // The card can no longer tell (signed out, say). It must not go on saying "pending" about a
+        // bet that may by now be placed: stop, and send the customer to ask.
+        clearInterval(approvalTimer)
+        root.innerHTML = header('Bet') + `<p class="notice">This card can't check this bet any more. Ask for the bet's status to see whether it was placed.</p>`
+        return
+      }
       const s = (r.structuredContent ?? {}) as Any
       if (s.status && s.status !== 'pending_approval') {
         clearInterval(approvalTimer)
-        render(s, false, r._meta)
+        render(s, false, r._meta, r)
       }
     } catch {
       // A check that fails just means we try again at the next one.
@@ -190,11 +204,16 @@ root.addEventListener('click', (e) => {
   else if (t.dataset.event && kind === 'events')
     void callTool('get_event_markets', { eventId: t.dataset.event }).then((r) => {
       if (r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY]
-      root.innerHTML = VIEWS.event((r.structuredContent ?? {}) as Any)
+      // A failed lookup leaves the list of events on screen, with the reason above it.
+      if (r.isError || !r.structuredContent?.event) {
+        root.insertAdjacentHTML('afterbegin', `<p class="notice">${esc(r._meta?.[ERROR_KEY]?.message || errorText(r) || 'That event could not be opened.')}</p>`)
+        return
+      }
+      root.innerHTML = VIEWS.event(r.structuredContent as Any)
     })
 })
 
-on('ui/notifications/tool-result', (r: Any) => render(r?.structuredContent, r?.isError, r?._meta))
+on('ui/notifications/tool-result', (r: Any) => render(r?.structuredContent, r?.isError, r?._meta, r))
 root.innerHTML = header('bet365', 'Loading…')
 if (window.parent !== window) void connect({ name: 'bet365', version: '0.1.0' }).catch(() => {})
 

@@ -263,8 +263,11 @@ export interface NewAlert {
  *  - Self-exclusion or closing the account deletes that customer's alerts. A time-out holds them
  *    (nothing is sent) until it ends. Nothing may start arriving again after an exclusion.
  *  - `price` and `event_start` are messages about something to bet on, so they follow the
- *    customer's contact preferences like any other marketing. `bet_settled` and `cash_out_value`
- *    are about bets the customer already has.
+ *    customer's contact preferences like any other marketing: when a customer withdraws that
+ *    consent, alerts of those kinds stop being sent. `bet_settled` and `cash_out_value` are about
+ *    bets the customer already has.
+ *  - The server checks for a duplicate and for the cap before it calls createAlert, under a lock,
+ *    but only bet365's service can make those two rules hold across every channel.
  */
 export interface AlertsProvider {
   /** The most alerts one customer may have waiting. */

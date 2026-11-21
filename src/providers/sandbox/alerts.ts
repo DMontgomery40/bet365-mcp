@@ -2,7 +2,8 @@
 // push from the bet365 app. This one has no background worker (the server is a set of stateless
 // request handlers), so it checks every waiting alert whenever the alerts are read, and "tells the
 // customer" by writing to the alert log. It keeps the same promises the real one must (see
-// AlertsProvider in ../types.ts): one-shot, deleted on self-exclusion, held during a time-out.
+// AlertsProvider in ../types.ts): one-shot, deleted on self-exclusion, held during a time-out and
+// while the customer has that kind of alert switched off.
 import { Bet365Error } from '../../canonical/errors'
 import { decimalOf, showPrice } from '../../canonical/price'
 import type { Alert, AlertEvent, AlertKind } from '../../canonical/schemas'
@@ -52,30 +53,38 @@ export class SandboxAlerts implements AlertsProvider {
 
   async getAlertLog(c: Caller, q: { since: string; limit: number }): Promise<AlertEvent[]> {
     await this.check(c)
-    return (await getStore().list<AlertEvent>(k.log(c.userId), KEEP)).filter((e) => e.at >= q.since).slice(0, q.limit)
+    return (await this.log(c)).filter((e) => e.at >= q.since).slice(0, q.limit)
   }
 
   private load = async (c: Caller) => (await getStore().get<Alert[]>(k.alerts(c.userId))) ?? []
+  private log = (c: Caller) => getStore().list<AlertEvent>(k.log(c.userId), KEEP)
 
   /** Bring every alert up to date: what the real service does all the time, done here on read. */
   private async check(c: Caller): Promise<Alert[]> {
     return withLock(`alerts:${c.userId}`, async () => {
-      const alerts = await this.load(c)
-      if (!alerts.length) return alerts
+      // Self-exclusion first, whether or not anything is waiting: the alerts and the record of
+      // what was sent both go, and nothing may start arriving again when the exclusion ends.
       const safer = await this.safer.getStatus(c)
       if (safer.selfExcluded) {
-        // Gone, not held: nothing may start arriving again when an exclusion ends.
         await getStore().del(k.alerts(c.userId))
         await getStore().del(k.log(c.userId))
         return []
       }
+      const alerts = await this.load(c)
+      if (!alerts.length) return alerts
       const held = !!safer.timeOutUntil || (await this.accounts.getAccount(c)).status !== 'active'
+      // Kinds the customer may no longer be sent (consent withdrawn since the alert was set) wait too.
+      const allowed = held ? [] : await this.kindsFor(c)
+      // One alert, one message: an alert already in the log is never written to it again, even if
+      // saving its new status failed the last time round.
+      const told = new Set((await this.log(c)).map((e) => e.alertId))
       const now = Date.now()
       const next: Alert[] = []
       for (const a of alerts) {
         if (a.status !== 'active' && a.status !== 'paused') next.push(a)
+        else if (told.has(a.alertId)) next.push({ ...a, status: 'triggered', triggeredAt: a.triggeredAt ?? new Date(now).toISOString() })
         else if (Date.parse(a.expiresAt) <= now) next.push({ ...a, status: 'expired' })
-        else if (held) next.push({ ...a, status: 'paused' })
+        else if (held || !allowed.includes(a.kind)) next.push({ ...a, status: 'paused' })
         else next.push(await this.evaluate(c, { ...a, status: 'active' }))
       }
       await getStore().set(k.alerts(c.userId), next)
@@ -97,23 +106,30 @@ export class SandboxAlerts implements AlertsProvider {
     }
   }
 
-  /** What to tell the customer if the alert's condition holds; undefined while it doesn't; null when it never can. */
+  /**
+   * What to tell the customer if the alert's condition holds; undefined while it doesn't; null
+   * when it never can. Only something known ends an alert (the game has started, the bet has
+   * settled). A lookup that comes back empty is treated as "not now": a feed that misses one
+   * answer must not cost the customer their alert, and every alert has an expiry anyway.
+   */
   private async happened(c: Caller, a: Alert): Promise<string | null | undefined> {
     if (a.kind === 'price') {
       const now = (await this.odds.resolveSelections([a.selectionId!])).get(a.selectionId!)
-      if (!now || now.event.status !== 'pre_match') return null
+      if (!now) return undefined
+      if (now.event.status !== 'pre_match') return null
       if (now.selection.status !== 'open' || decimalOf(now.selection.price) < decimalOf(a.price!)) return undefined
       return `${now.selection.label} (${now.event.name}) is now ${showPrice(now.selection.price, (await this.accounts.getAccount(c)).oddsFormat)}.`
     }
     if (a.kind === 'event_start') {
       const event = await this.odds.getEvent(a.eventId!)
-      if (!event || event.status !== 'pre_match') return null
+      if (!event) return undefined
+      if (event.status !== 'pre_match') return null
       const minutes = Math.ceil((Date.parse(event.startsAt) - Date.now()) / 60_000)
       if (minutes <= 0) return null
       return minutes <= a.minutesBefore! ? `${event.name} starts in ${minutes} minute${minutes === 1 ? '' : 's'}.` : undefined
     }
     const bet = await this.betting.getBet(c, a.betId!)
-    if (!bet) return null
+    if (!bet) return undefined
     const open = bet.status === 'open' || bet.status === 'pending' || bet.status === 'partially_cashed_out'
     if (a.kind === 'bet_settled') return open ? undefined : `Bet ${bet.reference} has settled: ${bet.status.replace(/_/g, ' ')}${bet.returned?.minor ? `, returned ${bet.returned.display}` : ''}.`
     if (!open) return null

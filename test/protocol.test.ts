@@ -146,3 +146,40 @@ test('a failed call is a tool error the model can read, with nothing outside the
   const gpt = await call(await connect({ platform: PLATFORMS.chatgpt }), 'get_balance')
   assert.ok(gpt._meta!['mcp/www_authenticate'] && gpt._meta!['com.bet365/error'])
 })
+
+test('sign-in details: a bare challenge when no token was sent, no scope asked means no more than the endpoint lists', async () => {
+  // Nothing was wrong with a token (none was sent), so the challenge carries no error code.
+  const first = await rpc(PLATFORMS.claude, 'get_balance')
+  assert.equal(first.headers.get('www-authenticate'), 'Bearer resource_metadata="https://mcp.test/.well-known/oauth-protected-resource/mcp/claude"')
+
+  // Under step-up consent, a client that names no scope is asked for the first-consent set only.
+  const dev = await import('../src/auth/devServer')
+  const { createHash, randomBytes } = await import('node:crypto')
+  const consentFor = async (scope?: string) => {
+    const redirect = 'https://claude.ai/api/mcp/auth_callback'
+    const reg = await (await dev.register(new Request('https://mcp.test/oauth/register', { method: 'POST', body: JSON.stringify({ redirect_uris: [redirect], client_name: 'Client' }) }))).json()
+    const challenge = createHash('sha256').update(randomBytes(32).toString('base64url')).digest('base64url')
+    const url = `https://mcp.test/oauth/authorize?response_type=code&client_id=${encodeURIComponent(reg.client_id)}&redirect_uri=${encodeURIComponent(redirect)}&code_challenge=${challenge}&code_challenge_method=S256&state=s&resource=${encodeURIComponent('https://mcp.test/mcp/claude')}${scope ? `&scope=${encodeURIComponent(scope)}` : ''}`
+    return (await dev.authorizePage(new Request(url))).text()
+  }
+  assert.match(await consentFor(), /Place bets you confirm/, 'today: everything')
+  const claude = PLATFORMS.claude as { consent: string }
+  claude.consent = 'step-up'
+  try {
+    const page = await consentFor()
+    assert.match(page, /See your account, balance/)
+    assert.doesNotMatch(page, /Place bets you confirm|Cash out bets/)
+    assert.match(await consentFor('bets:place'), /Place bets you confirm/, 'asked for by name, it is offered')
+  } finally {
+    claude.consent = 'all-at-sign-in'
+  }
+})
+
+test('an error names what the model needs to act on, and an allowed origin may be written as a URL', async () => {
+  const c = await connect()
+  const r = await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E9|ml|home' }], stake: 5 })
+  assert.match(r.content[0].text, /^SELECTION_NOT_FOUND: .*Not found: E9\|ml\|home\./)
+  process.env.MCP_ALLOWED_ORIGINS = 'https://Inspector.Example:6274, other.example'
+  assert.notEqual((await rpc(PLATFORMS.generic, 'list_sports', { origin: 'https://inspector.example:6274' })).status, 403)
+  assert.equal((await rpc(PLATFORMS.generic, 'list_sports', { origin: 'https://evil.example' })).status, 403)
+})

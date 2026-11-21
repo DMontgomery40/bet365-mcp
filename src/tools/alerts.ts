@@ -14,8 +14,9 @@ import { decimalOf, moneyFromMajor, parsePrice, showPrice } from '../canonical/p
 import { Alert, AlertEvent, AlertKind } from '../canonical/schemas'
 import type { NewAlert } from '../providers/types'
 import { audit } from '../betting/quote'
+import { withLock } from '../store'
 import { findBet } from './betting'
-import { defineTool, oddsFormatFor, ok, requireCaller, type ToolContext } from './define'
+import { availabilityFor, defineTool, oddsFormatFor, ok, requireCaller, type ToolContext } from './define'
 
 const DAY = 864e5
 /** A price alert lasts until the event starts, and never longer than this. */
@@ -23,6 +24,14 @@ const PRICE_ALERT_DAYS = 30
 /** An alert on a bet lasts as long as a bet reasonably can. */
 const BET_ALERT_DAYS = 90
 const DEFAULT_LOOK_BACK_DAYS = 7
+/** No bookmaker offers longer than this; a target beyond it could never be reached. */
+const LONGEST_PRICE = 1001
+
+/** Alerts are part of the account: where the account can't be used through an assistant, neither can they. */
+async function assertAccountAvailable(ctx: ToolContext) {
+  const availability = await availabilityFor(ctx.caller, ctx.providers)
+  if (!availability.can.view_account) throw new Bet365Error('JURISDICTION_BLOCKED', availability.reasons.join(' '), { appLink: availability.appLink })
+}
 
 /** Alerts about the customer's bets say what those bets are, so they need the scope that shows bets. */
 const aboutABet = (kind: AlertKind) => kind === 'bet_settled' || kind === 'cash_out_value'
@@ -57,6 +66,7 @@ export const createAlert = defineTool({
     const caller = requireCaller(ctx, 'account:preferences')
     if (aboutABet(args.kind)) requireCaller(ctx, 'bets:read')
     const { account, alerts, betting, odds } = ctx.providers
+    await assertAccountAvailable(ctx)
 
     // The account's own state first: no alerts for someone who has stepped away from betting.
     const status = (await account.getAccount(caller)).status
@@ -71,6 +81,7 @@ export const createAlert = defineTool({
     if (args.kind === 'price') {
       if (!args.selectionId || !args.price) refuse('A price alert needs a selectionId and the price to reach.')
       const target = parsePrice(args.price!) ?? refuse(`"${args.price}" doesn't read as odds. Give them like 2.5, 6/4 or +150.`)
+      if (decimalOf(target) > LONGEST_PRICE) refuse(`${args.price} is longer than any price bet365 offers, so it could never be reached. No alert was set.`)
       const current = (await odds.resolveSelections([args.selectionId!])).get(args.selectionId!)
       if (!current) throw new Bet365Error('SELECTION_NOT_FOUND')
       if (current.event.status !== 'pre_match') refuse(`${current.event.name} has started, so a price alert can't be set on it.`)
@@ -105,17 +116,23 @@ export const createAlert = defineTool({
       }
     }
 
-    // A repeated call (a retry, or the customer asking twice) returns the alert they already have.
-    const existing = await alerts.listAlerts(caller)
-    const same = existing.find((a) => sameAlert(a, input))
-    if (same) {
-      const message = `Already set: ${same.description}. bet365 will tell the customer by ${alerts.delivery}. [${same.alertId}]`
-      return ok({ alert: same, alreadySet: true, delivery: alerts.delivery, message }, message)
+    // Looking for the same alert, counting against the cap and creating it happen under one lock
+    // per customer. The same tools/call can arrive twice at once (a host retrying, or the model
+    // calling in parallel), and without it both would pass the checks and both would create.
+    const made = await withLock(`alert-set:${caller.userId}`, async () => {
+      const existing = await alerts.listAlerts(caller)
+      // A repeated call (a retry, or the customer asking twice) returns the alert they already have.
+      const same = existing.find((a) => sameAlert(a, input))
+      if (same) return { alert: same, alreadySet: true }
+      const active = existing.filter((a) => a.status === 'active' || a.status === 'paused').length
+      if (active >= alerts.maxActive) refuse(`This account already has ${active} alerts waiting, which is the most allowed. Remove one with delete_alert first.`)
+      return { alert: await alerts.createAlert(caller, input), alreadySet: false }
+    })
+    if (made.alreadySet) {
+      const message = `Already set: ${made.alert.description}. bet365 will tell the customer by ${alerts.delivery}. [${made.alert.alertId}]`
+      return ok({ alert: made.alert, alreadySet: true, delivery: alerts.delivery, message }, message)
     }
-    const active = existing.filter((a) => a.status === 'active' || a.status === 'paused').length
-    if (active >= alerts.maxActive) refuse(`This account already has ${active} alerts waiting, which is the most allowed. Remove one with delete_alert first.`)
-
-    const alert = await alerts.createAlert(caller, input)
+    const alert = made.alert
     await audit(caller, 'alert_created', { alertId: alert.alertId, kind: alert.kind })
     const message = `Alert set: ${alert.description}. bet365 will tell the customer once, by ${alerts.delivery}; nothing is posted here. [${alert.alertId}]`
     return ok({ alert, alreadySet: false, delivery: alerts.delivery, message }, message)
@@ -139,6 +156,7 @@ export const listAlerts = defineTool({
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'account:preferences')
     const { alerts } = ctx.providers
+    await assertAccountAvailable(ctx)
     const sinceMs = args.since ? Date.parse(args.since) : Date.now() - DEFAULT_LOOK_BACK_DAYS * DAY
     if (!Number.isFinite(sinceMs)) throw new Bet365Error('NOT_FOUND', `"${args.since}" is not a time. Give it like 2026-11-20T09:00:00Z.`)
     const since = new Date(sinceMs).toISOString()
@@ -150,7 +168,7 @@ export const listAlerts = defineTool({
     const waiting = mine.filter((a) => a.status === 'active' || a.status === 'paused')
     const text = [
       triggered.length ? `Triggered since ${since.slice(0, 16).replace('T', ' ')} UTC:\n${triggered.map((e) => `${e.at.slice(0, 16).replace('T', ' ')} UTC: ${e.message}`).join('\n')}` : `Nothing has triggered since ${since.slice(0, 16).replace('T', ' ')} UTC.`,
-      waiting.length ? `Waiting:\n${waiting.map((a) => `${a.description}${a.status === 'paused' ? ' (held while the account is on a time-out)' : ''} [${a.alertId}]`).join('\n')}` : 'No alerts waiting.',
+      waiting.length ? `Waiting:\n${waiting.map((a) => `${a.description}${a.status === 'paused' ? ' (on hold: nothing is sent while the account is on a time-out or this kind of alert is switched off)' : ''} [${a.alertId}]`).join('\n')}` : 'No alerts waiting.',
       kinds.length ? `Can be set on this account: ${kinds.map((x) => x.replace(/_/g, ' ')).join(', ')}.` : 'No alerts can be set on this account right now.',
     ].join('\n')
     return ok({ alerts: mine, triggered, kinds, delivery: alerts.delivery }, text)

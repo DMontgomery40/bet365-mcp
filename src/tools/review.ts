@@ -3,8 +3,8 @@
 // result is stated plainly, losses included, the way an activity statement would.
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
-import { decimalOf, money, shorterThan } from '../canonical/price'
-import { IsoTime, Money, type Bet, type MarketType } from '../canonical/schemas'
+import { decimalOf, money, price, shorterThan, showPrice } from '../canonical/price'
+import { IsoTime, Money, type Bet, type MarketType, type OddsFormat } from '../canonical/schemas'
 import { sportFromText, sportName } from '../canonical/sports'
 import { timeZoneFor } from '../jurisdiction'
 import { recordReviewUptake } from '../suggestions'
@@ -65,7 +65,16 @@ const MARKET_LABEL: Partial<Record<MarketType, string>> = {
 }
 const titled = (s: string) => s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
 
-const ODDS_BANDS: [number, string][] = [[1.5, 'Shorter than 1.50'], [2, '1.50 to 1.99'], [3, '2.00 to 2.99'], [5, '3.00 to 4.99'], [10, '5.00 to 9.99'], [Infinity, '10.00 or longer']]
+const ODDS_EDGES = [1.5, 2, 3, 5, 10]
+/** The odds bands, with their edges named in the customer's odds format (1.50 / 1/2 / -200). */
+function oddsBands(format: OddsFormat): [number, string][] {
+  const at = (d: number) => showPrice(price(d), format)
+  return [
+    [ODDS_EDGES[0], `Shorter than ${at(ODDS_EDGES[0])}`],
+    ...ODDS_EDGES.slice(1).map((top, i): [number, string] => [top, `${at(ODDS_EDGES[i])} up to ${at(top)}`]),
+    [Infinity, `${at(ODDS_EDGES.at(-1)!)} or longer`],
+  ]
+}
 const STAKE_BANDS: [number, string][] = [[500, 'Under 5'], [1000, '5 to 9.99'], [2500, '10 to 24.99'], [5000, '25 to 49.99'], [Infinity, '50 or more']]
 const band = (value: number, bands: [number, string][]) => bands.find(([top]) => value < top)![1]
 
@@ -73,7 +82,7 @@ const band = (value: number, bands: [number, string][]) => bands.find(([top]) =>
 const stakedOn = (b: Bet) => (b.bonusBetUsed ? 0 : (b.originalStake ?? b.stake).minor)
 const netOf = (b: Bet) => (b.returned?.minor ?? 0) - stakedOn(b)
 
-function labelsFor(b: Bet, timeZone: string): Record<Dimension, string> {
+function labelsFor(b: Bet, timeZone: string, oddsBand: [number, string][]): Record<Dimension, string> {
   const one = <T,>(values: (T | undefined)[]) => (values.every((v) => v !== undefined && v === values[0]) ? values[0] : undefined)
   const sport = one(b.legs.map((l) => l.sport))
   const market = one(b.legs.map((l) => l.marketType))
@@ -81,7 +90,7 @@ function labelsFor(b: Bet, timeZone: string): Record<Dimension, string> {
     sport: sport ? sportName(sport) : b.legs.some((l) => !l.sport) ? 'Not recorded' : 'Several sports',
     market: b.legs.length > 1 ? 'Several legs' : market ? (MARKET_LABEL[market] ?? titled(market)) : 'Not recorded',
     bet_type: titled(b.betType),
-    odds: b.price ? band(decimalOf(b.price), ODDS_BANDS) : 'Not recorded',
+    odds: b.price ? band(decimalOf(b.price), oddsBand) : 'Not recorded',
     stake: band((b.originalStake ?? b.stake).minor, STAKE_BANDS),
     month: new Date(b.placedAt).toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone }),
     timing: b.legs.some((l) => l.inPlay) ? 'In-play' : 'Pre-match',
@@ -151,7 +160,8 @@ export const getBettingReview = defineTool({
       return { bets: list.length, staked: m(staked), returned: m(returned), net: m(returned - staked), won: list.filter((b) => b.status === 'won').length, lost: list.filter((b) => b.status === 'lost').length }
     }
 
-    const labelled = bets.map((b) => ({ bet: b, labels: labelsFor(b, tz) }))
+    const ODDS_BANDS = oddsBands(account.oddsFormat)
+    const labelled = bets.map((b) => ({ bet: b, labels: labelsFor(b, tz, ODDS_BANDS) }))
     const breakdown: z.infer<typeof Group>[] = []
     for (const by of DIMENSIONS) {
       const groups = new Map<string, Bet[]>()

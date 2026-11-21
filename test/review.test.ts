@@ -367,3 +367,39 @@ test('the event card has a button for team news before the game, and none once i
   assert.match(html, /Check the latest team news for /)
   assert.match(html, /status\s*===?\s*"pre_match"/)
 })
+
+test('offers and calls arriving at once: one offer, and a stop or a quiet period is never undone', async () => {
+  // Four results at once on a host without cards carry one offer between them.
+  await withHistory('r1')
+  const c = await grok('r1')
+  const at_once = await Promise.all([offered(c), lookedUp(c, 'E3'), offered(c, 'get_activity_summary', {}), lookedUp(c, 'E3')])
+  assert.equal(at_once.filter((r) => r.suggestion).length, 1)
+
+  // "Stop" arriving while an offer is being worked out still stops them, whichever finishes first.
+  for (const id of ['r2', 'r3', 'r4', 'r5']) {
+    await withHistory(id)
+    const g = await grok(id)
+    await Promise.all([offered(g), call(g, 'stop_suggestions'), lookedUp(g, 'E3')])
+    assert.equal((await getStore().get<any>(`suggest:${id}`)).off, true, id)
+  }
+  // The same for the quiet period after gambling-harm support.
+  for (const id of ['r6', 'r7', 'r8']) {
+    await withHistory(id)
+    const g = await grok(id)
+    await Promise.all([offered(g), call(g, 'gambling_harm_support', { need: 'set_limits' }), offered(g, 'get_activity_summary', {})])
+    assert.ok(Date.parse((await getStore().get<any>(`suggest:${id}`)).quietUntil) - Date.now() > 89 * DAY, id)
+  }
+})
+
+test('what an earlier version stored about offers still counts, and a lost bonus bet is a loss', async () => {
+  // The first version kept one kind, with its fields at the top level: three ignored, ten days ago.
+  await withHistory('r9')
+  await getStore().set('suggest:r9', { lastShownAt: new Date(Date.now() - 10 * DAY).toISOString(), ignored: 3 })
+  assert.equal((await offered(await grok('r9'))).suggestion, undefined, 'still inside the two months')
+  // A bonus bet that lost an hour ago cost no cash, and is still a bet that just lost.
+  await withHistory('r10')
+  const bonus = { betId: 'BBONUS', reference: 'BBONUSREF', betType: 'single', status: 'lost', legs: [], stake: { minor: 1000, currency: 'GBP' }, potentialReturn: { minor: 2000, currency: 'GBP' }, returned: { minor: 0, currency: 'GBP' }, bonusBetUsed: true, placedAt: new Date(Date.now() - 90 * DAY).toISOString(), settledAt: new Date(Date.now() - 3600e3).toISOString() }
+  await getStore().set('bet:r10:BBONUS', bonus)
+  await getStore().push('bets:r10', bonus)
+  assert.equal((await offered(await grok('r10'))).suggestion, undefined)
+})

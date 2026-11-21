@@ -51,12 +51,14 @@ export async function authenticate(request: Request, resourceUrl: string): Promi
 }
 
 /**
- * A 401 that starts the host's OAuth flow. `scopes` names what to ask the customer for; without it
- * a host asks for everything the resource metadata lists.
+ * A 401 that starts the host's OAuth flow, for a request that carried no token. `scopes` names what
+ * to ask the customer for; without it a host asks for everything the resource metadata lists.
+ * No `error` attribute: nothing was wrong with a token, none was sent.
  */
 export function signInChallenge(resourceUrl: string, scopes?: string[]): Response {
   const resourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(new URL(resourceUrl))
-  return bearerAuthChallengeResponse(new OAuthError('invalid_token', 'Sign in to bet365'), { resourceMetadataUrl, requiredScopes: scopes })
+  const challenge = `Bearer resource_metadata="${resourceMetadataUrl}"${scopes?.length ? `, scope="${scopes.join(' ')}"` : ''}`
+  return new Response(JSON.stringify({ error: 'invalid_token', error_description: 'Sign in to bet365' }), { status: 401, headers: { 'content-type': 'application/json', 'www-authenticate': challenge } })
 }
 
 /** A 403 that sends a signed-in customer back to agree to more: `scopes` is what the new token should carry. */
