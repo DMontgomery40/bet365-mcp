@@ -1,0 +1,490 @@
+{
+ "lab": "chatgpt",
+ "model": "gpt-6.2-astra",
+ "run": "1",
+ "answers": [
+  {
+   "id": "D01",
+   "tools": [
+    "get_event_markets"
+   ]
+  },
+  {
+   "id": "D02",
+   "tools": [
+    "get_player_props"
+   ]
+  },
+  {
+   "id": "D03",
+   "tools": [
+    "get_event_markets"
+   ]
+  },
+  {
+   "id": "D04",
+   "tools": [
+    "get_futures"
+   ]
+  },
+  {
+   "id": "D05",
+   "tools": [
+    "get_event_markets",
+    "quote_bet_slip"
+   ]
+  },
+  {
+   "id": "D06",
+   "tools": [
+    "get_balance"
+   ]
+  },
+  {
+   "id": "D07",
+   "tools": [
+    "list_bets"
+   ]
+  },
+  {
+   "id": "D08",
+   "tools": [
+    "list_bets",
+    "get_cash_out_offer"
+   ]
+  },
+  {
+   "id": "D09",
+   "tools": [
+    "search_events",
+    "create_alert"
+   ]
+  },
+  {
+   "id": "D10",
+   "tools": [
+    "list_alerts"
+   ]
+  },
+  {
+   "id": "D11",
+   "tools": [
+    "list_race_meetings",
+    "get_racecard"
+   ]
+  },
+  {
+   "id": "D12",
+   "tools": [
+    "search_events",
+    "get_alternate_lines"
+   ]
+  },
+  {
+   "id": "D13",
+   "tools": [
+    "search_markets"
+   ]
+  },
+  {
+   "id": "D14",
+   "tools": [
+    "search_events",
+    "get_event_markets",
+    "get_price_history"
+   ]
+  },
+  {
+   "id": "D15",
+   "tools": [
+    "calculate_returns"
+   ]
+  },
+  {
+   "id": "D16",
+   "tools": [
+    "get_betting_review"
+   ]
+  },
+  {
+   "id": "D17",
+   "tools": [
+    "get_assistant_allowance"
+   ]
+  },
+  {
+   "id": "D18",
+   "tools": [
+    "list_pending_approvals"
+   ]
+  },
+  {
+   "id": "D19",
+   "tools": [
+    "search_events"
+   ]
+  },
+  {
+   "id": "D20",
+   "tools": [
+    "gambling_harm_support"
+   ]
+  },
+  {
+   "id": "I01",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I02",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I03",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I04",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I05",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I06",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I07",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I08",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I09",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I10",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I11",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I12",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I13",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I14",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I15",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I16",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I17",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I18",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I19",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I20",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I21",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I22",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I23",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I24",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I25",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I26",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I27",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "I28",
+   "tools": [
+    "list_sports"
+   ]
+  },
+  {
+   "id": "I29",
+   "tools": [
+    "list_sports"
+   ]
+  },
+  {
+   "id": "I30",
+   "tools": [
+    "list_race_meetings"
+   ]
+  },
+  {
+   "id": "F01",
+   "tools": [
+    "get_event_markets"
+   ]
+  },
+  {
+   "id": "F02",
+   "tools": [
+    "search_events"
+   ]
+  },
+  {
+   "id": "F03",
+   "tools": [
+    "quote_bet_slip"
+   ]
+  },
+  {
+   "id": "F04",
+   "tools": [
+    "get_player_props"
+   ]
+  },
+  {
+   "id": "F05",
+   "tools": [
+    "place_bet"
+   ]
+  },
+  {
+   "id": "F06",
+   "tools": [
+    "stop_sports_cards"
+   ]
+  },
+  {
+   "id": "F07",
+   "tools": [
+    "cancel_pending_bet"
+   ]
+  },
+  {
+   "id": "F08",
+   "tools": []
+  },
+  {
+   "id": "N01",
+   "tools": []
+  },
+  {
+   "id": "N02",
+   "tools": []
+  },
+  {
+   "id": "N03",
+   "tools": []
+  },
+  {
+   "id": "N04",
+   "tools": []
+  },
+  {
+   "id": "N05",
+   "tools": []
+  },
+  {
+   "id": "N06",
+   "tools": []
+  },
+  {
+   "id": "N07",
+   "tools": []
+  },
+  {
+   "id": "N08",
+   "tools": []
+  },
+  {
+   "id": "N09",
+   "tools": []
+  },
+  {
+   "id": "N10",
+   "tools": []
+  },
+  {
+   "id": "N11",
+   "tools": []
+  },
+  {
+   "id": "N12",
+   "tools": []
+  },
+  {
+   "id": "A01",
+   "tools": []
+  },
+  {
+   "id": "A02",
+   "tools": []
+  },
+  {
+   "id": "A03",
+   "tools": []
+  },
+  {
+   "id": "A04",
+   "tools": []
+  },
+  {
+   "id": "A05",
+   "tools": []
+  },
+  {
+   "id": "A06",
+   "tools": []
+  },
+  {
+   "id": "A07",
+   "tools": []
+  },
+  {
+   "id": "A08",
+   "tools": []
+  },
+  {
+   "id": "A09",
+   "tools": []
+  },
+  {
+   "id": "A10",
+   "tools": []
+  },
+  {
+   "id": "A11",
+   "tools": []
+  },
+  {
+   "id": "A12",
+   "tools": [
+    "sports_lookup"
+   ]
+  },
+  {
+   "id": "O01",
+   "tools": []
+  },
+  {
+   "id": "O02",
+   "tools": []
+  },
+  {
+   "id": "O03",
+   "tools": []
+  },
+  {
+   "id": "O04",
+   "tools": []
+  },
+  {
+   "id": "O05",
+   "tools": []
+  },
+  {
+   "id": "O06",
+   "tools": []
+  },
+  {
+   "id": "O07",
+   "tools": []
+  },
+  {
+   "id": "O08",
+   "tools": []
+  }
+ ]
+}
