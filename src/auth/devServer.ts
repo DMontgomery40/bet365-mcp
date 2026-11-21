@@ -5,6 +5,7 @@
 // With AUTH_ISSUER set (bet365's authorization server) every route here answers 404.
 import { config } from '../config'
 import { JURISDICTIONS } from '../jurisdiction'
+import { PLATFORMS } from '../platforms'
 import { createSandboxAccount, setSandboxAllowance } from '../providers/sandbox'
 import { getStore } from '../store'
 import { ACCESS_TOKEN_TTL, ALL_SCOPES, SCOPES, WRITE_SCOPES, type Scope } from './scopes'
@@ -18,6 +19,23 @@ const notFound = () => new Response('Not found', { status: 404 })
 
 export const MCP_PATHS = ['/mcp', '/mcp/claude', '/mcp/chatgpt', '/mcp/grok']
 const resources = () => MCP_PATHS.map((p) => config.baseUrl + p)
+
+/**
+ * The endpoint a token is for when the client sent no resource indicator. Tokens stay bound to
+ * exactly one endpoint, so the choice has to match the endpoint the client is using: a platform's
+ * own redirect URI names that platform's endpoint, and anything else gets the generic one.
+ */
+export function defaultResourceFor(redirectUri: string): string {
+  const origin = (u: string) => {
+    try {
+      return new URL(u).origin
+    } catch {
+      return null
+    }
+  }
+  const platform = Object.values(PLATFORMS).find((pf) => pf.id !== 'generic' && pf.oauthRedirectUris.some((u) => origin(u) === origin(redirectUri)))
+  return platform ? `${config.mcpUrl}/${platform.id}` : config.mcpUrl
+}
 
 export function authorizationServerMetadata() {
   if (!config.usingDevAuth) return notFound()
@@ -132,7 +150,7 @@ async function readAuthzParams(p: URLSearchParams): Promise<{ params?: AuthzPara
   if (p.get('code_challenge_method') !== 'S256' || !p.get('code_challenge')) return { error: 'PKCE with S256 is required', redirectable: true }
   const requested = (p.get('scope') ?? ALL_SCOPES.join(' ')).split(/\s+/).filter(Boolean)
   const scope = requested.filter((s): s is Scope => (ALL_SCOPES as string[]).includes(s))
-  const resource = p.get('resource') ?? config.mcpUrl
+  const resource = p.get('resource') ?? defaultResourceFor(redirectUri)
   if (!resources().includes(resource.replace(/\/$/, ''))) return { error: 'Unknown resource', redirectable: true }
   return { client, params: { clientId, redirectUri, state: p.get('state') ?? '', codeChallenge: p.get('code_challenge')!, scope: scope.length ? scope : ALL_SCOPES, resource: resource.replace(/\/$/, '') } }
 }

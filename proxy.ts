@@ -1,9 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { COOKIE, inviteName, isOpenPath } from './src/http/invites'
-import { allowedDeploymentHost } from './src/http/siteAccess'
+import { allowedDeploymentHost, requestHost } from './src/http/siteAccess'
 
 export function proxy(request: NextRequest) {
-  if (!allowedDeploymentHost(request.nextUrl.hostname, process.env.NODE_ENV, process.env.CORPORATE_DEV_HOSTS))
+  const forwarded = process.env.TRUST_FORWARDED_HOST === '1' ? request.headers.get('x-forwarded-host') : null
+  const host = requestHost(request.headers.get('host'), request.nextUrl.hostname, forwarded)
+  if (!allowedDeploymentHost(host, process.env.NODE_ENV, process.env.CORPORATE_DEV_HOSTS))
     return new NextResponse('Corporate dev host required.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } })
   if (isOpenPath(request.nextUrl.pathname)) return NextResponse.next()
   if (inviteName(request.cookies.get(COOKIE)?.value)) return NextResponse.next()
