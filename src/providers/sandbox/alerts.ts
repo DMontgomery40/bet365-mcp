@@ -7,12 +7,15 @@
 // deleted on self-exclusion, at that moment, by setSandboxSelfExclusion (./index.ts). Every read
 // also deletes them while an exclusion or an account closure is in force: a second line of defence
 // for a record written some other way, and the only one for a closure, which the sandbox never makes.
+// A price alert also waits while bet365's prices may not be shown to the customer (`priceAccess`,
+// src/prices.ts): it is about a price, so it is neither checked nor sent then.
 import { Bet365Error } from '../../canonical/errors'
 import { decimalOf, showPrice } from '../../canonical/price'
 import type { Alert, AlertEvent, AlertKind } from '../../canonical/schemas'
 import { getStore, withLock } from '../../store'
-import type { AlertsProvider, Caller, NewAlert, OddsProvider } from '../types'
-import { SandboxAccounts, SandboxBetting, SandboxSaferGambling } from './index'
+import { priceAccess } from '../../prices'
+import type { AlertsProvider, Caller, NewAlert, OddsProvider, Providers } from '../types'
+import { SandboxAccounts, SandboxBetting, SandboxLocation, SandboxSaferGambling } from './index'
 
 const k = { alerts: (u: string) => `alerts:${u}`, log: (u: string) => `alertlog:${u}` }
 const KEEP = 200
@@ -22,6 +25,7 @@ export class SandboxAlerts implements AlertsProvider {
   readonly delivery = 'a notification from the bet365 app (in this development sandbox there is no app: it only appears in the alert log)'
   private accounts = new SandboxAccounts()
   private safer = new SandboxSaferGambling()
+  private location = new SandboxLocation()
   private betting: SandboxBetting
   constructor(private odds: OddsProvider) {
     this.betting = new SandboxBetting(odds)
@@ -82,6 +86,9 @@ export class SandboxAlerts implements AlertsProvider {
       const held = !!safer.timeOutUntil || status !== 'active'
       // Kinds the customer may no longer be sent (consent withdrawn since the alert was set) wait too.
       const allowed = held ? [] : await this.kindsFor(c)
+      // The same rule as every tool (`priceAccess`), which reads only the account and the location;
+      // if it ever reads more, it fails closed (`check_failed`) and price alerts wait.
+      const pricesShown = !held && alerts.some((a) => a.kind === 'price') && (await priceAccess({ caller: c, providers: { account: this.accounts, location: this.location } as unknown as Providers })).show
       // One alert, one message: an alert already in the log is never written to it again, even if
       // saving its new status failed the last time round.
       const told = new Set((await this.log(c)).map((e) => e.alertId))
@@ -91,7 +98,7 @@ export class SandboxAlerts implements AlertsProvider {
         if (a.status !== 'active' && a.status !== 'paused') next.push(a)
         else if (told.has(a.alertId)) next.push({ ...a, status: 'triggered', triggeredAt: a.triggeredAt ?? new Date(now).toISOString() })
         else if (Date.parse(a.expiresAt) <= now) next.push({ ...a, status: 'expired' })
-        else if (held || !allowed.includes(a.kind)) next.push({ ...a, status: 'paused' })
+        else if (held || !allowed.includes(a.kind) || (a.kind === 'price' && !pricesShown)) next.push({ ...a, status: 'paused' })
         else next.push(await this.evaluate(c, { ...a, status: 'active' }))
       }
       await getStore().set(k.alerts(c.userId), next)

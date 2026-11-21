@@ -17,7 +17,7 @@ import type { NewAlert } from '../providers/types'
 import type { Scope } from '../auth/scopes'
 import { audit } from '../betting/quote'
 import { withLock } from '../store'
-import { priceAccess } from '../prices'
+import { priceAccess, type PricesWithheld } from '../prices'
 import { findBet } from './betting'
 import { availabilityFor, defineTool, oddsFormatFor, ok, requireCaller, type ToolContext } from './define'
 import { timeZoneFor } from '../jurisdiction'
@@ -67,10 +67,16 @@ const refuse = (message: string): never => {
 /**
  * An alert as the customer reads it now. A price alert's description was written in the odds format
  * of the day it was set ("... reaches <price> or longer"); its target is shown again in the account's
- * current format, from `price`. Every description shown or returned goes through here.
+ * current format, from `price`. Where prices may not be shown to the customer now (`withheld`,
+ * src/prices.ts) it names no price and carries no target. Every description shown or returned goes
+ * through here.
  */
-const asShown = (a: Alert, format: OddsFormat): Alert =>
-  a.kind === 'price' && a.price ? { ...a, description: a.description.replace(/ reaches \S+ or longer$/, ` reaches ${showPrice(a.price, format)} or longer`) } : a
+function asShown(a: Alert, format: OddsFormat, withheld?: PricesWithheld): Alert {
+  if (a.kind !== 'price' || !a.price) return a
+  if (!withheld) return { ...a, description: a.description.replace(/ reaches \S+ or longer$/, ` reaches ${showPrice(a.price, format)} or longer`) }
+  const { price: _target, ...rest } = a
+  return { ...rest, description: a.description.replace(/ reaches \S+ or longer$/, ' reaches the price the customer set') }
+}
 
 const sameAlert = (a: Alert, b: NewAlert) =>
   (a.status === 'active' || a.status === 'paused') && a.kind === b.kind && a.betId === b.betId && a.selectionId === b.selectionId && a.eventId === b.eventId &&
@@ -218,13 +224,18 @@ export const listAlerts = defineTool({
     const since = new Date(sinceMs).toISOString()
     // Alerts about bets only for a connection that may see bets.
     const visible = (kind: AlertKind) => !aboutABet(kind) || canSeeBets(ctx)
-    const [all, log, kinds, format] = await Promise.all([alerts.listAlerts(caller), alerts.getAlertLog(caller, { since, limit: 50 }), alerts.kindsFor(caller), oddsFormatFor(ctx)])
-    const mine = all.filter((a) => visible(a.kind)).map((a) => asShown(a, format))
-    const triggered = log.filter((e) => visible(e.kind))
+    const [all, log, kinds, format, access] = await Promise.all([alerts.listAlerts(caller), alerts.getAlertLog(caller, { since, limit: 50 }), alerts.kindsFor(caller), oddsFormatFor(ctx), priceAccess(ctx)])
+    // Where prices may not be shown now (src/prices.ts), a price alert is listed without its price,
+    // and what one said when it went off is replaced by why no price is shown. bet365 holds such an
+    // alert meanwhile (`AlertsProvider`).
+    const withheld = access.show ? undefined : access.withheld
+    const mine = all.filter((a) => visible(a.kind)).map((a) => asShown(a, format, withheld))
+    const triggered = log.filter((e) => visible(e.kind)).map((e) => (withheld && e.kind === 'price' ? { ...e, message: `A price alert went off. ${withheld.message}` } : e))
     const waiting = mine.filter((a) => a.status === 'active' || a.status === 'paused')
+    const onHold = (a: Alert) => (withheld && a.kind === 'price' ? ` (on hold: ${withheld.message})` : ' (on hold: nothing is sent while the account is on a time-out or this kind of alert is switched off)')
     const text = [
       triggered.length ? `Triggered since ${since.slice(0, 16).replace('T', ' ')} UTC:\n${triggered.map((e) => `${e.at.slice(0, 16).replace('T', ' ')} UTC: ${e.message}`).join('\n')}` : `Nothing has triggered since ${since.slice(0, 16).replace('T', ' ')} UTC.`,
-      waiting.length ? `Waiting:\n${waiting.map((a) => `${a.description}${a.status === 'paused' ? ' (on hold: nothing is sent while the account is on a time-out or this kind of alert is switched off)' : ''} [${a.alertId}]: ${stopsWaiting(a, tz)}.`).join('\n')}` : 'No alerts waiting.',
+      waiting.length ? `Waiting:\n${waiting.map((a) => `${a.description}${a.status === 'paused' ? onHold(a) : ''} [${a.alertId}]: ${stopsWaiting(a, tz)}.`).join('\n')}` : 'No alerts waiting.',
       kinds.length ? `Can be set on this account: ${kinds.map((x) => x.replace(/_/g, ' ')).join(', ')}.` : 'No alerts can be set on this account right now.',
     ].join('\n')
     return ok({ alerts: mine, triggered, kinds, delivery: alerts.delivery }, text)

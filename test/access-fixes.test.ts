@@ -2,7 +2,7 @@
 // the MCP client, and holds one rule from the access review.
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { EVERYTHING, FixtureOdds, PLATFORMS, call, configProblems, connect, customer, install, providers, reset, sandbox, setProviders, tokenFor } from './helpers'
+import { EVERYTHING, FixtureOdds, PLATFORMS, call, configProblems, connect, customer, install, odds, providers, reset, sandbox, setProviders, tokenFor } from './helpers'
 import { price } from '../src/canonical/price'
 import { DevFeedOdds } from '../src/providers/dev-feed/odds'
 import type { Race } from '../src/canonical/schemas'
@@ -190,4 +190,64 @@ test('an extras-feed outage is reported as the feed being unavailable, never as 
   // Through the tool: not "bet365 lists no props for that player".
   install({ odds: devFeed(false) })
   assert.match((await call(await connect(), 'get_player_props', { player: 'Bo Nix' })).content[0].text, /^UPSTREAM_UNAVAILABLE/)
+})
+
+/** Viewing odds graded "no" in Great Britain while it lasts; the account stays viewable. */
+async function oddsBannedInGB(fn: () => Promise<void>) {
+  process.env.JURISDICTION_OVERRIDES = JSON.stringify({ GB: { view_odds: 'no' } })
+  try {
+    await fn()
+  } finally {
+    delete process.env.JURISDICTION_OVERRIDES
+  }
+}
+
+test('a price alert set while prices could be shown waits, unevaluated and with no price shown, once viewing odds is prohibited', async () => {
+  const start = odds.prices['E1|ml|away']
+  try {
+    await customer('pa1', 'GB')
+    const c = await connect({ token: tokenFor('pa1', 'generic', EVERYTHING) })
+    const set = await call(c, 'create_alert', { kind: 'price', selectionId: 'E1|ml|away', price: '7.0' })
+    assert.equal(set.isError, undefined, set.content[0].text)
+    await oddsBannedInGB(async () => {
+      odds.prices['E1|ml|away'] = 8 // reached, while no price may be shown
+      const r = await call(c, 'list_alerts')
+      assert.equal(r.isError, undefined, r.content[0].text)
+      const s = r.structuredContent!
+      assert.deepEqual(s.triggered, [], 'not evaluated, so nothing is sent')
+      const a = s.alerts.find((x: any) => x.kind === 'price')
+      assert.ok(a, 'still listed, so it can be removed')
+      assert.equal(a.status, 'paused')
+      assert.equal(a.price, undefined, 'no target price')
+      assert.doesNotMatch(a.description, /\d/, 'no price in the description')
+      assert.doesNotMatch(r.content[0].text, /\b(7|8)(\.0+)?\b|6\/1|7\/1|\+[67]00/, 'no price in the text')
+      assert.match(r.content[0].text, /bet365 can't show odds through an assistant in Great Britain/, 'and the text says why')
+    })
+    // Allowed again: the alert is evaluated as usual.
+    const after = (await call(c, 'list_alerts')).structuredContent!
+    assert.equal(after.triggered.length, 1)
+    assert.match(after.triggered[0].message, /is now 7\/1\./)
+  } finally {
+    odds.prices['E1|ml|away'] = start
+  }
+})
+
+test('the message of a price alert that went off is not returned while viewing odds is prohibited', async () => {
+  const start = odds.prices['E1|ml|away']
+  try {
+    await customer('pa2', 'GB')
+    const c = await connect({ token: tokenFor('pa2', 'generic', EVERYTHING) })
+    await call(c, 'create_alert', { kind: 'price', selectionId: 'E1|ml|away', price: '7.0' })
+    odds.prices['E1|ml|away'] = 8
+    assert.match((await call(c, 'list_alerts')).structuredContent!.triggered[0].message, /is now 7\/1\./)
+    await oddsBannedInGB(async () => {
+      const r = await call(c, 'list_alerts')
+      assert.equal(r.structuredContent!.triggered.length, 1, 'what went off is still listed')
+      assert.doesNotMatch(r.structuredContent!.triggered[0].message, /\d\.\d|\d\/\d/, 'without its price')
+      assert.doesNotMatch(r.content[0].text, /8\.00|7\/1/)
+      assert.doesNotMatch(JSON.stringify(r.structuredContent!.alerts), /"price":|7\.00|6\/1/)
+    })
+  } finally {
+    odds.prices['E1|ml|away'] = start
+  }
 })
