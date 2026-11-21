@@ -787,7 +787,7 @@
     {
       "name": "get_transactions",
       "title": "Account statement",
-      "description": "The customer's bet365 statement, newest first: deposits, withdrawals, stakes, winnings and cash outs.",
+      "description": "The customer's bet365 statement, newest first (deposits, withdrawals, stakes, winnings and cash outs), or with period their totals staked, won back, deposited and withdrawn.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -811,20 +811,9 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100
-          }
-        }
-      }
-    },
-    {
-      "name": "get_activity_summary",
-      "title": "Activity summary",
-      "description": "How much the customer has staked, won back, deposited and withdrawn on bet365 over a day, week, month or year.",
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
+          },
           "period": {
-            "description": "The period up to now. Default month",
+            "description": "Totals for this period up to now, in place of the entries",
             "type": "string",
             "enum": [
               "day",

@@ -91,7 +91,7 @@ test('the betting review adds up the same bets, and states the net result plainl
 test('the statement and the activity summary agree with the bet history', async () => {
   await withHistory('h3')
   const c = await connect({ token: tokenFor('h3') })
-  const year = (await call(c, 'get_activity_summary', { period: 'year' })).structuredContent!.summary
+  const year = (await call(c, 'get_transactions', { period: 'year' })).structuredContent!.summary
   const review = (await call(c, 'get_betting_review')).structuredContent!.review
   assert.equal(year.staked.minor, review.staked.minor)
   assert.equal(year.returned.minor, review.returned.minor)
@@ -138,11 +138,12 @@ test('on a host without cards the offer appears once, then not again for a week'
   assert.deepEqual(first.suggestion, { kind: 'betting_review', say: 'Want me to break down how your bets have gone this season?', tool: 'get_betting_review' })
   assert.match(first.text, /Optional, once: .*"Want me to break down how your bets have gone this season\?".*stop_suggestions turns them off/)
   assert.equal((await offered(c)).suggestion, undefined, 'not on the very next call')
-  assert.equal((await offered(c, 'get_activity_summary', {})).suggestion, undefined, 'nor on the other tool that can carry it')
+  assert.equal((await offered(c, 'get_transactions', { period: 'month' })).suggestion, undefined, 'nor on the other tool that can carry it')
   await daysPass('s1', SUGGESTION_GAP_DAYS - 1)
   assert.equal((await offered(c)).suggestion, undefined, 'not after six days')
   await daysPass('s1', 2)
-  assert.ok((await offered(c, 'get_activity_summary', {})).suggestion, 'again after a week')
+  assert.equal((await offered(c, 'get_transactions', {})).suggestion, undefined, 'never on the statement itself, only on the totals')
+  assert.ok((await offered(c, 'get_transactions', { period: 'month' })).suggestion, 'again after a week')
 })
 
 test('three offers nobody takes up, and it goes quiet for two months; taking one up resets that', async () => {
@@ -372,7 +373,7 @@ test('offers and calls arriving at once: one offer, and a stop or a quiet period
   // Four results at once on a host without cards carry one offer between them.
   await withHistory('r1')
   const c = await grok('r1')
-  const at_once = await Promise.all([offered(c), lookedUp(c, 'E3'), offered(c, 'get_activity_summary', {}), lookedUp(c, 'E3')])
+  const at_once = await Promise.all([offered(c), lookedUp(c, 'E3'), offered(c, 'get_transactions', { period: 'month' }), lookedUp(c, 'E3')])
   assert.equal(at_once.filter((r) => r.suggestion).length, 1)
 
   // "Stop" arriving while an offer is being worked out still stops them, whichever finishes first.
@@ -386,7 +387,7 @@ test('offers and calls arriving at once: one offer, and a stop or a quiet period
   for (const id of ['r6', 'r7', 'r8']) {
     await withHistory(id)
     const g = await grok(id)
-    await Promise.all([offered(g), call(g, 'gambling_harm_support', { need: 'set_limits' }), offered(g, 'get_activity_summary', {})])
+    await Promise.all([offered(g), call(g, 'gambling_harm_support', { need: 'set_limits' }), offered(g, 'get_transactions', { period: 'month' })])
     assert.ok(Date.parse((await getStore().list<string>(`suggest-quiet:${id}`))[0]) - Date.now() > 89 * DAY, id)
   }
 })

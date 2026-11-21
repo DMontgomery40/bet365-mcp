@@ -13,7 +13,7 @@ const ACCOUNT_READS: [string, Record<string, unknown>][] = [
   ['get_account_profile', {}],
   ['get_assistant_allowance', {}],
   ['get_transactions', {}],
-  ['get_activity_summary', { period: 'month' }],
+  ['get_transactions', { period: 'month' }],
   ['get_betting_review', {}],
   ['list_bets', {}],
   ['get_bet_status', { betId: 'B-none' }],

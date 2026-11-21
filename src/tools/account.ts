@@ -268,39 +268,26 @@ export const getTransactions = defineTool({
   name: 'get_transactions', group: 'Account',
   title: 'Account statement',
   guide: {
-    returns: "The customer's bet365 statement, newest first: deposits, withdrawals, stakes, winnings and cash outs.",
+    returns: "The customer's bet365 statement, newest first (deposits, withdrawals, stakes, winnings and cash outs), or with period their totals staked, won back, deposited and withdrawn.",
   },
   input: z.object({
     type: TransactionType.optional().describe('Only entries of this kind'),
     limit: z.number().int().min(1).max(100).optional().describe('Entries to list. Default 25'),
+    period: z.enum(['day', 'week', 'month', 'year']).optional().describe('Totals for this period up to now, in place of the entries'),
   }),
-  output: z.object({ transactions: z.array(Transaction) }),
+  output: z.object({ transactions: z.array(Transaction).optional(), summary: ActivitySummary.optional(), suggestion: Suggestion.optional() }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: 'account:read',
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'account:read')
     await requireCapability(caller, 'view_account', ctx)
+    if (args.period) {
+      const summary = await ctx.providers.account.getActivitySummary(caller, args.period)
+      const suggestion = await bettingReviewSuggestion(ctx)
+      return ok({ summary, suggestion }, `Last ${summary.period}: staked ${summary.staked.display} on ${summary.betCount} bets, returned ${summary.returned.display} (net ${summary.net.display}); deposited ${summary.deposits.display}, withdrew ${summary.withdrawals.display}.` + suggestionLine(suggestion))
+    }
     const transactions = await ctx.providers.account.getTransactions(caller, { limit: args.limit ?? 25, type: args.type })
     return ok({ transactions }, transactions.length ? transactions.map((t) => `${t.at.slice(0, 10)} ${t.type.replace('_', ' ')} ${t.amount.display}: ${t.description}`).join('\n') : 'No transactions.')
-  },
-})
-
-export const getActivitySummary = defineTool({
-  name: 'get_activity_summary', group: 'Account',
-  title: 'Activity summary',
-  guide: {
-    returns: 'How much the customer has staked, won back, deposited and withdrawn on bet365 over a day, week, month or year.',
-  },
-  input: z.object({ period: z.enum(['day', 'week', 'month', 'year']).optional().describe('The period up to now. Default month') }),
-  output: z.object({ summary: ActivitySummary, suggestion: Suggestion.optional() }),
-  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  scope: 'account:read',
-  async run(args, ctx) {
-    const caller = requireCaller(ctx, 'account:read')
-    await requireCapability(caller, 'view_account', ctx)
-    const summary = await ctx.providers.account.getActivitySummary(caller, args.period ?? 'month')
-    const suggestion = await bettingReviewSuggestion(ctx)
-    return ok({ summary, suggestion }, `Last ${summary.period}: staked ${summary.staked.display} on ${summary.betCount} bets, returned ${summary.returned.display} (net ${summary.net.display}); deposited ${summary.deposits.display}, withdrew ${summary.withdrawals.display}.` + suggestionLine(suggestion))
   },
 })
 
