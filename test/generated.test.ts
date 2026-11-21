@@ -1,8 +1,34 @@
-// What is derived from other files in this repository: the jurisdiction rows, read from the legal
-// research when the server loads.
+// What is derived from other files in this repository. `npm run generate` rewrites every committed
+// generated file; these tests fail while one differs from what its generator writes now. The plugin
+// packages are checked in plugins.test.ts and the served files in triggering.test.ts.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { JURISDICTIONS } from '../src/jurisdiction/data'
+import { JUDGE_INPUT_DIR, judgeInputs } from '../scripts/triggering/judge-input.mjs'
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+// Loaded by path so the type checker does not need a declaration file for the script.
+const widgets = (await import(new URL('../scripts/build-widgets.mjs', import.meta.url).href)) as { WIDGETS_FILE: string; widgetsSource(): Promise<string> }
+
+test('src/widgets/generated.ts is what npm run widgets writes', async () => {
+  assert.ok(readFileSync(widgets.WIDGETS_FILE, 'utf8') === (await widgets.widgetsSource()), 'src/widgets/generated.ts is out of date. Run `npm run widgets` and commit it.')
+})
+
+test('test/triggering/judge-input/ is what judge-input.mts writes from the served files', () => {
+  for (const [name, text] of Object.entries(judgeInputs()))
+    assert.ok(readFileSync(join(JUDGE_INPUT_DIR, name), 'utf8') === text, `judge-input/${name} is out of date. Run \`npm run generate\` and commit it.`)
+})
+
+// The page's data lists package.json's scripts and every test file, so any change to those makes it
+// stale until `npm run guides` runs again.
+test('the data in the engineering guide is what npm run guides writes', { todo: 'stale until npm run guides runs on the finished branch' }, () => {
+  const run = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/guide-data.mts', '--check'], { cwd: ROOT, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8' })
+  assert.equal(run.status, 0, run.stderr)
+})
 
 test('the jurisdiction rows read from the research keep their ages, currencies, notes and helplines', () => {
   const row = (code: string) => {

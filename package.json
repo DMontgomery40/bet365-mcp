@@ -16,7 +16,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts test/*.test.mjs test/contract/*.test.ts",
     "test:contract": "node --import tsx --test test/contract/*.test.ts",
-    "guides": "node --import tsx scripts/guide-data.mts --write"
+    "guides": "node --import tsx scripts/guide-data.mts --write",
+    "generate": "npm run widgets && node --import tsx scripts/triggering/dump.mts && node --import tsx scripts/triggering/judge-input.mts && npm run plugins && npm run guides > /dev/null"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.4.0",

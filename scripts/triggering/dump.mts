@@ -5,8 +5,9 @@
 //
 //   node --import tsx scripts/triggering/dump.mts
 //
-// Re-run after changing a tool's guide, title, input, a profile's instructions or its tool list, and
-// commit the files with the change: test/triggering.test.ts fails while they are out of date.
+// `npm run generate` runs it with every other generator. Re-run after changing a tool's guide, title,
+// input, a profile's instructions or its tool list, and commit the files with the change:
+// test/triggering.test.ts fails while they are out of date.
 // No running server and no network: tokens are signed locally and the store is in memory.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

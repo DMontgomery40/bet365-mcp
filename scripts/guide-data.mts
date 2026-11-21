@@ -393,7 +393,10 @@ const data = {
 const json = JSON.stringify(data, null, 1)
 process.stdout.write(json + '\n')
 
-if (process.argv.includes('--write')) {
+// --write replaces the data embedded in the guide; --check writes nothing and exits 1 if the guide's
+// copy differs from it (test/generated.test.ts runs it).
+const check = process.argv.includes('--check')
+if (check || process.argv.includes('--write')) {
   const page = 'public/briefing/engineering.html'
   const START = '<!-- guide-data:start -->'
   const END = '<!-- guide-data:end -->'
@@ -406,6 +409,12 @@ if (process.argv.includes('--write')) {
   // what shows before that, or with scripts off, so it is kept the same.
   const counts = data.counts as Record<string, number>
   const withCounts = (part: string) => part.replace(/(data-n="([A-Za-z]+)"[^>]*>)[^<]*</g, (all, open: string, key: string) => (key in counts ? `${open}${counts[key]}<` : all))
-  writeFileSync(join(ROOT, page), withCounts(html.slice(0, a)) + START + '\n' + embedded + '\n' + withCounts(html.slice(b)))
-  process.stderr.write(`Wrote the data into ${page}\n`)
+  const text = withCounts(html.slice(0, a)) + START + '\n' + embedded + '\n' + withCounts(html.slice(b))
+  if (!check) {
+    writeFileSync(join(ROOT, page), text)
+    process.stderr.write(`Wrote the data into ${page}\n`)
+  } else if (text !== html) {
+    process.stderr.write(`${page} is out of date with the code. Run \`npm run guides\` and commit the page.\n`)
+    process.exitCode = 1
+  }
 }
