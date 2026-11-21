@@ -297,7 +297,8 @@ export const getRacecard = defineTool({
         `${race.startsAt.slice(11, 16)} ${race.course} ${race.name}\n` + race.runners.map((r) => `${r.number}. ${r.name}${r.status === 'non_runner' ? ' (NR)' : ''}${r.jockey ? `, ${r.jockey}` : ''}`).join('\n') + `\n${access.withheld.message}`,
       )
     }
-    return ok({ race }, `${race.startsAt.slice(11, 16)} ${race.course} ${race.name}${race.eachWay ? ` (each way ${race.eachWay.fraction} ${race.eachWay.places} places)` : ''}\n` + race.runners.map((r) => `${r.number}. ${r.name}${r.status === 'non_runner' ? ' (NR)' : ''} ${r.price?.fractional ?? 'SP'}${r.jockey ? `, ${r.jockey}` : ''} [${r.id}]`).join('\n'))
+    const format = await oddsFormatFor(ctx)
+    return ok({ race }, `${race.startsAt.slice(11, 16)} ${race.course} ${race.name}${race.eachWay ? ` (each way ${race.eachWay.fraction} ${race.eachWay.places} places)` : ''}\n` + race.runners.map((r) => `${r.number}. ${r.name}${r.status === 'non_runner' ? ' (NR)' : ''} ${r.price ? showPrice(r.price, format) : 'SP'}${r.jockey ? `, ${r.jockey}` : ''} [${r.id}]`).join('\n'))
   },
 })
 

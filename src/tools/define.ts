@@ -229,8 +229,10 @@ export async function availabilityFor(caller: Caller | null, providers: Provider
     : account.status === 'restricted' || account.status === 'closed' ? ERROR_CODES.ACCOUNT_RESTRICTED
     : null
   // A verified location outside the account's jurisdiction wins: rules follow where the customer is.
-  const jurisdiction = location.verified && location.jurisdiction ? location.jurisdiction : account.jurisdiction
-  return availability({ jurisdiction, locationVerified: location.verified, accountBlocked: blocked, appLink: providers.account.links(caller).account })
+  // A check that names no jurisdiction has verified nothing, so the account's applies, unverified.
+  const verified = location.verified && !!location.jurisdiction
+  const jurisdiction = verified ? location.jurisdiction : account.jurisdiction
+  return availability({ jurisdiction, locationVerified: verified, accountBlocked: blocked, appLink: providers.account.links(caller).account })
 }
 
 /** The description this endpoint serves for a tool: its guide in the profile's form, or its plain description. */

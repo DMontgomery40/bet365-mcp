@@ -16,7 +16,7 @@
 import dns from 'node:dns'
 import { isIP } from 'node:net'
 import { config } from '../config'
-import { JURISDICTIONS } from '../jurisdiction'
+import { JURISDICTIONS, currencyFor } from '../jurisdiction'
 import { PLATFORMS } from '../platforms'
 import { createSandboxAccount, setSandboxAllowance } from '../providers/sandbox'
 import { getStore } from '../store'
@@ -320,7 +320,7 @@ export async function authorizePage(request: Request) {
   const csrf = sign({ typ: 'consent', g: r.params, n: nonce }, 600)
   const writes = r.params.scope.filter((s) => (WRITE_SCOPES as string[]).includes(s))
   const options = JURISDICTIONS.filter((j) => j.bet365Live === true)
-    .map((j) => `<option value="${esc(j.code)}">${esc(j.name)} (${esc(j.code)})</option>`)
+    .map((j) => `<option value="${esc(j.code)}">${esc(j.name)} (${esc(j.code)}), ${esc(currencyFor(j.code))}</option>`)
     .join('')
   const res = html(`<div class="brand">bet<b>365</b></div>
 <h1>${esc(r.client!.name)} wants to connect to bet365</h1>
@@ -328,10 +328,10 @@ export async function authorizePage(request: Request) {
 ${writes.length ? '<p>Every bet and cash out still needs your own approval on bet365.</p>' : ''}
 <div class="note"><strong>Development sign-in.</strong> This server isn't connected to bet365 accounts yet, so it creates a development account instead of asking for your bet365 login. In production, this page is bet365's own login.</div>
 <form method="post" action="/oauth/authorize"><input type="hidden" name="csrf" value="${esc(csrf)}">
-<label for="j">Development account location (sets which rules apply)</label><p style="font-size:13px">In US states, assistants can show odds and the account, but placing bets waits on each state approving assistant betting. Pick Great Britain or Ireland to try betting end to end.</p><select id="j" name="jurisdiction" required><option value="" disabled selected>Choose where the account is</option>${options}<option value="US-CA">California (US-CA): bet365 not licensed</option></select>
+<label for="j">Development account location (sets which rules apply)</label><p style="font-size:13px">In US states, assistants can show odds and the account, but placing bets waits on each state approving assistant betting. Pick Great Britain or Ireland to try betting end to end.</p><select id="j" name="jurisdiction" required><option value="" disabled selected>Choose where the account is</option>${options}<option value="US-CA">California (US-CA), ${esc(currencyFor('US-CA'))}: bet365 not licensed</option></select>
 ${writes.includes('bets:place') ? `<label><input type="checkbox" name="allow_bets" value="1"> Let assistants ask to place bets, which I approve on bet365 each time</label>
-<label for="pb">Assistant allowance per slip</label><select id="pb" name="per_bet">${PER_BET.map((v) => `<option value="${v}"${v === 2500 ? ' selected' : ''}>$${v / 100}</option>`).join('')}</select>
-<label for="pd">Assistant allowance per day</label><select id="pd" name="per_day">${PER_DAY.map((v) => `<option value="${v}"${v === 10000 ? ' selected' : ''}>$${v / 100}</option>`).join('')}</select>` : ''}
+<label for="pb">Assistant allowance per slip, in the account's currency</label><select id="pb" name="per_bet">${PER_BET.map((v) => `<option value="${v}"${v === 2500 ? ' selected' : ''}>${v / 100}</option>`).join('')}</select>
+<label for="pd">Assistant allowance per day, in the account's currency</label><select id="pd" name="per_day">${PER_DAY.map((v) => `<option value="${v}"${v === 10000 ? ' selected' : ''}>${v / 100}</option>`).join('')}</select>` : ''}
 <div class="row"><button name="decision" value="deny">Cancel</button><button class="go" name="decision" value="allow">Allow</button></div></form>`)
   res.headers.append('set-cookie', `consent_nonce=${nonce}; Path=/oauth; HttpOnly; Secure; SameSite=Lax; Max-Age=600`)
   return res

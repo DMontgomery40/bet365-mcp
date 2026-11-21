@@ -35,15 +35,16 @@ import pkg from '../package.json'
 
 /**
  * Keeps a result within the platform's size, measured as a whole: the text plus the structured
- * content as it is sent. Text can be trimmed. Structured content can't: part of a typed object
- * would not match `outputSchema`, and cards would show it as if it were everything. So when the
- * structured content is part of what is over, a look-up answers with a tool error asking for less.
+ * content and the result `_meta` (the sports card's markets travel there) as they are sent. Text
+ * can be trimmed. Structured content and card data can't: part of a typed object would not match
+ * `outputSchema`, and cards would show it as if it were everything. So when either is part of
+ * what is over, a look-up answers with a tool error asking for less.
  * A tool that changes something has already acted by now, and an error would read as if it hadn't,
  * so its result is sent with only the text trimmed.
  */
 function truncate(r: ToolResult, max: number, platform: PlatformProfile, readOnly: boolean): ToolResult {
   const text = r.content.map((c) => c.text).join('\n')
-  const structured = r.structuredContent ? JSON.stringify(r.structuredContent).length : 0
+  const structured = (r.structuredContent ? JSON.stringify(r.structuredContent).length : 0) + (r._meta ? JSON.stringify(r._meta).length : 0)
   if (text.length + structured <= max) return r
   if (structured && readOnly) return fail(new Bet365Error('RESULT_TOO_LARGE'), platform)
   if (text.length <= max) return r

@@ -1,0 +1,77 @@
+// Who sees what, the protocol layer and the cards: each test here drives the real handler, through
+// the MCP client, and holds one rule from the access review.
+import { test, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import { EVERYTHING, FixtureOdds, PLATFORMS, call, connect, customer, install, providers, reset, sandbox, tokenFor } from './helpers'
+import { price } from '../src/canonical/price'
+import type { Race } from '../src/canonical/schemas'
+
+beforeEach(() => reset())
+
+test('a location check that says verified but names no jurisdiction is not a verified location', async () => {
+  await customer('loc1', 'GB')
+  install({ location: { getVerifiedLocation: async () => ({ verified: true, jurisdiction: null }) } })
+  const c = await connect({ token: tokenFor('loc1', 'generic', EVERYTHING) })
+  const a = (await call(c, 'search_events', { query: 'Broncos' })).structuredContent!.availability
+  assert.equal(a.jurisdiction, 'GB', "the account's own jurisdiction applies")
+  assert.equal(a.locationVerified, false, 'and nothing is taken as verified')
+})
+
+/** The fixture odds with one race meeting, for the racing tools. */
+class RacingOdds extends FixtureOdds {
+  override readonly capabilities = { ...new FixtureOdds().capabilities, racing: true }
+  race: Race = {
+    id: 'R1', meetingId: 'M1', course: 'Ascot', name: 'Handicap', startsAt: new Date(Date.now() + 3_600_000).toISOString(), status: 'open',
+    runners: [
+      { id: 'R1|1', number: 1, name: 'Fast Horse', price: price(2.5), status: 'runner' },
+      { id: 'R1|2', number: 2, name: 'Slow Horse', status: 'runner' },
+    ],
+  }
+  async listMeetings() {
+    return [{ id: 'M1', course: 'Ascot', country: 'UK', date: this.race.startsAt.slice(0, 10), races: [{ id: 'R1', name: 'Handicap', startsAt: this.race.startsAt }] }]
+  }
+  async getRace(id: string) {
+    return id === 'R1' ? this.race : null
+  }
+}
+
+test("a racecard's text gives runners' prices in the customer's odds format, and SP where there is no price", async () => {
+  install({ odds: new RacingOdds() })
+  await customer('race1', 'GB')
+  const c = await connect({ token: tokenFor('race1', 'generic', EVERYTHING) })
+  await call(c, 'set_odds_format', { format: 'american' })
+  const text = (await call(c, 'get_racecard', { raceId: 'R1' })).content[0].text
+  assert.match(text, /1\. Fast Horse \+150/)
+  assert.match(text, /2\. Slow Horse SP/)
+  assert.doesNotMatch(text, /3\/2/, 'not fractional')
+})
+
+test('the result-size check counts the card data in _meta, not only the text and structured content', async () => {
+  const c = await connect({ platform: PLATFORMS.chatgpt })
+  const whole = await call(c, 'sports_lookup', { leagueName: 'NFL' })
+  const meta = JSON.stringify(whole._meta ?? {}).length
+  assert.ok(meta > 200, 'the card carries its markets')
+  const seen = whole.content.map((x) => x.text).join('\n').length + JSON.stringify(whole.structuredContent).length
+  const limits = PLATFORMS.chatgpt.limits
+  const before = limits.maxResultChars
+  limits.maxResultChars = seen + Math.floor(meta / 2)
+  try {
+    const r = await call(c, 'sports_lookup', { leagueName: 'NFL' })
+    assert.equal(r.isError, true)
+    assert.match(r.content[0].text, /^RESULT_TOO_LARGE/)
+  } finally {
+    limits.maxResultChars = before
+  }
+})
+
+test("the development consent page shows the allowance in the chosen account's currency, never a dollar sign of its own", async () => {
+  const dev = await import('../src/auth/devServer')
+  const redirect = 'https://claude.ai/api/mcp/auth_callback'
+  const reg = await (await dev.register(new Request('https://mcp.test/oauth/register', { method: 'POST', body: JSON.stringify({ redirect_uris: [redirect], client_name: 'Client' }) }))).json()
+  const page = await dev.authorizePage(new Request(`https://mcp.test/oauth/authorize?response_type=code&client_id=${encodeURIComponent(reg.client_id)}&redirect_uri=${encodeURIComponent(redirect)}&code_challenge=${'a'.repeat(43)}&code_challenge_method=S256&state=s&scope=${encodeURIComponent('account:read bets:place')}`))
+  const html = await page.text()
+  assert.match(html, /Assistant allowance per slip/, 'the allowance is on the page')
+  assert.doesNotMatch(html, /\$\d/, 'no amount carries a currency the account may not have')
+  assert.match(html, /<option value="GB">[^<]*GBP[^<]*<\/option>/, 'each location says its currency')
+  assert.match(html, /<option value="IE">[^<]*EUR[^<]*<\/option>/)
+})
