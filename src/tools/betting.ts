@@ -16,7 +16,7 @@ import { money, moneyFromMajor, showPrice } from '../canonical/price'
 import { Availability, Bet, CashOutOffer, PriceChangePolicy, Quote, QuoteRequest, type Money, type OddsFormat } from '../canonical/schemas'
 import { SPORT_CATALOG, sportFromText } from '../canonical/sports'
 import { sign, verify } from '../auth/tokens'
-import { approvalTried, betOutcome, buildQuote, claimQuote, loadQuote, quoteState, recoverPlacement, updateQuote, audit, UNRESOLVED_BET, type QuoteRecord } from '../betting/quote'
+import { approvalTried, betOutcome, buildQuote, claimQuote, lastKnownOutcome, loadQuote, quoteState, recoverPlacement, updateQuote, audit, UNRESOLVED_BET, type QuoteRecord } from '../betting/quote'
 import { CASH_OUT_UNRESOLVED, cashOutUnresolved, confirmUrl, EDIT_UNRESOLVED, loadCashOutRequest, newCashOutRequest, pendingIndex, saveCashOutRequest, trackPending, type CashOutRequest } from '../betting/confirm'
 import { checkEdit, loadEditRequest, newEditId, recoverEdit, saveEditRequest, type EditRequest } from '../betting/edit'
 import type { BetHistoryQuery } from '../providers/types'
@@ -180,10 +180,15 @@ const underPolicy = (r: ToolResult, rec: QuoteRecord | null | undefined): ToolRe
 
 /**
  * A quote bet365 gave a bet for, reported from that bet's status now (`betOutcome`): placed, not
- * accepted yet, or refused. Never "placed" for a bet bet365 hasn't accepted.
+ * accepted yet, or refused; or, while its receipt can't be read, from what bet365 last said
+ * (`lastKnownOutcome`). Never "placed" for a bet bet365 hasn't accepted.
  */
-function placedResult(bet: Bet | null, quote: Quote, prefix = ''): ToolResult {
-  if (!bet) return ok({ status: 'placed', quote, message: 'Placed.' }, `${prefix}Placed.`)
+function placedResult(bet: Bet | null, rec: QuoteRecord, prefix = ''): ToolResult {
+  const quote = rec.quote
+  if (!bet) {
+    const o = lastKnownOutcome(rec)
+    return ok({ status: o.status, quote, message: o.text }, `${prefix}${o.text}`)
+  }
   const o = betOutcome(bet)
   const message = `${o.text}${o.status === 'pending_acceptance' ? ' Check it again with get_bet_status.' : ''} [${bet.betId}]`
   return ok({ status: o.status, bet, quote, message }, `${prefix}${message}`)
@@ -196,7 +201,7 @@ function placedResult(bet: Bet | null, quote: Quote, prefix = ''): ToolResult {
  */
 async function reportQuote(ctx: ToolContext, caller: Caller, rec: QuoteRecord): Promise<ToolResult | null> {
   const state = quoteState(rec)
-  if (state === 'placed') return placedResult(await ctx.providers.betting.getBet(caller, rec.betId!), rec.quote)
+  if (state === 'placed') return placedResult(await ctx.providers.betting.getBet(caller, rec.betId!), rec)
   if (state === 'unresolved') {
     const url = !rec.approvalId && Date.parse(rec.quote.expiresAt) >= Date.now() ? confirmUrl(rec.quote.quoteId, caller.userId, rec.quote.expiresAt) : undefined
     const message = `${UNRESOLVED_BET}${url ? ` If it isn't there, the customer can approve it again: ${url} . That repeats the same request, so it can't be placed twice.` : ''}`
@@ -303,7 +308,7 @@ export const placeBet = defineTool({
     if (step) return step
     const reloaded = await loadQuote(rec.quote.quoteId)
     const after = reloaded && (await recoverPlacement(caller, reloaded, ctx.providers))
-    if (after?.betId) return underPolicy(placedResult(await ctx.providers.betting.getBet(caller, after.betId), after.quote, `${readBack} `), after)
+    if (after?.betId) return underPolicy(placedResult(await ctx.providers.betting.getBet(caller, after.betId), after, `${readBack} `), after)
     const settled = after && (await reportQuote(ctx, caller, after))
     if (settled) return underPolicy(settled, after)
     // An approval that didn't go through but can be tried again (a location check, a fault at bet365).
@@ -376,6 +381,7 @@ export const getBetStatus = defineTool({
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'bets:read')
     let betId = args.betId
+    let fromQuote: QuoteRecord | undefined
     if (!betId && args.quoteId) {
       const loaded = await loadQuote(args.quoteId)
       if (!loaded || loaded.userId !== caller.userId) return ok({ status: 'not_found', message: 'No quote with that id on this account.' }, 'No quote with that id on this account.')
@@ -398,9 +404,15 @@ export const getBetStatus = defineTool({
         return ok({ status: state === 'quoted' ? 'not_requested' : state, message: msg }, msg)
       }
       betId = rec.betId
+      fromQuote = rec
     }
     if (!betId) throw new Bet365Error('NOT_FOUND', 'Give a betId or a quoteId.')
     const bet = await findBet(ctx, caller, betId)
+    if (!bet && fromQuote) {
+      // The quote's bet exists; bet365 just can't give its receipt now.
+      const o = lastKnownOutcome(fromQuote)
+      return ok({ status: o.status, message: o.text }, o.text)
+    }
     if (!bet) return ok({ status: 'not_found', message: 'No bet with that id or reference on this account.' }, 'No bet with that id or reference on this account.')
     const o = betOutcome(bet)
     if (o.status !== 'placed') return ok({ status: o.status, bet, message: o.text }, `${o.text} [${bet.betId}]`)

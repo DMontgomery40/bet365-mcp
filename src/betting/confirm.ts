@@ -10,7 +10,7 @@
 import { config, getProviders } from '../config'
 import { randomId, sign, verify } from '../auth/tokens'
 import { recordSandboxLocationCheck } from '../providers/sandbox'
-import { claimQuote, executeQuote, loadQuote, outcomeOf, quoteState, recoverPlacement, updateQuote, audit, bookkeeping, type QuoteRecord } from './quote'
+import { claimQuote, executeQuote, lastKnownOutcome, loadQuote, outcomeOf, quoteState, recoverPlacement, updateQuote, audit, bookkeeping, type QuoteRecord } from './quote'
 import { Bet365Error } from '../canonical/errors'
 import type { Bet, Money } from '../canonical/schemas'
 import type { Caller } from '../providers/types'
@@ -132,6 +132,7 @@ export async function approve(id: string, token: string, shown?: { priceChange: 
   if (pending.kind === 'bet' && pending.rec.betId) {
     const bet = await getProviders().betting.getBet(caller, pending.rec.betId)
     if (bet) return { kind, bet }
+    throw new Bet365Error('DUPLICATE_REQUEST', lastKnownOutcome(pending.rec).text)
   }
   if (pending.kind === 'cash_out' && pending.req.result) return { kind, bet: pending.req.result, paid: pending.req.paid }
   if (pending.kind === 'edit' && pending.req.result) return { kind, bet: pending.req.result }

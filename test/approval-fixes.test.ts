@@ -7,7 +7,7 @@ import { APPROVAL_CLAIM_SECONDS, loadQuote } from '../src/betting/quote'
 import { executeCashOut, loadCashOutRequest } from '../src/betting/confirm'
 import { executeEdit, loadEditRequest } from '../src/betting/edit'
 import type { Caller } from '../src/providers/types'
-import { approveOnPage, call, config, confirmGet, confirmPost, connect, customer, getStore, link, odds, placed, providers, quoteAndRequest, reset, signDevBrowserId, tokenFor } from './helpers'
+import { approveOnPage, call, config, confirmGet, confirmPost, connect, customer, getStore, install, link, odds, placed, providers, quoteAndRequest, reset, signDevBrowserId, tokenFor } from './helpers'
 
 beforeEach(() => {
   reset()
@@ -307,4 +307,57 @@ test('an unanswered cash out past its expiry is still called expired, whoever ho
   const res = await approveOnPage('x3', url)
   assert.match(res.text, /expired/, res.text)
   assert.equal((await loadCashOutRequest(link(url).id))!.status, 'expired')
+})
+
+// ── 7. A receipt that can't be read ──────────────────────────────────────────────────────────
+
+/** bet365 can't give a bet's receipt (getBet answers nothing); its own lookups by key still work. */
+function receiptsDown() {
+  const real = providers.betting
+  const front = new Proxy(real, { get: (t, k) => (k === 'getBet' ? async () => null : typeof (t as any)[k] === 'function' ? (t as any)[k].bind(t) : (t as any)[k]) })
+  install({ ...providers, betting: front })
+}
+
+test('a bet bet365 had not accepted is never called placed when its receipt cannot be read', async () => {
+  await customer('r1')
+  const c = await connect({ token: tokenFor('r1') })
+  const { q, p } = await quoteAndRequest(c, ['E1|ml|away'], 5)
+  const place = providers.betting.placeBet.bind(providers.betting)
+  providers.betting.placeBet = async (...a) => ({ ...(await place(...a)), status: 'pending' })
+  assert.match((await approveOnPage('r1', p.structuredContent!.approveUrl)).text, /Not accepted yet/)
+  receiptsDown()
+
+  const status = await call(c, 'get_bet_status', { quoteId: q.quoteId })
+  assert.equal(status.structuredContent!.status, 'pending_acceptance', status.content[0].text)
+  const again = await call(c, 'place_bet', { quoteId: q.quoteId })
+  assert.equal(again.structuredContent!.status, 'pending_acceptance', again.content[0].text)
+  assert.doesNotMatch(again.content[0].text, /^Placed/)
+  const page = await viewPage('r1', p.structuredContent!.approveUrl)
+  assert.doesNotMatch(page.text, /Bet placed|Placed/, page.text)
+  assert.match(page.text, /not accepted yet/)
+})
+
+test('a bet found by its key as not yet accepted, with no receipt to read, is not called placed when approved again', async () => {
+  await customer('r2')
+  const c = await connect({ token: tokenFor('r2') })
+  const { q, p } = await quoteAndRequest(c, ['E1|ml|away'], 5)
+  const place = providers.betting.placeBet.bind(providers.betting)
+  const lookup = providers.betting.findByIdempotencyKey.bind(providers.betting)
+  providers.betting.placeBet = async (...a) => {
+    await place(...a)
+    throw new Error('socket hang up') // placed, and the answer lost
+  }
+  providers.betting.findByIdempotencyKey = async () => null
+  await approveOnPage('r2', p.structuredContent!.approveUrl)
+  const fresh = (await call(c, 'place_bet', { quoteId: q.quoteId })).structuredContent!.approveUrl
+  providers.betting.placeBet = place
+  providers.betting.findByIdempotencyKey = async (...a) => {
+    const found = await lookup(...a)
+    return found && { ...found, status: 'pending' }
+  }
+  receiptsDown()
+  const res = await approveOnPage('r2', fresh)
+  assert.doesNotMatch(res.text, /Bet placed|Something went wrong/, res.text)
+  assert.match(res.text, /not accepted yet/)
+  assert.equal((await call(c, 'get_bet_status', { quoteId: q.quoteId })).structuredContent!.status, 'pending_acceptance')
 })

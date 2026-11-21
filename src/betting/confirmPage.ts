@@ -4,7 +4,7 @@
 import { isBet365Error } from '../canonical/errors'
 import { PAGE_CSS } from '../auth/devServer'
 import { approve, cashOutUnresolved, CASH_OUT_UNRESOLVED, decline, EDIT_UNRESOLVED, linkUsed, loadForConfirmation, type ApprovedKind, type Pending } from './confirm'
-import { betOutcome, outcomeOf, quoteState, recoverPlacement, repriceSameGame, UNRESOLVED_BET } from './quote'
+import { betOutcome, lastKnownOutcome, outcomeOf, quoteState, recoverPlacement, repriceSameGame, UNRESOLVED_BET } from './quote'
 import { samePrice, showPrice } from '../canonical/price'
 import { oddsFormatOf } from '../oddsFormat'
 import { helplineFor } from '../jurisdiction'
@@ -88,10 +88,9 @@ async function describe(p: Pending, caller: Caller) {
 }
 
 /** A bet's receipt says what its status at bet365 means now (`betOutcome`), never "placed" for a bet that isn't. */
-const betReceipt = (bet: Bet) => {
-  const o = betOutcome(bet)
-  return `<h1${o.status === 'placed' ? ' class="ok"' : o.status === 'failed' ? ' class="bad"' : ''}>${o.title}</h1><p>${esc(o.text)} You can go back to your assistant.</p>`
-}
+const receipt = (o: ReturnType<typeof lastKnownOutcome>) =>
+  `<h1${o.status === 'placed' ? ' class="ok"' : o.status === 'pending_acceptance' ? '' : ' class="bad"'}>${o.title}</h1><p>${esc(o.text)} You can go back to your assistant.</p>`
+const betReceipt = (bet: Bet) => receipt(betOutcome(bet))
 
 const done = (kind: ApprovedKind, bet: Bet, paid?: Money) =>
   kind === 'edit'
@@ -152,7 +151,7 @@ export async function confirmGet(id: string, token: string, request: Request, no
       const state = quoteState(rec)
       if (state === 'placed') {
         const bet = await getProviders().betting.getBet(caller, rec.betId!)
-        return page(`${bet ? betReceipt(bet) : '<h1 class="ok">Bet placed</h1><p>You can go back to your assistant.</p>'}${d.body}`)
+        return page(`${bet ? betReceipt(bet) : receipt(lastKnownOutcome(rec))}${d.body}`)
       }
       if (state === 'unresolved') return unresolved(UNRESOLVED_BET, Date.parse(rec.quote.expiresAt) >= Date.now())
       if (state === 'failed') return page(`<h1>Nothing to approve</h1><p>This bet could not be placed: ${esc(rec.failure?.message ?? '')} Nothing was placed.</p>`)

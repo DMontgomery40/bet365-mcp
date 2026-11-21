@@ -18,6 +18,8 @@ export interface QuoteRecord {
   /** Set when place_bet asks for confirmation. */
   pending?: { idempotencyKey: string; priceChange: 'reject' | 'accept_better'; channel: string; requestedAt: string }
   betId?: string
+  /** bet365's last word on that bet (when it was placed, or found by its key): what is said while its receipt can't be read. */
+  receipt?: Pick<Bet, 'status' | 'reference'>
   /** Set just before bet365 is asked to place it. From then on the bet may exist even if we never heard back. */
   attempted?: boolean
   approvalId?: string
@@ -68,6 +70,24 @@ export function betOutcome(bet: Pick<Bet, 'status' | 'reference'>): { status: 'p
   if (bet.status === 'rejected') return { status: 'failed', title: 'Not placed', text: `bet365 did not accept bet ${bet.reference}. Nothing was staked.` }
   if (bet.status === 'pending') return { status: 'pending_acceptance', title: 'Not accepted yet', text: `Bet ${bet.reference} is with bet365 and not accepted yet. It isn't placed until bet365 accepts it.` }
   return { status: 'placed', title: 'Bet placed', text: `Placed: reference ${bet.reference}.` }
+}
+
+/**
+ * What the customer is told about a quote's bet while bet365 can't give its receipt: its last
+ * status from bet365 (`QuoteRecord.receipt`), or, without one, that it isn't confirmed. Never
+ * "placed" without a receipt that said so.
+ */
+export function lastKnownOutcome(rec: QuoteRecord): { status: 'placed' | 'pending_acceptance' | 'failed' | 'unresolved'; title: string; text: string } {
+  if (!rec.receipt) return { status: 'unresolved', title: 'Not confirmed', text: `bet365 took this bet [${rec.betId}], but its receipt can't be read right now, so whether bet365 accepted it isn't confirmed. Check My Bets in bet365.` }
+  const o = betOutcome(rec.receipt)
+  return { ...o, text: `${o.text} (bet365's receipt for it can't be read right now; this is what it last said.)` }
+}
+
+/** The bet a quote became, as bet365 has it now. Its receipt unreadable, DUPLICATE_REQUEST with what bet365 last said. */
+async function placedBet(caller: Caller, rec: QuoteRecord, p: Providers): Promise<Bet> {
+  const bet = await p.betting.getBet(caller, rec.betId!)
+  if (!bet) throw new Bet365Error('DUPLICATE_REQUEST', lastKnownOutcome(rec).text)
+  return bet
 }
 
 /** System bets: the parlay sizes each one is made of (and whether it includes singles). */
@@ -467,8 +487,9 @@ export async function recoverPlacement(caller: Caller, rec: QuoteRecord, p: Prov
     })
     return refused
   }
-  const placed: QuoteRecord = { ...rec, betId: found.betId, failure: undefined, quote: { ...rec.quote, status: 'placed' } }
-  await bookkeeping('record a recovered bet on its quote', () => updateQuote(rec.quote.quoteId, (fresh) => ({ ...fresh, betId: found.betId, failure: undefined, quote: { ...fresh.quote, status: 'placed' } })))
+  const receipt = { status: found.status, reference: found.reference }
+  const placed: QuoteRecord = { ...rec, betId: found.betId, receipt, failure: undefined, quote: { ...rec.quote, status: 'placed' } }
+  await bookkeeping('record a recovered bet on its quote', () => updateQuote(rec.quote.quoteId, (fresh) => ({ ...fresh, betId: found.betId, receipt, failure: undefined, quote: { ...fresh.quote, status: 'placed' } })))
   return placed
 }
 
@@ -482,13 +503,13 @@ export async function executeQuote(quoteId: string, caller: Caller, p: Providers
   const loaded = await loadQuote(quoteId)
   if (!loaded || loaded.userId !== caller.userId) throw new Bet365Error('QUOTE_NOT_FOUND')
   const first = await recoverPlacement(caller, loaded, p)
-  if (first.betId) return (await p.betting.getBet(caller, first.betId))!
+  if (first.betId) return placedBet(caller, first, p)
   const claim = await claimQuote(quoteId, 'executing')
   let held = claim.ok ? claim.held : ''
   if (!claim.ok) {
     const latest = await loadQuote(quoteId)
     const again = latest && (await recoverPlacement(caller, latest, p))
-    if (again?.betId) return (await p.betting.getBet(caller, again.betId))!
+    if (again?.betId) return placedBet(caller, again, p)
     if (claim.current === 'cancelled' || claim.current === 'declined') throw new Bet365Error('CONFIRMATION_DECLINED', `This bet was ${claim.current}.`)
     if (claim.current === 'failed') throw new Bet365Error('QUOTE_EXPIRED', AGAIN)
     // An approval that reached bet365 and was never answered is repeated now, as a cash out is:
@@ -554,7 +575,7 @@ export async function repriceSameGame(caller: Caller, rec: QuoteRecord, rs: Reso
 async function placeClaimed(quoteId: string, caller: Caller, p: Providers, held: string, shown?: { priceChange: string }): Promise<Bet> {
   const rec = (await loadQuote(quoteId))!
   // Another approval repeating a lost one may have placed it while this one waited for the lock.
-  if (rec.betId) return (await p.betting.getBet(caller, rec.betId))!
+  if (rec.betId) return placedBet(caller, rec, p)
   // Read after the claim is taken, from when place_bet can no longer change the policy: what the
   // page showed is what is placed, or nothing is.
   if (shown && rec.pending && shown.priceChange !== rec.pending.priceChange)
@@ -636,7 +657,7 @@ async function placeClaimed(quoteId: string, caller: Caller, p: Providers, held:
   if (bet.status === 'rejected') throw new Bet365Error('BET_REJECTED')
 
   // The bet exists from here on. Nothing below may turn that into "nothing was placed".
-  await bookkeeping('record a placed bet on its quote', () => updateQuote(quoteId, (latest) => ({ ...latest, betId: bet.betId, quote: { ...latest.quote, status: 'placed' } })))
+  await bookkeeping('record a placed bet on its quote', () => updateQuote(quoteId, (latest) => ({ ...latest, betId: bet.betId, receipt: { status: bet.status, reference: bet.reference }, quote: { ...latest.quote, status: 'placed' } })))
   const moved = [...legs.flatMap((l) => (l.moved ? [l.moved] : [])), ...(slipMove ? [slipMove] : [])]
   await audit(caller, 'bet_placed', { quoteId, betId: bet.betId, stake: bet.stake, legs: legs.map((l) => l.leg.selectionId), priceMoves: moved, channel: rec.pending!.channel })
   return bet
