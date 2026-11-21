@@ -54,12 +54,21 @@ function truncate(r: ToolResult, max: number, platform: PlatformProfile, readOnl
 const MINUTE = 60_000
 
 /**
+ * Tools that protect the customer: limits, time-outs, reality checks, self-exclusion and harm
+ * support. They are never counted or refused by the rate limit, and so never read its budget: a
+ * customer who has just made twenty changes, or a budget setting that doesn't read (a fault
+ * /api/health reports), must still be able to take a break or get help.
+ */
+const NEVER_RATE_LIMITED = new Set(['get_safer_gambling_status', 'set_safer_gambling_limit', 'set_reality_check', 'get_self_exclusion_options', 'gambling_harm_support'])
+
+/**
  * Counts this call against the signed-in customer in a fixed one-minute window, with one budget
  * for read-only tools and a smaller one for the rest. Over budget: a tool error, not HTTP 429, so
  * the model can read it and tell the customer how long to wait. Only signed-in calls are counted:
  * every call arrives from the AI host's servers, so without a customer there is nothing to tell
  * one person from another. A store that fails while counting lets the call through: the limiter
- * must never be what stops a customer. A budget that doesn't parse throws (see `src/config.ts`).
+ * must never be what stops a customer. A budget that doesn't parse throws (see `src/config.ts`),
+ * except for the tools in `NEVER_RATE_LIMITED`, which are not counted at all.
  */
 async function overRateLimit(userId: string, readOnly: boolean): Promise<Bet365Error | null> {
   const budget = readOnly ? config.readsPerMinute : config.writesPerMinute
@@ -168,7 +177,7 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
           requestState: typeof sdkCtx?.mcpReq?.requestState === 'function' ? sdkCtx.mcpReq.requestState() : sdkCtx?.mcpReq?.requestState,
         }
         try {
-          const limited = caller ? await overRateLimit(caller.userId, def.annotations.readOnlyHint) : null
+          const limited = caller && !NEVER_RATE_LIMITED.has(def.name) ? await overRateLimit(caller.userId, def.annotations.readOnlyHint) : null
           if (limited) return fail(limited, platform)
           const r = await def.run(args as never, ctx)
           if (isInputRequired(r)) return toSdkInputRequired(r)

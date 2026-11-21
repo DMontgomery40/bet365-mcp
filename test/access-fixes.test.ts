@@ -94,3 +94,42 @@ test('the other labs list the same tools with no securitySchemes of their own', 
     assert.equal((tools.find((t) => t.name === 'get_event_markets')!._meta as any)?.securitySchemes, undefined, platform.id)
   }
 })
+
+test('the rate limit never stops a limit, a time-out, a reality check, self-exclusion or harm support, and still counts everything else', async () => {
+  await customer('rl1', 'GB')
+  const c = await connect({ token: tokenFor('rl1', 'generic', EVERYTHING) })
+  // A full write budget (20 a minute by default) spent on something else.
+  for (let i = 0; i < 20; i++) assert.equal((await call(c, 'set_odds_format', { format: 'decimal' })).isError, undefined)
+  assert.match((await call(c, 'set_odds_format', { format: 'decimal' })).content[0].text, /^RATE_LIMITED/, 'an ordinary write is still limited')
+  for (const [name, args] of [
+    ['set_reality_check', { minutes: 30 }],
+    ['set_safer_gambling_limit', { action: 'set_limit', limitType: 'deposit', period: 'week', amount: 50 }],
+    ['set_safer_gambling_limit', { action: 'time_out', days: 7 }],
+  ] as const) {
+    const r = await call(c, name, args)
+    assert.equal(r.isError, undefined, `${name}: ${r.content[0].text}`)
+  }
+})
+
+test('a rate-limit setting that does not read is a fault in the settings, and does not stop the protective tools', async () => {
+  await customer('rl2', 'GB')
+  const before = { reads: process.env.RATE_LIMIT_READS_PER_MINUTE, writes: process.env.RATE_LIMIT_WRITES_PER_MINUTE }
+  process.env.RATE_LIMIT_READS_PER_MINUTE = 'abc'
+  process.env.RATE_LIMIT_WRITES_PER_MINUTE = 'abc'
+  try {
+    const c = await connect({ token: tokenFor('rl2', 'generic', EVERYTHING) })
+    for (const [name, args] of [
+      ['gambling_harm_support', {}],
+      ['gambling_harm_support', { need: 'talk_now' }],
+      ['get_safer_gambling_status', {}],
+      ['get_self_exclusion_options', {}],
+      ['set_reality_check', { minutes: 30 }],
+      ['set_safer_gambling_limit', { action: 'time_out', days: 1 }],
+    ] as const) {
+      const r = await call(c, name, args)
+      assert.equal(r.isError, undefined, `${name}: ${r.content[0].text}`)
+    }
+  } finally {
+    for (const [k, v] of [['RATE_LIMIT_READS_PER_MINUTE', before.reads], ['RATE_LIMIT_WRITES_PER_MINUTE', before.writes]] as const) v === undefined ? delete process.env[k] : (process.env[k] = v)
+  }
+})
