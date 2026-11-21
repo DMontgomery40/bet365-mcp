@@ -69,17 +69,24 @@ export function ok(structured: Record<string, unknown>, text: string): ToolResul
   return { content: [{ type: 'text', text }], structuredContent: structured }
 }
 
+/** Where an error's code, message and details travel for a card: in the result's `_meta`, vendor-prefixed. */
+export const ERROR_META_KEY = 'com.bet365/error'
+
 export function fail(e: unknown, platform?: PlatformProfile): ToolResult {
   if (!isBet365Error(e)) console.error('[bet365-mcp] tool error', e)
   const err = isBet365Error(e) ? e : new Bet365Error('UPSTREAM_UNAVAILABLE', 'Something went wrong on our side. Nothing was changed. Try again shortly.')
+  // An error carries no structuredContent: a tool that declares an output schema must only ever
+  // return structured content that matches it, and a client that checks would otherwise throw the
+  // whole result away, error message included. The model reads the text; a card reads `_meta`.
+  const link = typeof err.details?.appLink === 'string' && !err.message.includes(err.details.appLink) ? ` In bet365: ${err.details.appLink}` : ''
   const result: ToolResult = {
     isError: true,
-    content: [{ type: 'text', text: `${err.code}: ${err.message}` }],
-    structuredContent: { error: { code: err.code, message: err.message, ...(err.details ?? {}) } },
+    content: [{ type: 'text', text: `${err.code}: ${err.message}${link}` }],
+    _meta: { [ERROR_META_KEY]: { code: err.code, message: err.message, ...(err.details ?? {}) } },
   }
   // Some hosts start sign-in from a tool result rather than an HTTP 401 (see src/platforms).
   if ((err.code === 'NOT_SIGNED_IN' || err.code === 'INSUFFICIENT_SCOPE') && platform?.authChallengeInResult) {
-    result._meta = platform.authChallengeInResult(err.code === 'INSUFFICIENT_SCOPE' ? 'insufficient_scope' : 'invalid_token')
+    result._meta = { ...result._meta, ...platform.authChallengeInResult(err.code === 'INSUFFICIENT_SCOPE' ? 'insufficient_scope' : 'invalid_token') }
   }
   return result
 }

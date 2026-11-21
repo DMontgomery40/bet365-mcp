@@ -16,6 +16,7 @@ const when = (e: Any) =>
 // result's `_meta`, see src/oddsFormat.ts). Decimal until told: it reads the same everywhere.
 let oddsFormat = 'decimal'
 const FORMAT_KEY = 'com.bet365/oddsFormat'
+const ERROR_KEY = 'com.bet365/error'
 const odds = (p?: Any) => {
   if (!p) return ''
   if (oddsFormat === 'american' && p.american) return esc(p.american)
@@ -147,8 +148,9 @@ const VIEWS: Record<string, (d: Any) => string> = {
 
 function render(data: Any | undefined, isError?: boolean, meta?: Any) {
   if (meta?.[FORMAT_KEY]) oddsFormat = meta[FORMAT_KEY]
-  if (isError || data?.error) {
-    root.innerHTML = header('bet365') + `<p class="notice">${esc(data?.error?.message ?? 'Something went wrong.')}</p>`
+  // A failed call has no structured result; what went wrong is in `_meta` (fail() in src/tools/define.ts).
+  if (isError || meta?.[ERROR_KEY]) {
+    root.innerHTML = header('bet365') + `<p class="notice">${esc(meta?.[ERROR_KEY]?.message ?? 'Something went wrong.')}</p>`
     return
   }
   root.innerHTML = (VIEWS[kind] ?? VIEWS.event)(data ?? {})

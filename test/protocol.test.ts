@@ -127,3 +127,22 @@ test('server instructions: what protects the customer comes inside the first 512
   for (const must of ['never push betting', 'gambling_harm_support', 'place_bet only when the customer asks', 'never in chat', "bet365's own app"]) assert.ok(lead.includes(must), must)
   assert.ok(SERVER_INSTRUCTIONS.length < 900)
 })
+
+test('a failed call is a tool error the model can read, with nothing outside the output schema', async () => {
+  await customer('p1', 'US-CO')
+  const c = await connect({ token: tokenFor('p1') })
+  const quoted = await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E1|ml|home' }], stake: 5 })
+  const refused = await call(c, 'place_bet', { quoteId: quoted.structuredContent!.quote.quoteId })
+  assert.equal(refused.isError, true)
+  // A client that checks structured content against the tool's output schema must not have to
+  // throw an error result away: there is none on an error. The reason is in the text, with the link.
+  assert.equal(refused.structuredContent, undefined)
+  assert.match(refused.content[0].text, /^JURISDICTION_BLOCKED: .+ In bet365: https:\/\//)
+  // Cards read the same thing from `_meta`.
+  const meta = refused._meta!['com.bet365/error'] as { code: string; message: string; appLink: string }
+  assert.equal(meta.code, 'JURISDICTION_BLOCKED')
+  assert.match(meta.appLink, /^https:\/\//)
+  // ChatGPT's sign-in challenge still rides on the result, next to it.
+  const gpt = await call(await connect({ platform: PLATFORMS.chatgpt }), 'get_balance')
+  assert.ok(gpt._meta!['mcp/www_authenticate'] && gpt._meta!['com.bet365/error'])
+})
