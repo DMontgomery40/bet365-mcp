@@ -11,8 +11,9 @@
 //   CONFIRMATION_MODE         url | form | app            how customers confirm bets (see src/tools/confirm.ts)
 //   ASSISTANT_MAX_STAKE       per-bet stake cap through assistants, major units (default 1000)
 //   ASSISTANT_DAILY_STAKE     daily total cap through assistants, major units (default 2500)
-//   ASSISTANT_SUGGESTIONS     on | off   the occasional offer of a betting review (see src/suggestions.ts)
-//   SUGGESTION_BETTING_REVIEW_TEXT   the wording of that offer
+//   ASSISTANT_SUGGESTIONS     on | off | a list of kinds (betting_review,team_news): the occasional offers (see src/suggestions.ts)
+//   SUGGESTION_BETTING_REVIEW_TEXT   the wording of the betting review offer
+//   SUGGESTION_TEAM_NEWS_TEXT        the wording of the team news offer
 //   BET365_APP_URL            bet365's own site/app, for deep links
 //   KV_REST_API_URL / _TOKEN  approved Redis REST store for quotes, idempotency and the sandbox
 import { DevFeedOdds } from './providers/dev-feed/odds'
@@ -75,13 +76,23 @@ export const config = {
   get dailyStakeMinor() {
     return stakeCap('ASSISTANT_DAILY_STAKE', '2500')
   },
-  /** The occasional offer of a betting review on hosts without cards. `off` switches it off for everyone. */
-  get suggestions() {
-    return env('ASSISTANT_SUGGESTIONS', 'on') !== 'off'
+  /**
+   * Which occasional offers exist on hosts without cards: `on` (all of them), `off` (none), or a
+   * comma-separated list of kinds. A name that isn't a kind is ignored, so a typo offers less, never more.
+   */
+  get suggestionKinds(): string[] {
+    const raw = env('ASSISTANT_SUGGESTIONS', 'on')!.toLowerCase()
+    const all = ['betting_review', 'team_news']
+    if (raw === 'on') return all
+    return raw.split(',').map((s) => s.trim()).filter((s) => all.includes(s))
   },
-  /** What the assistant may say when it makes that offer. bet365 owns this wording. */
+  /** What the assistant may say when it offers a betting review. bet365 owns this wording. */
   get suggestionText() {
     return env('SUGGESTION_BETTING_REVIEW_TEXT', 'Want me to break down how your bets have gone this season?')!
+  },
+  /** What the assistant may say when it offers a team-news check. bet365 owns this wording. */
+  get teamNewsText() {
+    return env('SUGGESTION_TEAM_NEWS_TEXT', 'Want me to check the latest team news for this game?')!
   },
   /** Quotes are short-lived: prices move. In-play quotes are shorter still. */
   quoteTtlSeconds: { preMatch: 120, inPlay: 20 },

@@ -123,10 +123,12 @@ const offered = async (c: Awaited<ReturnType<typeof connect>>, tool = 'list_bets
   const r = await call(c, tool, args)
   return { suggestion: r.structuredContent!.suggestion, text: r.content[0].text }
 }
-/** Move the customer's last offer into the past, as if that many days had gone by. */
+/** Move everything the server remembers about this customer's offers into the past, as if that many days had gone by. */
 async function daysPass(id: string, days: number) {
+  const back = (iso?: string) => (iso ? new Date(Date.parse(iso) - days * DAY).toISOString() : undefined)
   const s = (await getStore().get<any>(`suggest:${id}`))!
-  await getStore().set(`suggest:${id}`, { ...s, lastShownAt: new Date(Date.parse(s.lastShownAt) - days * DAY).toISOString(), ...(s.uptakeAt ? { uptakeAt: new Date(Date.parse(s.uptakeAt) - days * DAY).toISOString() } : {}) })
+  const kinds = Object.fromEntries(Object.entries<any>(s.kinds ?? {}).map(([kind, k]) => [kind, { ...k, lastShownAt: back(k.lastShownAt), uptakeAt: back(k.uptakeAt) }]))
+  await getStore().set(`suggest:${id}`, { ...s, lastShownAt: back(s.lastShownAt), kinds })
 }
 
 test('on a host without cards the offer appears once, then not again for a week', async () => {
@@ -264,4 +266,104 @@ test('hosts that show cards carry a button instead, so their results never carry
   // And an account with nothing to review is never offered a review.
   await customer('s6')
   assert.equal((await offered(await grok('s6'))).suggestion, undefined)
+})
+
+// ── The team-news offer ──────────────────────────────────────────────────────────────────────
+
+const lookedUp = async (c: Awaited<ReturnType<typeof connect>>, eventId: string) => {
+  const r = await call(c, 'get_event_markets', { eventId })
+  return { suggestion: r.structuredContent!.suggestion, text: r.content[0].text }
+}
+
+test('team news is offered on a game that starts soon, in neutral words, and shares the weekly gap with the review', async () => {
+  await withHistory('n1')
+  const c = await grok('n1')
+  // E2 starts in 50 hours: too far off for "late" news. E3 starts in 26.
+  assert.equal((await lookedUp(c, 'E2')).suggestion, undefined)
+  const first = await lookedUp(c, 'E3')
+  assert.deepEqual(first.suggestion, { kind: 'team_news', say: 'Want me to check the latest team news for this game?' })
+  assert.match(first.text, /Optional, once: .*"Want me to check the latest team news for this game\?" If they say yes, look with your own search and report only what an official or a named source has said, with the source and when; do not suggest a bet\..*stop_suggestions/)
+  assert.doesNotMatch(first.text, /edge|before you (decide|bet)|value/i)
+  // One offer of any kind a week: no second team-news offer, and no review offer either.
+  assert.equal((await lookedUp(c, 'E3')).suggestion, undefined)
+  assert.equal((await offered(c)).suggestion, undefined)
+  await daysPass('n1', SUGGESTION_GAP_DAYS + 1)
+  assert.equal((await offered(c)).suggestion.kind, 'betting_review')
+  assert.equal((await lookedUp(c, 'E3')).suggestion, undefined, 'and the review offer uses up the week in turn')
+})
+
+test('team news: never on a bet slip, never once the game has started, never for someone not signed in', async () => {
+  await withHistory('n2')
+  const c = await grok('n2')
+  const quoted = await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E3|ml|home' }], stake: 5 })
+  assert.equal(quoted.structuredContent!.suggestion, undefined)
+  assert.doesNotMatch(quoted.content[0].text, /Optional, once/)
+  const e3 = odds.events[2]
+  const was = { status: e3.status, startsAt: e3.startsAt }
+  try {
+    Object.assign(e3, { status: 'in_play' })
+    assert.equal((await lookedUp(c, 'E3')).suggestion, undefined)
+  } finally {
+    Object.assign(e3, was)
+  }
+  // Hosts with cards carry the button on the event card instead; a logged-out caller gets neither offer.
+  assert.equal((await lookedUp(await connect({ platform: PLATFORMS.claude, token: tokenFor('n2', 'claude') }), 'E3')).suggestion, undefined)
+  assert.equal((await lookedUp(await connect(), 'E3')).suggestion, undefined)
+  assert.ok((await lookedUp(c, 'E3')).suggestion, 'none of those used up the offer')
+})
+
+test('team news obeys every rule the review offer does, and has its own switch', async () => {
+  // bet365 has not said yes for this customer.
+  await withHistory('n3')
+  await sandbox.setSandboxSuggestionsAllowed('n3', false)
+  assert.equal((await lookedUp(await grok('n3'), 'E3')).suggestion, undefined)
+  // The customer stopped offers: that covers every kind.
+  await withHistory('n4')
+  const stopped = await grok('n4')
+  await call(stopped, 'stop_suggestions')
+  assert.equal((await lookedUp(stopped, 'E3')).suggestion, undefined)
+  // A safer-gambling tool was used.
+  await withHistory('n5')
+  const careful = await grok('n5')
+  await call(careful, 'get_safer_gambling_status')
+  assert.equal((await lookedUp(careful, 'E3')).suggestion, undefined)
+
+  // The switch: only the review, only team news, or nothing. A typo offers less, never more.
+  await withHistory('n6')
+  const c = await grok('n6')
+  process.env.ASSISTANT_SUGGESTIONS = 'betting_review'
+  assert.equal((await lookedUp(c, 'E3')).suggestion, undefined)
+  process.env.ASSISTANT_SUGGESTIONS = 'team-news'
+  assert.equal((await lookedUp(c, 'E3')).suggestion, undefined)
+  assert.equal((await offered(c)).suggestion, undefined)
+  process.env.ASSISTANT_SUGGESTIONS = 'team_news'
+  assert.equal((await offered(c)).suggestion, undefined)
+  process.env.SUGGESTION_TEAM_NEWS_TEXT = 'Shall I look up the team news?'
+  try {
+    assert.equal((await lookedUp(c, 'E3')).suggestion.say, 'Shall I look up the team news?')
+  } finally {
+    delete process.env.SUGGESTION_TEAM_NEWS_TEXT
+  }
+})
+
+test('team news cannot be seen being taken up, so it just gets rarer: three times, then two months', async () => {
+  await withHistory('n7')
+  const c = await grok('n7')
+  for (let i = 0; i < 3; i++) {
+    assert.ok((await lookedUp(c, 'E3')).suggestion, `offer ${i + 1}`)
+    await daysPass('n7', SUGGESTION_GAP_DAYS + 1)
+  }
+  assert.equal((await lookedUp(c, 'E3')).suggestion, undefined)
+  // The review is its own kind: team news going quiet does not silence it.
+  assert.equal((await offered(c)).suggestion.kind, 'betting_review')
+  await daysPass('n7', SUGGESTION_BACKOFF_DAYS)
+  assert.ok((await lookedUp(c, 'E3')).suggestion, 'once more after two months')
+})
+
+test('the event card has a button for team news before the game, and none once it is live', async () => {
+  const { WIDGETS } = await import('../src/widgets')
+  const html = WIDGETS.find((w) => w.name === 'event')!.html()
+  assert.match(html, /Check team news/)
+  assert.match(html, /Check the latest team news for /)
+  assert.match(html, /status\s*===?\s*"pre_match"/)
 })

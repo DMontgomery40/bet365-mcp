@@ -20,7 +20,7 @@ The development sandbox demonstrates these flows with synthetic accounts. There 
 | `src/canonical/` | The canonical data model, the field table bet365 engineers map against (`fields.ts`), and the mapping helper (`map.ts`) |
 | `src/providers/` | The seven seams bet365 wires: odds, account, betting, promotions, safer gambling, location, alerts. Includes the development stand-ins and the `internal` stubs |
 | `src/betting/` | Sandbox quoting, approval and placement logic, with checks to reproduce in an owned integration |
-| `src/suggestions.ts` | The rules for the occasional offer of a betting review on hosts without cards (off unless bet365 allows it per customer) |
+| `src/suggestions.ts` | The rules for the occasional offers on hosts without cards: a betting review, and a team-news check (off unless bet365 allows it per customer) |
 | `src/jurisdiction/` | Research matrix and explicit reviewed overrides required for internal wagering, cash out and promotions |
 | `src/platforms/` | One profile per AI platform (Claude, ChatGPT, Grok, generic), each served at its own endpoint, with alternatives kept as commented-out options |
 | `src/auth/` | Development authorization server; external issuer verification is not implemented |

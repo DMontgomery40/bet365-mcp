@@ -361,7 +361,7 @@ export const stopSuggestions = defineTool({
   name: 'stop_suggestions',
   title: 'Stop suggestions',
   description:
-    "Stops the assistant's occasional offers of extra help with bet365, such as a review of past bets, for this customer. They stay stopped: like a limit, this can be switched off from here and not back on. It changes nothing about the account, bets or limits.",
+    "Stops the assistant's occasional offers of extra help with bet365, such as a review of past bets or a check of team news, for this customer. They stay stopped: like a limit, this can be switched off from here and not back on. It changes nothing about the account, bets or limits.",
   input: z.object({}),
   output: z.object({ stopped: z.boolean(), message: z.string() }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

@@ -7,6 +7,7 @@ import { sportFromText } from '../canonical/sports'
 import { teamMatches } from '../lib/names'
 import { timeZoneFor } from '../jurisdiction'
 import { availabilityFor, defineTool, oddsFormatFor, ok, type ToolContext } from './define'
+import { Suggestion, suggestionLine, teamNewsSuggestion } from '../suggestions'
 
 const kickoff = (iso: string, tz = 'UTC') =>
   new Date(iso).toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
@@ -106,6 +107,7 @@ export const getEventMarkets = defineTool({
     priceRegion: z.string(),
     inPlayPrices: z.boolean(),
     availability: Availability,
+    suggestion: Suggestion.optional(),
   }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: null,
@@ -123,6 +125,8 @@ export const getEventMarkets = defineTool({
     if (shown.length > TEXT_MARKETS) lines.push(`…and ${shown.length - TEXT_MARKETS} more markets. Ask for specific marketTypes, or use search_markets or get_player_props.`)
     const live = event.status === 'in_play' ? `LIVE${event.inPlay?.score ? ` ${event.away.name} ${event.inPlay.score.away}-${event.inPlay.score.home} ${event.home.name}` : ''}` : kickoff(event.startsAt, tz)
     const stale = event.status === 'in_play' && !odds.capabilities.inPlayPrices ? ' In-play prices are not available from the connected odds service, so these markets are suspended.' : ''
+    // Now and then, on hosts without cards, an offer to check the team news for this game (src/suggestions.ts).
+    const suggestion = await teamNewsSuggestion(ctx, event)
     return ok(
       {
         event: { ...event, kickoff: kickoff(event.startsAt, tz) },
@@ -132,8 +136,9 @@ export const getEventMarkets = defineTool({
         priceRegion: odds.priceRegion,
         inPlayPrices: odds.capabilities.inPlayPrices,
         availability,
+        suggestion,
       },
-      `${event.name} (${event.league.name}, ${live}) [${event.id}]\n${lines.join('\n')}\nPrices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id for quote_bet_slip.${stale}${availabilityNote(ctx, availability)}`,
+      `${event.name} (${event.league.name}, ${live}) [${event.id}]\n${lines.join('\n')}\nPrices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id for quote_bet_slip.${stale}${availabilityNote(ctx, availability)}${suggestionLine(suggestion)}`,
     )
   },
 })

@@ -50,7 +50,15 @@ const VIEWS: Record<string, (d: Any) => string> = {
     region(d.priceRegion) +
     notes(d.availability),
 
-  event: (d) => header(esc(d.event?.name), `${esc(d.event?.league?.name)} · ${when(d.event ?? {})}`) + (d.markets ?? []).filter((m: Any) => m.isMainLine !== false).map(market).join('') + region(d.priceRegion) + notes(d.availability),
+  event: (d) =>
+    header(esc(d.event?.name), `${esc(d.event?.league?.name)} · ${when(d.event ?? {})}`) +
+    (d.markets ?? []).filter((m: Any) => m.isMainLine !== false).map(market).join('') +
+    // Before the game only, and never pushed: pressing it puts the request in the customer's
+    // message box for them to send. The assistant then looks with its own search (the rules for
+    // that are in skills/bet365-team-news); the card and the server look nothing up.
+    (d.event?.status === 'pre_match' && d.event?.name ? `<div class="links"><button data-ask="Check the latest team news for ${esc(d.event.name)}">Check team news</button></div>` : '') +
+    region(d.priceRegion) +
+    notes(d.availability),
 
   props: (d) =>
     d.player
