@@ -14,7 +14,8 @@
     "build": "npm run widgets && next build",
     "start": "next start -p 3365",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test test/*.test.ts test/*.test.mjs",
+    "test": "node --import tsx --test test/*.test.ts test/*.test.mjs test/contract/*.test.ts",
+    "test:contract": "node --import tsx --test test/contract/*.test.ts",
     "docs": "node --import tsx scripts/gen-docs.ts"
   },
   "dependencies": {

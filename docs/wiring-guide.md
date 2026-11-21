@@ -84,6 +84,28 @@ customer is quoted, not a rounding of something else.
 
 ## 4. Check it
 
-`npm test` runs the prototype suite when the required packages are available. Current dependency
-resolution is blocked by the configured registry, so a green full suite has not yet been obtained.
-Provider integrations need separate contract and system tests against approved development services.
+`npm test` runs the prototype suite when the required packages are available. With them installed it
+passed in full (147 tests) on 21 November 2026; where the configured registry blocks dependency
+resolution, it cannot run.
+
+`npm run test:contract` checks providers against the promises in `src/providers/types.ts` and the ones
+the server relies on (`test/contract/suite.ts`, one test per clause): canonical shapes, money in whole
+minor units of the account's currency, price formats that agree; `resolveSelections` returning exactly
+what was asked; `placeBet`, `cashOut` and `editBet` idempotent on their key, and `findByIdempotencyKey`
+finding what they made; `listBets` order, ties, paging and filters; refusals with the documented error
+codes; tighten-only allowance and limits; `assertCanBet` in each safer-gambling state; one-shot alerts,
+held by a time-out and deleted by self-exclusion; and no customer seeing another's bets, money,
+settings or alerts.
+
+It runs against the sandbox and the fixture odds in `test/contract/sandbox.test.ts`, in under a
+second. Clauses the sandbox does not keep yet are listed there in `knownGaps` and report as todo. The
+internal stubs are not run through it; `test/contract/internal.test.ts` checks that each one throws
+`NOT_WIRED` or answers no. To check your implementation, copy the commented template at the bottom of
+that file: your providers, fresh test customers, open selections on test events, and hooks into your
+test tools to settle a bet, move or suspend a price, start an event, and withdraw consent or
+self-exclude a customer. A clause whose hook is missing reports as skipped. Run it only against a test
+environment, because it places, cashes out and edits bets.
+
+It cannot check what sits outside these interfaces: bet365's approval surface, certified
+geolocation, real settlement, the notifications alerts send through the bet365 app, or the alert cap
+and duplicate check across channels. Those need system tests against approved development services.
