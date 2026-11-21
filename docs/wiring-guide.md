@@ -86,7 +86,7 @@ customer is quoted, not a rounding of something else.
 ## 4. Check it
 
 `npm test` runs the prototype suite when the required packages are available. With them installed it
-passed in full (147 tests) on 21 November 2026; where the configured registry blocks dependency
+passed in full (362 tests) on 21 November 2026; where the configured registry blocks dependency
 resolution, it cannot run.
 
 `npm run test:contract` checks providers against the promises in `src/providers/types.ts` and the ones

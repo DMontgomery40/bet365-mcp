@@ -475,7 +475,7 @@ Return `instructions` from both `initialize`, for hosts on 2025-era protocol ver
 | Mentions of promotions, free bets, bonuses, sign-up offers | Refused | Refused | No policy found | Claude checklist "promote products and services", 4.C advertising; OpenAI 1.3 "Do not advertise … promotions", 5.4 |
 | Hidden, encoded or zero-width text, instructions to fetch rules from a URL | Refused | Refused | No policy found | Claude 2.F, 2.G; OpenAI 3.3.b, plus "unsupported invisible formatting characters" in submission errors |
 | Describing a markets tool as a scores or news tool | Refused | Refused | No policy found | Claude 2.B "precisely match actual functionality"; OpenAI 1.2.d, 6.1 |
-| Any real-money sportsbook plugin in the public ChatGPT directory | (separate issue) | **Refused outright** | No policy found | OpenAI 5.2.a.2 "sportsbook wagers"; 3.2 13–17 audience |
+| Any real-money sportsbook plugin in the public ChatGPT directory | (separate issue) | **Needs OpenAI's approval**: on the 5.2 list beside "investment trades", and OpenAI grants partners case-by-case exceptions | No policy found | OpenAI 5.2.a.2 "sportsbook wagers"; Usage Policies "case-by-case exceptions"; 3.2 13–17 audience. See `docs/per-lab.md` section 16. |
 | Bet placement as money movement | Checklist: "Transfer money … aren't accepted"; policy 4.A allows it only with "human-in-the-loop safeguards" | 5.2.b.6 "Execution of money transfers" | No policy found | Affects the bet-slip tools, not descriptions |
 
 ### (5) Getting "answer normally and also show the card" on each host
