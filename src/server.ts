@@ -39,7 +39,7 @@ import pkg from '../package.json'
  * would not match `outputSchema`, and cards would show it as if it were everything. So when the
  * structured content is part of what is over, a look-up answers with a tool error asking for less.
  * A tool that changes something has already acted by now, and an error would read as if it hadn't,
- * so its result is sent as before, with only the text trimmed.
+ * so its result is sent with only the text trimmed.
  */
 function truncate(r: ToolResult, max: number, platform: PlatformProfile, readOnly: boolean): ToolResult {
   const text = r.content.map((c) => c.text).join('\n')

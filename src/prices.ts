@@ -1,7 +1,7 @@
 // Who is shown bet365's prices through an assistant. One decision, made here, for every tool that
 // returns a price: the sports card (`gate` in src/tools/lookup.ts), the odds tools
 // (src/tools/odds.ts, src/tools/sports.ts), the bet slip (`quote_bet_slip`) and a price alert
-// (`create_alert`). They all call `priceAccess`, so they cannot drift apart again.
+// (`create_alert`). They all call `priceAccess`.
 //
 // A line on a game is public information. What is restricted is betting, not seeing a price, so
 // prices are shown to everyone, signed in or not, of any age, as a search engine's sports panel

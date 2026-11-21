@@ -250,7 +250,7 @@ function envReadInCode() {
       if (entry.isDirectory()) walk(path)
       else if (/\.(ts|tsx|mjs|mts)$/.test(entry.name) && !entry.name.endsWith('generated.ts')) {
         const text = read(path)
-        for (const m of text.matchAll(/process\.env\.([A-Z0-9_]+)|process\.env\[['"]([A-Z0-9_]+)['"]\]|\benv\('([A-Z0-9_]+)'/g)) {
+        for (const m of text.matchAll(/process\.env\.([A-Z0-9_]+)|process\.env\[['"]([A-Z0-9_]+)['"]\]|\b(?:env|stakeCap|perMinute)\('([A-Z0-9_]+)'/g)) {
           const name = m[1] ?? m[2] ?? m[3]
           if (!found.has(name)) found.set(name, new Set())
           found.get(name)!.add(relative(ROOT, join(ROOT, path)))
@@ -402,6 +402,10 @@ if (process.argv.includes('--write')) {
   const b = html.indexOf(END)
   if (a < 0 || b < a) throw new Error(`${page} has no ${START} … ${END} markers`)
   const embedded = `<script type="application/json" id="guide-data">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`
-  writeFileSync(join(ROOT, page), html.slice(0, a + START.length) + '\n' + embedded + '\n' + html.slice(b))
+  // The page fills each `data-n` span from the embedded data when it loads; the text written here is
+  // what shows before that, or with scripts off, so it is kept the same.
+  const counts = data.counts as Record<string, number>
+  const withCounts = (part: string) => part.replace(/(data-n="([A-Za-z]+)"[^>]*>)[^<]*</g, (all, open: string, key: string) => (key in counts ? `${open}${counts[key]}<` : all))
+  writeFileSync(join(ROOT, page), withCounts(html.slice(0, a)) + START + '\n' + embedded + '\n' + withCounts(html.slice(b)))
   process.stderr.write(`Wrote the data into ${page}\n`)
 }

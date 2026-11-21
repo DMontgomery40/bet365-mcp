@@ -29,8 +29,6 @@ const generatorPath: string = new URL('../scripts/build-plugins.mjs', import.met
 const gen = (await import(generatorPath)) as Generator
 
 const SKILLS = ['bet365-alerts', 'bet365-betting-review', 'bet365-getting-started', 'bet365-placing-a-bet', 'bet365-sports-questions', 'bet365-team-news']
-/** Being added to the server alongside this work: allowed whether or not ALL_TOOLS lists them yet. */
-const ALERT_TOOLS = ['create_alert', 'list_alerts', 'delete_alert']
 const CATEGORIES = ['Productivity', 'Creativity', 'Developer Tools', 'Business & Operations', 'Data & Analytics', 'Communication', 'Education & Research', 'Security', 'Finance', 'Healthcare', 'Travel', 'Entertainment', 'Other']
 const PLUGIN_SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json'
 const MCP_SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json'
@@ -105,7 +103,7 @@ for (const name of SKILLS) {
     assert.doesNotMatch(text, /mcp__|plugin[-_:]bet365|bet365:[a-z]+_/, 'no host-specific tool prefix')
 
     // In a skill, backticked snake_case is a tool name and backticked CAPITALS is an error code.
-    const known = new Set<string>([...ALL_TOOLS, ...ALERT_TOOLS])
+    const known = new Set<string>(ALL_TOOLS)
     const backticked = [...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1])
     for (const tool of backticked.filter((t) => /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(t))) assert.ok(known.has(tool), `\`${tool}\` is not a tool this server has`)
     for (const code of backticked.filter((t) => /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(t))) assert.ok(code in ERROR_CODES, `\`${code}\` is not an error code this server returns`)

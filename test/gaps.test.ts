@@ -56,7 +56,7 @@ test('an alert on a bet lasts until the bet settles, with a year as the backstop
   const set = await call(c, 'create_alert', { kind: 'bet_settled', betId: bet.betId })
   assert.equal(set.isError, undefined, set.content[0].text)
   const expiresAt = set.structuredContent!.alert.expiresAt
-  // A future that settles in five months is still watched: not the 90 days it used to be.
+  // A future that settles in five months is still watched.
   assert.ok(Date.parse(expiresAt) >= before + 365 * DAY - 60_000 && Date.parse(expiresAt) <= Date.now() + 365 * DAY, expiresAt)
   const ends = `stops waiting when the bet settles, or on ${readable(expiresAt, 'Europe/London')} if it hasn't settled by then`
   assert.ok(set.content[0].text.includes(`It ${ends}. [AL`), set.content[0].text)

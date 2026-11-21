@@ -178,7 +178,7 @@ export function configWarnings(): string[] {
  * So under this condition the sports card shows a signed-in customer no markets (`check_failed`),
  * no offer is made, and the two stop tools say the choice could not be saved (`choiceNotSaved`).
  * `gambling_harm_support` still answers in full. The development sandbox (any account provider but
- * `internal`) keeps working on the memory store as before.
+ * `internal`) works on the memory store.
  */
 export const realAccountsWithoutSharedStore = () => config.accountProvider === 'internal' && memoryStoreInProduction()
 
