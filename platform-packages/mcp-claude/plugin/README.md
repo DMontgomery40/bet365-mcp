@@ -8,10 +8,10 @@ This plugin pairs the bet365 connector with 6 skills. The connector gives Claude
 
 - `bet365-alerts`: Use when a bet365 customer asks to be told when something happens, or asks about their alerts.
 - `bet365-betting-review`: Use when a bet365 customer asks how their betting has gone.
-- `bet365-getting-started`: Use when a customer has just connected or installed bet365, runs its setup, or asks what they can do with bet365 here.
-- `bet365-placing-a-bet`: Use when a bet365 customer asks for odds or prices, wants to build or price a bet slip (a single, a parlay or accumulator, a same game parlay or bet builder), asks to place a bet, wants to check, cancel, cash out or edit a bet, or asks why a bet did not go through.
-- `bet365-sports-questions`: Use when the customer asks anything about a sport, a team, a player, a fixture or a score.
-- `bet365-team-news`: Use ONLY when the customer asks for news about a game or event they are looking at on bet365.
+- `bet365-getting-started`: Use when a customer has just connected or set up bet365, or asks what they can do with it here.
+- `bet365-placing-a-bet`: Use when a bet365 customer asks for odds, wants a bet slip priced or placed, or asks about, cancels, cashes out or edits a bet.
+- `bet365-sports-questions`: Use when the customer asks about a sport, team, player, fixture or score without asking for odds, or asks to stop seeing bet365's cards.
+- `bet365-team-news`: Use only when the customer asks for team news, injuries, late changes or rumours before a game, including the bet365 card button's message that begins Check the latest team news for.
 
 ## Connector
 
