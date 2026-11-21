@@ -59,6 +59,13 @@ export interface PlayerPropsMatch {
   markets: Market[]
 }
 
+/**
+ * Prices and markets. A feed this needs that fails (times out, errors, answers with something it
+ * can't read) is thrown as UPSTREAM_UNAVAILABLE, never answered with nothing: an empty list, null or
+ * a selection missing from `resolveSelections` reads as "no such market" or "suspended", and the
+ * server tells the customer exactly that. The approval path relies on it: a fault while the legs
+ * are re-checked leaves the bet waiting, where a missing selection would refuse it.
+ */
 export interface OddsProvider {
   readonly name: string
   readonly capabilities: OddsCapabilities
@@ -200,6 +207,19 @@ export interface BettingProvider {
    * Idempotency is part of the contract for placeBet, cashOut and editBet: a second call with the
    * same key must return what the first one did and must not act again. The server relies on it
    * whenever an answer is lost: it repeats the same call rather than guess what happened.
+   *
+   * The money moving (the stake debited, a cash out paid), the checks at the commit (PlaceBetInput)
+   * and the record of the key are one transaction in bet365's ledger: all of them happen or none
+   * does, so no key is recorded for a bet that wasn't placed and no bet is placed without its key.
+   * The server's locks (src/store `withLock`) only put its own checks in order; they make nothing
+   * atomic at bet365 and don't see bet365's other channels.
+   *
+   * Keep each key's result, for these calls and for findByIdempotencyKey, for at least 24 hours:
+   * as long as the server keeps an approval it may have to recover (its quote, cash-out and edit
+   * records last a day). The development sandbox keeps them 30 days. An Auto Cash Out change takes
+   * no key: it is recovered by reading the bet (setAutoCashOut). bet365's own records (My Bets, the
+   * statement), not this server's store, are the lasting account of an outcome the server never
+   * heard: its records lapse after a day.
    */
   placeBet(c: Caller, input: PlaceBetInput): Promise<Bet>
   /** The bet that placeBet or editBet created with this idempotency key, to recover from timeouts. */
@@ -296,6 +316,7 @@ export interface SaferGamblingProvider {
 }
 
 export interface VerifiedLocation {
+  /** Always set when `verified` is true: a verified location names its jurisdiction. */
   jurisdiction: string | null
   verified: boolean
   checkedAt?: string
@@ -353,6 +374,10 @@ export interface NewAlert {
  *    suggestion to bet.
  *  - Self-exclusion or closing the account deletes that customer's alerts. A time-out holds them
  *    (nothing is sent) until it ends. Nothing may start arriving again after an exclusion.
+ *  - While prices are withheld from the customer (src/prices.ts `priceAccess`: the jurisdiction
+ *    matrix grades viewing odds "no" where they are, or what applies to them can't be checked), a
+ *    `price` alert is held: it is not evaluated, nothing is sent, and no message about it carries
+ *    a price. It is checked as usual once prices may be shown again.
  *  - `price` and `event_start` are messages about something to bet on, so they follow the
  *    customer's contact preferences like any other marketing: when a customer withdraws that
  *    consent, alerts of those kinds stop being sent. `bet_settled` and `cash_out_value` are about
