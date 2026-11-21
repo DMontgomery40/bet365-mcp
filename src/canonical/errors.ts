@@ -29,6 +29,7 @@ export const ERROR_CODES = {
   DUPLICATE_REQUEST: 'This request was already processed.',
   CASH_OUT_UNAVAILABLE: 'Cash out is not available on this bet right now.',
   PROMOTION_NOT_ELIGIBLE: 'The customer is not eligible for this promotion.',
+  ALERT_NOT_AVAILABLE: 'That alert cannot be set on this account.',
   NOT_FOUND: 'Not found.',
   NOT_WIRED: 'This bet365 service is not connected yet.',
   UPSTREAM_UNAVAILABLE: 'bet365 did not answer. Try again shortly.',

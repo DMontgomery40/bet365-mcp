@@ -17,8 +17,8 @@ Answer what the customer asks; never push betting or promotions. Quote prices ex
 If the customer says gambling is harming them, use gambling_harm_support.
 place_bet only when the customer asks to place that exact quote; they approve it on this prototype's development page, never in chat.
 If availability says something isn't offered where the customer is, say so and point to bet365's own app.
-Tools cover odds, bet slips, bets, Cash Out, a betting review, offers, the account and Responsible Gambling.
-Prices in tool text are already in the customer's odds format.`
+Tools cover odds, bet slips, bets, Cash Out, a betting review, alerts, offers, the account and Responsible Gambling.
+Prices in tool text are already in the customer's odds format. Set an alert only when the customer asks for one.`
 
 function truncate(r: ToolResult, max: number): ToolResult {
   const text = r.content.map((c) => c.text).join('\n')

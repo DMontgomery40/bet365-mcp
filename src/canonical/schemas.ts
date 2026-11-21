@@ -461,3 +461,39 @@ export const Meeting = z
   })
   .describe('A race meeting: one course on one day')
 export type Meeting = z.infer<typeof Meeting>
+
+// ── Alerts ───────────────────────────────────────────────────────────────────
+
+export const AlertKind = z
+  .enum(['bet_settled', 'cash_out_value', 'event_start', 'price'])
+  .describe('bet_settled: one of their bets settles. cash_out_value: the cash out value of one of their bets reaches an amount. event_start: an event is about to start. price: a selection reaches a price or longer.')
+export type AlertKind = z.infer<typeof AlertKind>
+
+export const Alert = z
+  .object({
+    alertId: Id,
+    kind: AlertKind,
+    status: z.enum(['active', 'paused', 'triggered', 'expired']).describe('active: waiting. paused: held while the account is on a time-out. triggered: it happened and the customer was told. expired: it can no longer happen'),
+    description: z.string().describe('What the customer asked to be told, in words'),
+    betId: Id.optional().describe('bet_settled, cash_out_value: the bet being watched'),
+    selectionId: Id.optional().describe('price: the selection being watched'),
+    eventId: Id.optional().describe('event_start, price: the event'),
+    price: Price.optional().describe('price: tell the customer when the selection is this price or longer'),
+    amount: Money.optional().describe('cash_out_value: tell the customer when the cash out value is this much or more'),
+    minutesBefore: z.number().int().optional().describe('event_start: how long before the start to tell the customer'),
+    createdAt: IsoTime,
+    expiresAt: IsoTime.describe('After this it can no longer trigger'),
+    triggeredAt: IsoTime.optional(),
+  })
+  .describe('Something the customer asked bet365 to tell them about, once')
+export type Alert = z.infer<typeof Alert>
+
+export const AlertEvent = z
+  .object({
+    alertId: Id,
+    kind: AlertKind,
+    at: IsoTime.describe('When it happened'),
+    message: z.string().describe('What the customer was told: a statement of what happened, with no suggestion to bet'),
+  })
+  .describe('An alert that triggered')
+export type AlertEvent = z.infer<typeof AlertEvent>

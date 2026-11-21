@@ -1,0 +1,177 @@
+// Alerts the customer asks for: "tell me when this bet settles", "when the cash out reaches £20".
+//
+// The assistant sets, lists and removes them. bet365 does the watching and the telling, through
+// its own app (AlertsProvider in src/providers/types.ts). Nothing here can make an assistant speak
+// first: an MCP server only ever answers a request, so a host learns that an alert has triggered by
+// calling list_alerts, for instance from a scheduled task the customer set up in that host.
+//
+// The server, not the model, decides what may be set: only kinds bet365 allows this customer, only
+// on an account that can bet, only conditions that can still happen, and never more than the cap.
+// It also writes the alert's wording, so no text from the model reaches a notification.
+import * as z from 'zod'
+import { Bet365Error } from '../canonical/errors'
+import { decimalOf, moneyFromMajor, parsePrice, showPrice } from '../canonical/price'
+import { Alert, AlertEvent, AlertKind } from '../canonical/schemas'
+import type { NewAlert } from '../providers/types'
+import { audit } from '../betting/quote'
+import { findBet } from './betting'
+import { defineTool, oddsFormatFor, ok, requireCaller, type ToolContext } from './define'
+
+const DAY = 864e5
+/** A price alert lasts until the event starts, and never longer than this. */
+const PRICE_ALERT_DAYS = 30
+/** An alert on a bet lasts as long as a bet reasonably can. */
+const BET_ALERT_DAYS = 90
+const DEFAULT_LOOK_BACK_DAYS = 7
+
+/** Alerts about the customer's bets say what those bets are, so they need the scope that shows bets. */
+const aboutABet = (kind: AlertKind) => kind === 'bet_settled' || kind === 'cash_out_value'
+const canSeeBets = (ctx: ToolContext) => !!ctx.caller?.scopes.includes('bets:read')
+
+const refuse = (message: string): never => {
+  throw new Bet365Error('ALERT_NOT_AVAILABLE', message)
+}
+
+const sameAlert = (a: Alert, b: NewAlert) =>
+  a.status === 'active' && a.kind === b.kind && a.betId === b.betId && a.selectionId === b.selectionId && a.eventId === b.eventId &&
+  a.amount?.minor === b.amount?.minor && a.minutesBefore === b.minutesBefore && (a.price && b.price ? decimalOf(a.price) === decimalOf(b.price) : !a.price && !b.price)
+
+export const createAlert = defineTool({
+  name: 'create_alert',
+  title: 'Set an alert',
+  description:
+    "Set an alert the customer has asked for, and only then; never suggest one. bet365 tells the customer through its own app when it happens, once; nothing is posted in this chat and nothing is bet. Kinds: bet_settled (one of their bets settles; needs betId), cash_out_value (the cash out value of a bet reaches `amount`; needs betId), event_start (an event starts in `minutesBefore` minutes; needs eventId), price (a selection reaches `price` or longer; needs selectionId). Which kinds this customer may set is in list_alerts.",
+  input: z.object({
+    kind: AlertKind,
+    betId: z.string().min(1).max(100).optional().describe('The bet id, or the bet reference from the receipt'),
+    eventId: z.string().min(1).max(200).optional().describe('From search_events'),
+    selectionId: z.string().min(1).max(200).optional().describe('Exactly as get_event_markets or get_player_props returned it'),
+    price: z.string().min(1).max(20).optional().describe('For price: the odds to reach, as the customer said them: "2.5", "6/4" or "+150"'),
+    amount: z.number().positive().max(10_000_000).optional().describe("For cash_out_value: the value to reach, in the account's currency"),
+    minutesBefore: z.number().int().min(5).max(1440).optional().describe('For event_start: how long before the start. Default 30'),
+  }),
+  output: z.object({ alert: Alert, alreadySet: z.boolean().describe('True when the customer already had this exact alert'), delivery: z.string().describe('How bet365 will tell the customer'), message: z.string() }),
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  scope: 'account:preferences',
+  async run(args, ctx) {
+    const caller = requireCaller(ctx, 'account:preferences')
+    if (aboutABet(args.kind)) requireCaller(ctx, 'bets:read')
+    const { account, alerts, betting, odds } = ctx.providers
+
+    // The account's own state first: no alerts for someone who has stepped away from betting.
+    const status = (await account.getAccount(caller)).status
+    if (status === 'self_excluded') throw new Bet365Error('SELF_EXCLUDED')
+    if (status === 'timed_out') throw new Bet365Error('TIMED_OUT')
+    if (status !== 'active') throw new Bet365Error('ACCOUNT_RESTRICTED')
+    if (!(await alerts.kindsFor(caller)).includes(args.kind)) refuse(`${args.kind.replace(/_/g, ' ')} alerts are not available on this account. The customer can check their notification settings in bet365.`)
+
+    const now = Date.now()
+    const format = await oddsFormatFor(ctx)
+    let input!: NewAlert
+    if (args.kind === 'price') {
+      if (!args.selectionId || !args.price) refuse('A price alert needs a selectionId and the price to reach.')
+      const target = parsePrice(args.price!) ?? refuse(`"${args.price}" doesn't read as odds. Give them like 2.5, 6/4 or +150.`)
+      const current = (await odds.resolveSelections([args.selectionId!])).get(args.selectionId!)
+      if (!current) throw new Bet365Error('SELECTION_NOT_FOUND')
+      if (current.event.status !== 'pre_match') refuse(`${current.event.name} has started, so a price alert can't be set on it.`)
+      if (decimalOf(current.selection.price) >= decimalOf(target)) refuse(`${current.selection.label} is already ${showPrice(current.selection.price, format)}, which is ${showPrice(target, format)} or longer. No alert was set.`)
+      input = {
+        kind: 'price',
+        description: `${current.selection.label} (${current.event.name}) reaches ${showPrice(target, format)} or longer`,
+        selectionId: args.selectionId,
+        eventId: current.event.id,
+        price: target,
+        expiresAt: new Date(Math.min(Date.parse(current.event.startsAt), now + PRICE_ALERT_DAYS * DAY)).toISOString(),
+      }
+    } else if (args.kind === 'event_start') {
+      if (!args.eventId) refuse('An event alert needs an eventId.')
+      const event = (await odds.getEvent(args.eventId!)) ?? refuse('No event with that id. Find it with search_events.')
+      const minutesBefore = args.minutesBefore ?? 30
+      if (event.status !== 'pre_match' || Date.parse(event.startsAt) - minutesBefore * 60_000 <= now) refuse(`${event.name} starts in less than ${minutesBefore} minutes or has already started. No alert was set.`)
+      input = { kind: 'event_start', description: `${event.name} starts in ${minutesBefore} minutes`, eventId: event.id, minutesBefore, expiresAt: event.startsAt }
+    } else {
+      if (!args.betId) refuse('This alert needs the betId of one of the customer\'s open bets.')
+      const bet = (await findBet(ctx, caller, args.betId!)) ?? refuse('No bet with that id or reference on this account.')
+      if (bet.status !== 'open' && bet.status !== 'pending' && bet.status !== 'partially_cashed_out') refuse(`Bet ${bet.reference} has already settled.`)
+      const expiresAt = new Date(now + BET_ALERT_DAYS * DAY).toISOString()
+      if (args.kind === 'bet_settled') input = { kind: 'bet_settled', description: `Bet ${bet.reference} settles`, betId: bet.betId, expiresAt }
+      else {
+        if (!args.amount) refuse('A cash out alert needs the amount to reach.')
+        const amount = moneyFromMajor(args.amount!, bet.stake.currency)
+        if (amount.minor >= bet.potentialReturn.minor) refuse(`Bet ${bet.reference} returns ${bet.potentialReturn.display} if it wins, so its cash out value can't reach ${amount.display}.`)
+        const offer = await betting.getCashOutOffer(caller, bet.betId)
+        if (offer.available && offer.amount && offer.amount.minor >= amount.minor) refuse(`The cash out value of bet ${bet.reference} is already ${offer.amount.display}. No alert was set.`)
+        input = { kind: 'cash_out_value', description: `The cash out value of bet ${bet.reference} reaches ${amount.display}`, betId: bet.betId, amount, expiresAt }
+      }
+    }
+
+    // A repeated call (a retry, or the customer asking twice) returns the alert they already have.
+    const existing = await alerts.listAlerts(caller)
+    const same = existing.find((a) => sameAlert(a, input))
+    if (same) {
+      const message = `Already set: ${same.description}. bet365 will tell the customer by ${alerts.delivery}. [${same.alertId}]`
+      return ok({ alert: same, alreadySet: true, delivery: alerts.delivery, message }, message)
+    }
+    const active = existing.filter((a) => a.status === 'active' || a.status === 'paused').length
+    if (active >= alerts.maxActive) refuse(`This account already has ${active} alerts waiting, which is the most allowed. Remove one with delete_alert first.`)
+
+    const alert = await alerts.createAlert(caller, input)
+    await audit(caller, 'alert_created', { alertId: alert.alertId, kind: alert.kind })
+    const message = `Alert set: ${alert.description}. bet365 will tell the customer once, by ${alerts.delivery}; nothing is posted here. [${alert.alertId}]`
+    return ok({ alert, alreadySet: false, delivery: alerts.delivery, message }, message)
+  },
+})
+
+export const listAlerts = defineTool({
+  name: 'list_alerts',
+  title: 'Alerts',
+  description:
+    "The customer's alerts, which have triggered since a given time (default: the last 7 days), and which kinds of alert they may set. Use it when they ask what alerts they have or whether anything has happened. A triggered alert is something to report, never a reason to suggest a bet.",
+  input: z.object({ since: z.string().max(40).optional().describe('Only alerts that triggered at or after this time, ISO 8601, e.g. 2026-11-20T09:00:00Z') }),
+  output: z.object({
+    alerts: z.array(Alert),
+    triggered: z.array(AlertEvent).describe('Newest first'),
+    kinds: z.array(AlertKind).describe('What this customer may set right now. Empty: none.'),
+    delivery: z.string(),
+  }),
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  scope: 'account:preferences',
+  async run(args, ctx) {
+    const caller = requireCaller(ctx, 'account:preferences')
+    const { alerts } = ctx.providers
+    const sinceMs = args.since ? Date.parse(args.since) : Date.now() - DEFAULT_LOOK_BACK_DAYS * DAY
+    if (!Number.isFinite(sinceMs)) throw new Bet365Error('NOT_FOUND', `"${args.since}" is not a time. Give it like 2026-11-20T09:00:00Z.`)
+    const since = new Date(sinceMs).toISOString()
+    // Alerts about bets only for a connection that may see bets.
+    const visible = (kind: AlertKind) => !aboutABet(kind) || canSeeBets(ctx)
+    const [all, log, kinds] = await Promise.all([alerts.listAlerts(caller), alerts.getAlertLog(caller, { since, limit: 50 }), alerts.kindsFor(caller)])
+    const mine = all.filter((a) => visible(a.kind))
+    const triggered = log.filter((e) => visible(e.kind))
+    const waiting = mine.filter((a) => a.status === 'active' || a.status === 'paused')
+    const text = [
+      triggered.length ? `Triggered since ${since.slice(0, 16).replace('T', ' ')} UTC:\n${triggered.map((e) => `${e.at.slice(0, 16).replace('T', ' ')} UTC: ${e.message}`).join('\n')}` : `Nothing has triggered since ${since.slice(0, 16).replace('T', ' ')} UTC.`,
+      waiting.length ? `Waiting:\n${waiting.map((a) => `${a.description}${a.status === 'paused' ? ' (held while the account is on a time-out)' : ''} [${a.alertId}]`).join('\n')}` : 'No alerts waiting.',
+      kinds.length ? `Can be set on this account: ${kinds.map((x) => x.replace(/_/g, ' ')).join(', ')}.` : 'No alerts can be set on this account right now.',
+    ].join('\n')
+    return ok({ alerts: mine, triggered, kinds, delivery: alerts.delivery }, text)
+  },
+})
+
+export const deleteAlert = defineTool({
+  name: 'delete_alert',
+  title: 'Remove an alert',
+  description: 'Remove one of the customer\'s alerts, by the id list_alerts gives. Safe to repeat.',
+  input: z.object({ alertId: z.string().min(1).max(100) }),
+  output: z.object({ removed: z.boolean(), message: z.string() }),
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  scope: 'account:preferences',
+  async run(args, ctx) {
+    const caller = requireCaller(ctx, 'account:preferences')
+    const { alerts } = ctx.providers
+    const alert = (await alerts.listAlerts(caller)).find((a) => a.alertId === args.alertId)
+    if (!alert || (aboutABet(alert.kind) && !canSeeBets(ctx))) return ok({ removed: false, message: 'There is no alert with that id, so there was nothing to remove.' }, 'There is no alert with that id, so there was nothing to remove.')
+    await alerts.deleteAlert(caller, alert.alertId)
+    await audit(caller, 'alert_deleted', { alertId: alert.alertId })
+    return ok({ removed: true, message: `Removed: ${alert.description}.` }, `Removed: ${alert.description}.`)
+  },
+})

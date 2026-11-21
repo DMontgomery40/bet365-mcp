@@ -2066,5 +2066,66 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
   },
   "Bet.originalStake": {
     "note": "The stake at placement, present once a partial cash out has reduced Bet.stake. Totals in get_betting_review use it. No public source found: bet365 to map."
+  },
+  "Alert.alertId": {
+    "aliases": [
+      "alert id",
+      "notification id",
+      "subscription id"
+    ],
+    "note": "No public source found: bet365 to map from its notifications service."
+  },
+  "Alert.kind": {
+    "note": "Which condition is watched. No public source found: bet365 to map from its notifications service."
+  },
+  "Alert.status": {
+    "note": "active, paused (held during a time-out), triggered or expired. No public source found: bet365 to map from its notifications service."
+  },
+  "Alert.description": {
+    "note": "Written by this server when the alert is set (src/tools/alerts.ts), never by the assistant. Store and return it unchanged."
+  },
+  "Alert.betId": {
+    "note": "The bet watched by a bet_settled or cash_out_value alert. Same id as Bet.betId."
+  },
+  "Alert.selectionId": {
+    "note": "The selection watched by a price alert. Same id as Selection.id."
+  },
+  "Alert.eventId": {
+    "note": "The event of an event_start or price alert. Same id as Event.id."
+  },
+  "Alert.price": {
+    "note": "The price a price alert waits for: it triggers when the selection is this price or longer.",
+    "transform": "compare true prices (decimalOf in src/canonical/price.ts), not display strings"
+  },
+  "Alert.amount": {
+    "note": "The cash out value a cash_out_value alert waits for, in the bet's currency."
+  },
+  "Alert.minutesBefore": {
+    "note": "How long before the start an event_start alert is sent."
+  },
+  "Alert.createdAt": {
+    "note": "No public source found: bet365 to map from its notifications service."
+  },
+  "Alert.expiresAt": {
+    "note": "Set by this server: the event's start for price and event_start alerts, a fixed period for alerts on a bet."
+  },
+  "Alert.triggeredAt": {
+    "note": "When the notification was sent. No public source found: bet365 to map from its notifications service."
+  },
+  "AlertEvent.alertId": {
+    "note": "The alert that triggered. Same id as Alert.alertId."
+  },
+  "AlertEvent.kind": {
+    "note": "No public source found: bet365 to map from its notifications service."
+  },
+  "AlertEvent.at": {
+    "aliases": [
+      "sent at",
+      "delivered at"
+    ],
+    "note": "When the notification was sent. No public source found: bet365 to map from its notifications service."
+  },
+  "AlertEvent.message": {
+    "note": "The text of the notification the customer received. It states what happened and carries no suggestion to bet."
   }
 }

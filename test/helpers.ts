@@ -7,6 +7,7 @@ process.env.PUBLIC_BASE_URL = 'https://mcp.test'
 export const { config, setProviders, configProblems } = await import('../src/config')
 export const { useMemoryStore, getStore } = await import('../src/store')
 export const sandbox = await import('../src/providers/sandbox')
+export const { SandboxAlerts } = await import('../src/providers/sandbox/alerts')
 export const { handleMcp } = await import('../src/http/mcp')
 export const { PLATFORMS } = await import('../src/platforms')
 export const { sign } = await import('../src/auth/tokens')
@@ -24,7 +25,7 @@ export let providers: Providers
 
 /** A fresh store and fresh providers; `overrides` swaps any of them (a failing betting service, say). */
 export function install(overrides: Partial<Providers> = {}) {
-  providers = { odds, account: new sandbox.SandboxAccounts(), betting: new sandbox.SandboxBetting(odds), promotions: new sandbox.SandboxPromotions(), saferGambling: new sandbox.SandboxSaferGambling(), location: new sandbox.SandboxLocation(), ...overrides }
+  providers = { odds, account: new sandbox.SandboxAccounts(), betting: new sandbox.SandboxBetting(odds), promotions: new sandbox.SandboxPromotions(), saferGambling: new sandbox.SandboxSaferGambling(), location: new sandbox.SandboxLocation(), alerts: new SandboxAlerts(odds), ...overrides }
   setProviders(providers)
   return providers
 }
@@ -34,6 +35,8 @@ export function reset() {
 }
 
 export const ALL = 'account:read bets:read promotions:read safer_gambling:read bets:place bets:cashout promotions:optin safer_gambling:restrict'
+/** Everything, display preferences and alerts included. */
+export const EVERYTHING = `${ALL} account:preferences`
 export const tokenFor = (sub: string, platform = 'generic', scope = ALL) =>
   sign({ typ: 'access', sub, scope, aud: platform === 'generic' ? 'https://mcp.test/mcp' : `https://mcp.test/mcp/${platform}`, iss: 'https://mcp.test', client_id: 'test' }, 600)
 

@@ -17,8 +17,9 @@
 //   KV_REST_API_URL / _TOKEN  approved Redis REST store for quotes, idempotency and the sandbox
 import { DevFeedOdds } from './providers/dev-feed/odds'
 import { resolveSigningSecret } from './auth/devSecret'
-import { InternalAccounts, InternalBetting, InternalLocation, InternalOdds, InternalPromotions, InternalSaferGambling } from './providers/internal'
+import { InternalAccounts, InternalAlerts, InternalBetting, InternalLocation, InternalOdds, InternalPromotions, InternalSaferGambling } from './providers/internal'
 import { SandboxAccounts, SandboxBetting, SandboxLocation, SandboxPromotions, SandboxSaferGambling } from './providers/sandbox'
+import { SandboxAlerts } from './providers/sandbox/alerts'
 import { accountProviderMode, oddsProviderMode } from './providers/mode'
 import { allowedDeploymentHost } from './http/siteAccess'
 import type { AccountLinks, Providers } from './providers/types'
@@ -117,8 +118,8 @@ export function getProviders(): Providers {
   const odds = config.oddsProvider === 'internal' ? new InternalOdds() : new DevFeedOdds(env('ODDS_FEED_URL') ?? missing('ODDS_FEED_URL'))
   providers =
     config.accountProvider === 'internal'
-      ? { odds, account: new InternalAccounts(), betting: new InternalBetting(), promotions: new InternalPromotions(), saferGambling: new InternalSaferGambling(), location: new InternalLocation() }
-      : { odds, account: new SandboxAccounts(), betting: new SandboxBetting(odds), promotions: new SandboxPromotions(odds), saferGambling: new SandboxSaferGambling(), location: new SandboxLocation() }
+      ? { odds, account: new InternalAccounts(), betting: new InternalBetting(), promotions: new InternalPromotions(), saferGambling: new InternalSaferGambling(), location: new InternalLocation(), alerts: new InternalAlerts() }
+      : { odds, account: new SandboxAccounts(), betting: new SandboxBetting(odds), promotions: new SandboxPromotions(odds), saferGambling: new SandboxSaferGambling(), location: new SandboxLocation(), alerts: new SandboxAlerts(odds) }
   return providers
 }
 

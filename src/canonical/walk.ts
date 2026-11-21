@@ -30,6 +30,8 @@ export const ENTITIES = {
   Meeting: S.Meeting,
   Race: S.Race,
   Runner: S.Runner,
+  Alert: S.Alert,
+  AlertEvent: S.AlertEvent,
 } as const
 
 export type Entity = keyof typeof ENTITIES

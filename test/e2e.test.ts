@@ -21,12 +21,13 @@ const { signDevBrowserId } = await import('../src/auth/devBrowser')
 const { approve, decline } = await import('../src/betting/confirm')
 const { confirmGet, confirmPost } = await import('../src/betting/confirmPage')
 const { FixtureOdds } = await import('./fixtures')
+const { SandboxAlerts } = await import('../src/providers/sandbox/alerts')
 type Profile = (typeof PLATFORMS)['generic']
 
 const odds = new FixtureOdds()
 before(() => {
   useMemoryStore()
-  setProviders({ odds, account: new sandbox.SandboxAccounts(), betting: new sandbox.SandboxBetting(odds), promotions: new sandbox.SandboxPromotions(), saferGambling: new sandbox.SandboxSaferGambling(), location: new sandbox.SandboxLocation() })
+  setProviders({ odds, account: new sandbox.SandboxAccounts(), betting: new sandbox.SandboxBetting(odds), promotions: new sandbox.SandboxPromotions(), saferGambling: new sandbox.SandboxSaferGambling(), location: new sandbox.SandboxLocation(), alerts: new SandboxAlerts(odds) })
 })
 
 const ALL = 'account:read bets:read promotions:read safer_gambling:read bets:place bets:cashout promotions:optin safer_gambling:restrict'
@@ -70,13 +71,13 @@ async function quoteAndRequest(c: Client, legs: string[], stake: number, betType
 
 test('platforms: each endpoint lists its own tools, with each platform\'s metadata', async () => {
   const tools = (await (await connect()).listTools()).tools
-  assert.equal(tools.length, 41)
+  assert.equal(tools.length, 44)
   for (const t of tools) {
     assert.ok(t.annotations?.title && typeof t.annotations.readOnlyHint === 'boolean' && typeof t.annotations.destructiveHint === 'boolean', `${t.name} has annotations`)
     assert.ok(t.name.length <= 64)
   }
   const gpt = (await (await connect({ platform: PLATFORMS.chatgpt })).listTools()).tools
-  assert.equal(gpt.length, 41)
+  assert.equal(gpt.length, 44)
   assert.deepEqual((gpt.find((t) => t.name === 'get_balance')!._meta as any).securitySchemes, [{ type: 'oauth2', scopes: ['account:read'] }])
   assert.equal((gpt.find((t) => t.name === 'get_event_markets')!._meta as any)['openai/outputTemplate'], 'ui://bet365/event.html')
   await assert.rejects(connect({ platform: PLATFORMS.grok }).then((c) => c.listTools()), 'Grok needs sign-in for everything')

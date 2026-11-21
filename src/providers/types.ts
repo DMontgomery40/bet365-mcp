@@ -4,7 +4,7 @@
 //   sandbox   a development account and bet ledger, so every tool works end to end
 //   internal  bet365's own services: stubs that throw NOT_WIRED, with the mapping to fill in
 import type {
-  ActivitySummary, Boost, Meeting, PricePoint, Race, Transaction, OddsFormat,
+  ActivitySummary, Alert, AlertEvent, AlertKind, Boost, Meeting, PricePoint, Race, Transaction, OddsFormat,
   Account, AssistantAllowance, Balance, Bet, BetType, BonusBet, CashOutOffer, Event, Market, MarketType, Money, Price,
   Promotion, Quote, QuoteRequest, QuotedLeg, SaferGambling, Selection, Sport,
 } from '../canonical/schemas'
@@ -237,6 +237,50 @@ export interface LocationProvider {
   getVerifiedLocation(c: Caller): Promise<VerifiedLocation>
 }
 
+/** A new alert, already checked by the server (src/tools/alerts.ts): the target exists and the condition can still happen. */
+export interface NewAlert {
+  kind: AlertKind
+  /** What the customer asked for, in words, written by the server (never by the model). */
+  description: string
+  betId?: string
+  selectionId?: string
+  eventId?: string
+  price?: Price
+  amount?: Money
+  minutesBefore?: number
+  expiresAt: string
+}
+
+/**
+ * Alerts the customer asks for ("tell me when this bet settles"). bet365's own service watches for
+ * the condition and tells the customer through bet365's own channel, normally a notification from
+ * the bet365 app. This server only sets, lists and removes them: it has no way to speak first in a
+ * conversation, on any host. An assistant finds out what has triggered by asking (getAlertLog).
+ *
+ * What the implementation owes the customer:
+ *  - An alert triggers once, and what is sent states what happened: no link to a bet slip, no
+ *    suggestion to bet.
+ *  - Self-exclusion or closing the account deletes that customer's alerts. A time-out holds them
+ *    (nothing is sent) until it ends. Nothing may start arriving again after an exclusion.
+ *  - `price` and `event_start` are messages about something to bet on, so they follow the
+ *    customer's contact preferences like any other marketing. `bet_settled` and `cash_out_value`
+ *    are about bets the customer already has.
+ */
+export interface AlertsProvider {
+  /** The most alerts one customer may have waiting. */
+  readonly maxActive: number
+  /** How a triggered alert reaches the customer, in words the assistant can pass on. */
+  readonly delivery: string
+  /** The kinds this customer may set right now. Empty when none, and when that isn't known. */
+  kindsFor(c: Caller): Promise<AlertKind[]>
+  createAlert(c: Caller, input: NewAlert): Promise<Alert>
+  /** Every alert the customer has, newest first, with its current status. */
+  listAlerts(c: Caller): Promise<Alert[]>
+  deleteAlert(c: Caller, alertId: string): Promise<void>
+  /** Alerts that triggered at or after `since`, newest first. */
+  getAlertLog(c: Caller, q: { since: string; limit: number }): Promise<AlertEvent[]>
+}
+
 export interface Providers {
   odds: OddsProvider
   account: AccountProvider
@@ -244,4 +288,5 @@ export interface Providers {
   promotions: PromotionsProvider
   saferGambling: SaferGamblingProvider
   location: LocationProvider
+  alerts: AlertsProvider
 }

@@ -33,7 +33,7 @@ const betLine = (b: Bet, format: OddsFormat) => {
 }
 
 /** Find a bet by its id or by the reference on the customer's receipt (which is what they read out). */
-async function findBet(ctx: ToolContext, caller: Caller, idOrReference: string): Promise<Bet | null> {
+export async function findBet(ctx: ToolContext, caller: Caller, idOrReference: string): Promise<Bet | null> {
   const { betting } = ctx.providers
   const byId = await betting.getBet(caller, idOrReference)
   if (byId) return byId

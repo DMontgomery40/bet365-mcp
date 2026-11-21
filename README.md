@@ -16,9 +16,9 @@ The development sandbox demonstrates these flows with synthetic accounts. There 
 
 | | |
 |---|---|
-| `src/tools/` | 42 MCP tools (41 on hosts that show cards) (sports and odds, betting, account, promotions, safer gambling and gambling-harm support) with schemas, annotations, scopes and cards |
+| `src/tools/` | 45 MCP tools (44 on hosts that show cards) (sports and odds, betting, account, alerts, promotions, safer gambling and gambling-harm support) with schemas, annotations, scopes and cards |
 | `src/canonical/` | The canonical data model, the field table bet365 engineers map against (`fields.ts`), and the mapping helper (`map.ts`) |
-| `src/providers/` | The six seams bet365 wires: odds, account, betting, promotions, safer gambling, location. Includes the development stand-ins and the `internal` stubs |
+| `src/providers/` | The seven seams bet365 wires: odds, account, betting, promotions, safer gambling, location, alerts. Includes the development stand-ins and the `internal` stubs |
 | `src/betting/` | Sandbox quoting, approval and placement logic, with checks to reproduce in an owned integration |
 | `src/suggestions.ts` | The rules for the occasional offer of a betting review on hosts without cards (off unless bet365 allows it per customer) |
 | `src/jurisdiction/` | Research matrix and explicit reviewed overrides required for internal wagering, cash out and promotions |

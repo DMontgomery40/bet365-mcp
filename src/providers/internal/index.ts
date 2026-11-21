@@ -8,10 +8,10 @@
 //   3. Implement mappings from approved contracts, preserving service context and source units.
 //   4. Add and run contract tests for the implementation and the full prototype test suite.
 import { Bet365Error } from '../../canonical/errors'
-import type { ActivitySummary, Boost, Meeting, OddsFormat, PricePoint, Race, Transaction } from '../../canonical/schemas'
+import type { ActivitySummary, Alert, AlertEvent, AlertKind, Boost, Meeting, OddsFormat, PricePoint, Race, Transaction } from '../../canonical/schemas'
 import type { Account, AssistantAllowance, Balance, Bet, BonusBet, CashOutOffer, Event, Market, Money, Promotion, SaferGambling } from '../../canonical/schemas'
 import type {
-  AccountLinks, AccountProvider, AllowanceChange, BetHistoryQuery, BettingProvider, Caller, EventQuery, LocationProvider, OddsProvider, PlaceBetInput,
+  AccountLinks, AccountProvider, AlertsProvider, AllowanceChange, BetHistoryQuery, BettingProvider, Caller, EventQuery, LocationProvider, NewAlert, OddsProvider, PlaceBetInput,
   PlayerPropsMatch, PromotionsProvider, ResolvedSelection, Restriction, SaferGamblingProvider, VerifiedLocation,
 } from '../types'
 import { bet365Links } from '../../config'
@@ -118,4 +118,19 @@ export class InternalSaferGambling implements SaferGamblingProvider {
 export class InternalLocation implements LocationProvider {
   // bet365: the latest certified geolocation result (e.g. GeoComply) for this customer's device session.
   async getVerifiedLocation(_c: Caller): Promise<VerifiedLocation> { return notWired('Geolocation') }
+}
+
+export class InternalAlerts implements AlertsProvider {
+  readonly maxActive = 0
+  readonly delivery = 'a notification from the bet365 app'
+  // bet365: the alert kinds this customer may set, from their notification and contact preferences
+  // and their account state. Until that is wired no kind is offered, so nothing can be set.
+  async kindsFor(_c: Caller): Promise<AlertKind[]> { return [] }
+  // bet365: register the alert with the notifications service, which watches for it and sends the push.
+  async createAlert(_c: Caller, _a: NewAlert): Promise<Alert> { return notWired('Alerts') }
+  // bet365: the customer's alerts with their current status.
+  async listAlerts(_c: Caller): Promise<Alert[]> { return notWired('Alerts') }
+  async deleteAlert(_c: Caller, _id: string): Promise<void> { return notWired('Alerts') }
+  // bet365: the notifications already sent for this customer's alerts.
+  async getAlertLog(_c: Caller, _q: { since: string; limit: number }): Promise<AlertEvent[]> { return notWired('Alerts') }
 }

@@ -5,6 +5,7 @@ import {
   getSelfExclusionOptions, getTransactions, listBonusBets, listPromotions, optInPromotion, setOddsFormat, setRealityCheck, setSaferGamblingLimit, stopSuggestions,
 } from './account'
 import { getBettingReview } from './review'
+import { createAlert, deleteAlert, listAlerts } from './alerts'
 import {
   calculateReturns, convertOdds, getAlternateLines, getBetBoosts, getFutures, getLiveScores, getPriceHistory, getRacecard, listRaceMeetings, listSports, searchMarkets,
 } from './sports'
@@ -49,6 +50,10 @@ export const TOOLS: ToolDef[] = [
   getLocationStatus,
   setOddsFormat,
   stopSuggestions,
+  // Alerts
+  createAlert,
+  listAlerts,
+  deleteAlert,
   // Promotions
   listPromotions,
   getPromotionTerms,
