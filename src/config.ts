@@ -68,7 +68,7 @@ export const config = {
     if (process.env.NODE_ENV === 'production') {
       if (!configured) throw new Error('PUBLIC_BASE_URL is required in production')
       const url = new URL(configured)
-      if (url.protocol !== 'https:' || !allowedDeploymentHost(url.hostname, 'production', process.env.CORPORATE_DEV_HOSTS))
+      if (url.protocol !== 'https:' || !allowedDeploymentHost(url.hostname, 'production', process.env.CORPORATE_DEV_HOSTS, process.env.ALLOW_PUBLIC_HOSTS))
         throw new Error('PUBLIC_BASE_URL must be an allowed corporate dev HTTPS host')
     }
     return configured ?? 'http://localhost:3365'

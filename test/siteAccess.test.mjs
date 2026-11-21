@@ -16,6 +16,14 @@ test('a public host cannot be enabled by the allowlist', () => {
   assert.equal(allowedDeploymentHost('mcp.bet365.com', 'production', 'mcp.bet365.com'), false)
 })
 
+test('ALLOW_PUBLIC_HOSTS lets a listed public host through, and only a listed one', () => {
+  const host = 'bet365-mcp.vercel.app'
+  assert.equal(allowedDeploymentHost(host, 'production', host, '1'), true)
+  assert.equal(allowedDeploymentHost('other.vercel.app', 'production', host, '1'), false)
+  assert.equal(allowedDeploymentHost(host, 'production', undefined, '1'), false)
+  assert.equal(allowedDeploymentHost(host, 'production', host, 'true'), false)
+})
+
 test('local development accepts only loopback', () => {
   assert.equal(allowedDeploymentHost('localhost', 'development', undefined), true)
   assert.equal(allowedDeploymentHost('127.0.0.1', 'development', undefined), true)

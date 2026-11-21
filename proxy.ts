@@ -8,7 +8,7 @@ import { allowedDeploymentHost, requestHost } from './src/http/siteAccess'
 export function proxy(request: NextRequest) {
   const forwarded = process.env.TRUST_FORWARDED_HOST === '1' ? request.headers.get('x-forwarded-host') : null
   const host = requestHost(request.headers.get('host'), request.nextUrl.hostname, forwarded)
-  if (!allowedDeploymentHost(host, process.env.NODE_ENV, process.env.CORPORATE_DEV_HOSTS))
+  if (!allowedDeploymentHost(host, process.env.NODE_ENV, process.env.CORPORATE_DEV_HOSTS, process.env.ALLOW_PUBLIC_HOSTS))
     return new NextResponse('Corporate dev host required.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } })
   if (isOpenPath(request.nextUrl.pathname)) return NextResponse.next()
   if (inviteName(request.cookies.get(COOKIE)?.value)) return NextResponse.next()

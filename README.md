@@ -70,7 +70,7 @@ For the integration backlog and source evidence, see [docs/wiring-guide.md](docs
 
 Production with real accounts needs a shared store (`KV_REST_API_URL`, `KV_REST_API_TOKEN`). Without one, money actions refuse, and the customer's own choices (stopping the cards or offers, the quiet period after `gambling_harm_support`) are not trusted to a store that forgets them: signed-in customers get no markets on sports answers and no offers, and the stop tools say the choice could not be saved (`docs/wiring-guide.md`, Storage).
 
-Production mode serves routes only on exact hosts in `CORPORATE_DEV_HOSTS`; public Vercel hosts fail closed. The corporate ingress must enforce private-network access. The internal page also requires `SITE_INVITES` in production. See [docs/deployment/corporate-dev.md](docs/deployment/corporate-dev.md).
+Production mode serves routes only on exact hosts in `CORPORATE_DEV_HOSTS`; public hosts such as Vercel fail closed unless `ALLOW_PUBLIC_HOSTS=1` and the host is listed. The corporate ingress must enforce private-network access. The internal page also requires `SITE_INVITES` in production. See [docs/deployment/corporate-dev.md](docs/deployment/corporate-dev.md).
 
 Logo sizes and the approved-asset access gap are recorded in [docs/brand-assets.md](docs/brand-assets.md).
 
