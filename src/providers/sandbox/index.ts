@@ -5,7 +5,7 @@
 //
 // It is deliberately strict where production is strict: funds, limits, time-outs, idempotency,
 // price checks and cash-out offers all behave like the real thing would. It does not settle bets.
-import { Bet365Error } from '../../canonical/errors'
+import { Bet365Error, isBet365Error } from '../../canonical/errors'
 import { addMoney, decimalOf, money, parlayDecimal, parlayPrice, parlayReturn, returnFor, samePrice, shorterThan, showPrice } from '../../canonical/price'
 import type { Account, ActivitySummary, AssistantAllowance, Balance, Bet, BetType, Boost, BonusBet, CashOutOffer, Money, OddsFormat, Price, Promotion, Quote, SaferGambling, Transaction } from '../../canonical/schemas'
 import { getStore, withLock, type StoreWrite } from '../../store'
@@ -802,11 +802,16 @@ export class SandboxSaferGambling implements SaferGamblingProvider {
     // The synthetic season's stakes count towards the customer's own limits, as its statement shows
     // them; not towards the assistant allowance, as none was staked through an assistant.
     const stakes = [...(await stakesOf(c.userId)), ...historyOf(c.userId, a).bets.map((b) => ({ at: b.placedAt, minor: b.stake.minor, assistant: false }))]
+    // A loss limit counts net losses on the statement: stakes less returns in the period, so an open
+    // bet's stake counts as lost until it pays out. A statement too long to add up over the period
+    // (getActivitySummary refuses) leaves the loss unknown: the limit gets no figures, and
+    // assertCanBet refuses any stake under it.
+    const lostWithin = (period: keyof typeof PERIOD_MS) =>
+      new SandboxAccounts().getActivitySummary(c, period).then((sum) => Math.max(0, -sum.net.minor), (e) => (isBet365Error(e) && e.code === 'RESULT_TOO_LARGE' ? null : Promise.reject(e)))
     const limits = await Promise.all(s.limits.map(async (l) => {
       if ((l.type !== 'wager' && l.type !== 'loss') || !l.amount) return l
-      // A loss limit counts net losses on the statement: stakes less returns in the period, so an
-      // open bet's stake counts as lost until it pays out.
-      const used = l.type === 'wager' ? stakedWithin(stakes, PERIOD_MS[l.period]) : Math.max(0, -(await new SandboxAccounts().getActivitySummary(c, l.period)).net.minor)
+      const used = l.type === 'wager' ? stakedWithin(stakes, PERIOD_MS[l.period]) : await lostWithin(l.period)
+      if (used === null) return l
       return { ...l, used: money(used, a.currency), remaining: money(Math.max(0, l.amount.minor - used), a.currency) }
     }))
     const timeOut = s.timeOutUntil && Date.parse(s.timeOutUntil) > Date.now() ? s.timeOutUntil : undefined
@@ -816,9 +821,12 @@ export class SandboxSaferGambling implements SaferGamblingProvider {
     const st = await this.getStatus(c)
     if (st.selfExcluded) throw new Bet365Error('SELF_EXCLUDED')
     if (st.timeOutUntil) throw new Bet365Error('TIMED_OUT', `The account is on a time-out until ${st.timeOutUntil}.`)
-    for (const l of st.limits)
+    for (const l of st.limits) {
+      const period = { day: 'daily', week: 'weekly', month: 'monthly' }[l.period]
+      if (l.type === 'loss' && !l.remaining) throw new Bet365Error('LIMIT_REACHED', `The ${period} loss limit can't be checked: the development account's statement no longer goes back over the period.`)
       if (l.type !== 'deposit' && l.remaining && stake.minor > l.remaining.minor)
-        throw new Bet365Error('LIMIT_REACHED', `This stake would go over the ${{ day: 'daily', week: 'weekly', month: 'monthly' }[l.period]} ${l.type} limit (${l.remaining.display} left).`)
+        throw new Bet365Error('LIMIT_REACHED', `This stake would go over the ${period} ${l.type} limit (${l.remaining.display} left).`)
+    }
   }
   async restrict(c: Caller, r: Restriction) {
     // Under the lock from a fresh read, so two restrictions at once both stick.

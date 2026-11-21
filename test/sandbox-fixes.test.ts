@@ -231,3 +231,14 @@ test('an activity summary over a period reaching past the 1,000 statement lines 
   // The opening deposit has dropped off the statement: the day's totals would leave it out.
   await assert.rejects(providers.account.getActivitySummary(c, 'day'), { code: 'RESULT_TOO_LARGE' })
 })
+
+test('a loss limit over a statement too long to add up leaves the account readable, gives no figures, and stops betting', async () => {
+  await customer('h2')
+  const c = caller('h2')
+  await providers.saferGambling.restrict(c, { kind: 'limit', type: 'loss', period: 'week', amount: gbp(100_000) })
+  for (let n = 0; n < 1000; n++) await getStore().push('tx:h2', { id: `T${n}`, type: 'bet', amount: gbp(-1), at: new Date(Date.now() - 3_600e3 + n).toISOString(), description: 'single' }, 1000)
+  assert.equal((await providers.account.getAccount(c)).status, 'active')
+  const limit = (await providers.saferGambling.getStatus(c)).limits.find((l) => l.type === 'loss')!
+  assert.deepEqual([limit.used, limit.remaining], [undefined, undefined])
+  await assert.rejects(providers.saferGambling.assertCanBet(c, gbp(100)), { code: 'LIMIT_REACHED', message: /weekly loss limit can't be checked/ })
+})
