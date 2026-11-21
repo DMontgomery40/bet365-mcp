@@ -461,7 +461,7 @@ td p:last-child{margin:0}
   <div class="shell">
     <p class="eyebrow">Internal briefing · 21 November 2026</p>
     <h1>bet365 inside AI assistants</h1>
-    <p class="lede">A prototype brings bet365 into Claude, ChatGPT and Grok. Anyone who has installed it and asks about a sport, a team, a player, a fixture or a score gets the assistant's normal answer with bet365's card beside it. A customer signed in to bet365 can also price a bet slip, ask for a bet that they then approve on bet365, cash out, review their past bets, set alerts and use safer gambling tools. This page explains why it is built on MCP, what a customer can and cannot do, how it keeps to bet365's rules, how the three assistants differ, and the decisions it now needs from bet365.</p>
+    <p class="lede">A prototype brings bet365 into Claude, ChatGPT and Grok. It is built so that anyone who has installed it and asks about a sport, a team, a player, a fixture or a score gets the assistant's normal answer with bet365's card beside it (on Grok, after signing in to bet365). A customer signed in to bet365 can also price a bet slip, ask for a bet that they then approve on bet365, cash out, review their past bets, set alerts and use safer gambling tools. This page explains why it is built on MCP, what a customer can and cannot do, how it keeps to bet365's rules, how the three assistants differ, and the decisions it now needs from bet365.</p>
     <p class="hero-status"><strong>Where it is today.</strong> An internal prototype with synthetic (development) accounts. bet365's real services, real sign-in and bet365's own approval screen are not connected yet. It is not registered with any AI platform's directory, and nothing has yet been tried in a signed-in Claude, ChatGPT or Grok. An offline test with each platform's own AI models is a stand-in for that trial, not the trial itself.</p>
     <ul class="hero-stats" aria-label="The prototype in four numbers">
       <li><strong>1</strong><span>server, serving Claude, ChatGPT and Grok</span></li>
@@ -649,30 +649,41 @@ td p:last-child{margin:0}
 <!-- 2. CAN -->
 <section id="can" aria-labelledby="can-h">
   <h2 id="can-h">What a customer can do</h2>
-  <p class="takeaway">Customers ask in their own words and the assistant asks bet365. A question about a sport, a team, a player, a fixture or a score comes back with bet365's card beside the assistant's answer, signed in or not. Anything about the customer's own account needs them signed in to bet365.</p>
+  <p class="takeaway">Customers ask in their own words and the assistant asks bet365. It is built so that a question about a sport, a team, a player, a fixture or a score comes back with bet365's card beside the assistant's answer, signed in or not (Grok asks for sign-in first); no signed-in assistant has shown it yet. Anything about the customer's own account needs them signed in to bet365.</p>
 
   <div class="hub" style="margin:0 0 24px">
     <figure class="hub-box">
       <figcaption>A sports question, answered with bet365's card</figcaption>
-      <svg class="hub-diagram" viewBox="0 0 400 344" role="img" aria-labelledby="dS-t dS-d">
+      <svg class="hub-diagram" viewBox="0 0 400 356" role="img" aria-labelledby="dS-t dS-d">
         <title id="dS-t">A sports question, answered with bet365's card</title>
-        <desc id="dS-d">The customer asks when Arsenal play next. The assistant answers in its own words. To do so it asks the bet365 connector, which sends the facts (the fixture and its kick-off in local time) to the assistant and the prices only to bet365's card. The card appears beside the answer with the fixture, kick-off and main prices, or the score and in-play prices when the game is live.</desc>
-        <rect class="d-box" x="8" y="8" width="384" height="54" rx="10"/>
-        <text class="d-t" x="200" y="31" text-anchor="middle">Customer</text>
-        <text class="d-s" x="200" y="50" text-anchor="middle">“When do Arsenal play next?”</text>
-        <line class="d-line" x1="200" y1="62" x2="200" y2="84"/><polygon class="d-head" points="194,82 206,82 200,91"/>
-        <rect class="d-box" x="8" y="92" width="384" height="54" rx="10"/>
-        <text class="d-t" x="200" y="115" text-anchor="middle">The assistant's own answer</text>
-        <text class="d-s" x="200" y="134" text-anchor="middle">the next game, and its kick-off in local time</text>
-        <line class="d-line" x1="200" y1="146" x2="200" y2="168"/><polygon class="d-head" points="194,166 206,166 200,175"/>
-        <rect class="d-box-strong" x="8" y="176" width="384" height="54" rx="10"/>
-        <text class="d-t-inv" x="200" y="199" text-anchor="middle">bet365 connector: sports lookup</text>
-        <text class="d-s-inv" x="200" y="218" text-anchor="middle">facts to the assistant, prices to the card</text>
-        <line class="d-line" x1="200" y1="230" x2="200" y2="252"/><polygon class="d-head" points="194,250 206,250 200,259"/>
-        <rect class="d-box-hi" x="8" y="260" width="384" height="76" rx="10"/>
-        <text class="d-t" x="200" y="284" text-anchor="middle">bet365's card, beside the answer</text>
-        <text class="d-s" x="200" y="304" text-anchor="middle">the fixture, kick-off and main prices;</text>
-        <text class="d-s" x="200" y="322" text-anchor="middle">live: the score, clock and in-play prices</text>
+        <desc id="dS-d">The customer asks when Arsenal play next. The assistant asks the bet365 connector to look Arsenal up. The connector's sports lookup returns the facts (the fixture and its kick-off time) to the assistant and the prices only to bet365's card. The customer sees the assistant's own answer, in its words, with bet365's card beside it: the kick-off and main prices, or the live score and in-play prices when the game is live.</desc>
+        <rect class="d-box" x="8" y="8" width="384" height="52" rx="10"/>
+        <text class="d-t" x="200" y="30" text-anchor="middle">Customer</text>
+        <text class="d-s" x="200" y="48" text-anchor="middle">“When do Arsenal play next?”</text>
+        <line class="d-line" x1="200" y1="60" x2="200" y2="80"/><polygon class="d-head" points="194,78 206,78 200,87"/>
+        <rect class="d-box" x="8" y="88" width="384" height="52" rx="10"/>
+        <text class="d-t" x="200" y="110" text-anchor="middle">The assistant</text>
+        <text class="d-s" x="200" y="128" text-anchor="middle">asks the bet365 connector to look Arsenal up</text>
+        <line class="d-line" x1="200" y1="140" x2="200" y2="160"/><polygon class="d-head" points="194,158 206,158 200,167"/>
+        <rect class="d-box-strong" x="8" y="168" width="384" height="52" rx="10"/>
+        <text class="d-t-inv" x="200" y="190" text-anchor="middle">bet365 connector: sports lookup</text>
+        <text class="d-s-inv" x="200" y="208" text-anchor="middle">facts to the assistant, prices to the card</text>
+        <line class="d-line" x1="101" y1="220" x2="101" y2="240"/><polygon class="d-head" points="95,238 107,238 101,247"/>
+        <text class="d-s" x="111" y="237">facts</text>
+        <line class="d-line" x1="299" y1="220" x2="299" y2="240"/><polygon class="d-head" points="293,238 305,238 299,247"/>
+        <text class="d-s" x="309" y="237">prices</text>
+        <rect class="d-box" x="8" y="248" width="186" height="100" rx="10"/>
+        <text class="d-t" x="101" y="271" text-anchor="middle">The answer</text>
+        <text class="d-s" x="101" y="290" text-anchor="middle">in the assistant's own</text>
+        <text class="d-s" x="101" y="306" text-anchor="middle">words: the next game</text>
+        <text class="d-s" x="101" y="322" text-anchor="middle">and its kick-off time,</text>
+        <text class="d-s" x="101" y="338" text-anchor="middle">with what it knows</text>
+        <rect class="d-box-hi" x="206" y="248" width="186" height="100" rx="10"/>
+        <text class="d-t" x="299" y="271" text-anchor="middle">bet365's card</text>
+        <text class="d-s" x="299" y="290" text-anchor="middle">beside the answer, with</text>
+        <text class="d-s" x="299" y="306" text-anchor="middle">the kick-off and main</text>
+        <text class="d-s" x="299" y="322" text-anchor="middle">prices, or the live score</text>
+        <text class="d-s" x="299" y="338" text-anchor="middle">and in-play prices</text>
       </svg>
     </figure>
     <div>
@@ -680,8 +691,9 @@ td p:last-child{margin:0}
       <ul role="list" class="icon-list">
         <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-odds"/></svg><span><b>For anyone who has installed the connector.</b> The customer does not have to mention bet365 or betting: the tool's description and the instructions tell the assistant to look the team, player or game up with bet365. On Claude and ChatGPT no sign-in is needed; Grok asks for a bet365 sign-in before any use. Whether each assistant does this in practice has not yet been tried in a signed-in account.</span></li>
         <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-chat"/></svg><span><b>The answer stays the assistant's.</b> bet365 sends the facts it has (fixtures, start times, live scores, a player's next game); the assistant answers in its own words, adding what it knows. Past results, standings, statistics and news come from the assistant, not from bet365.</span></li>
-        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-open"/></svg><span><b>Prices for everyone.</b> A line on a game is treated as public information, shown signed in or not, with in-play prices when the game is live and bet365's odds service has them.</span></li>
-        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-ban"/></svg><span><b>No markets at all</b> for an account that is self-excluded, on a time-out, restricted or closed; for 90 days after the harm-support path; after the customer turns the cards off; or where viewing odds through an assistant is not available. The question is still answered, with nothing about betting.</span></li>
+        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-open"/></svg><span><b>Prices for everyone.</b> A line on a game is treated as public information, shown signed in or not (on Grok, after sign-in), with in-play prices when the game is live and bet365's odds service has them.</span></li>
+        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-globe"/></svg><span><b>No prices where the law forbids showing them</b> through an assistant: today Washington State, Mexico and Brazil. This holds for every tool that gives prices; the fixtures, times and scores still come, with the reason. Only a signed-in customer's place is known, so someone not signed in always sees prices.</span></li>
+        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-ban"/></svg><span><b>No markets on the card</b>, for a signed-in customer only, when the account is self-excluded, on a time-out, restricted or closed; for 90 days after the harm-support path; or after they turn the cards off. The question is still answered, with nothing about betting. A customer who asks for odds outright still gets them from the odds tools.</span></li>
         <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-tag"/></svg><span><b>Never a promotion</b>, boost or bonus bet on the card or in its text.</span></li>
         <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-toggle"/></svg><span><b>The customer can turn the cards off</b>, from the chat or the card's own button. Nothing in the assistant turns them back on.</span></li>
       </ul>
@@ -691,15 +703,15 @@ td p:last-child{margin:0}
     <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: the decision on prices, and when no markets are shown</summary>
     <div class="more-body">
       <p><b>The decision.</b> A line on a game is public information. bet365's prices are shown to everyone who has installed the connector, signed in or not, with no age, sign-in or marketing-consent check on seeing them (on Grok the connector asks for sign-in before any use, because Grok documents no way to mix signed-out and signed-in tools, not because of the prices). What is restricted is betting, which needs a bet365 sign-in, the customer's assistant allowance and their approval on bet365.</p>
-      <p><b>When the card carries no markets.</b> The server leaves the markets off, and the assistant answers with the facts only and says nothing about bet365 or betting, when:</p>
+      <p><b>Where no prices are shown at all.</b> Where the jurisdiction matrix grades viewing odds through an assistant "no" (bet365's reviewed grade if it has set one, otherwise the research grade). Today that is three places: Washington State, where the research notes that transmitting betting information online can be a felony, Mexico and Brazil. A place graded "unclear" (20 of the 79) shows prices, as for someone whose location is not known, because the research found no prohibition; betting there stays off. The place is the account's jurisdiction, so it is known only for a signed-in customer: someone not signed in is always shown prices. The rule covers every tool that gives prices: there an odds look-up still returns the fixtures, times and scores, without prices, and says why. bet365 can set any place to "no" with a reviewed setting.</p>
+      <p><b>When the card alone carries no markets.</b> For a signed-in customer only, the sports card leaves its markets off, and the assistant answers with the facts only and says nothing about bet365 or betting, when:</p>
       <ul>
-        <li>the signed-in account is self-excluded, on a time-out, restricted or closed;</li>
+        <li>the account is self-excluded, on a time-out, restricted or closed;</li>
         <li>the customer has used the harm-support path, for 90 days (the same quiet period as the offers);</li>
-        <li>the customer has turned the cards off;</li>
-        <li>viewing odds through an assistant is not available where the customer is;</li>
-        <li>any of these cannot be checked at that moment: the markets stay off rather than risk showing them.</li>
+        <li>the customer has turned the cards off.</li>
       </ul>
-      <p>With the markets held back, a card still shows the fixture and the score, without bet365's logo, prices or anything else about betting. A game bet365 lists no markets for, or a live game when the odds service has no in-play prices, also has none to show.</p>
+      <p>These are about what bet365 volunteers beside an answer. A customer who asks for odds outright is still answered by the odds tools in these cases (an open question for the <a href="#team-compliance">safer gambling owners</a>). Someone not signed in is not affected by any of them: the server does not know who they are. If any of these, or the customer's place, cannot be checked at that moment, the markets stay off rather than risk showing them.</p>
+      <p>With the markets held back, a card still shows the fixture and the score, without bet365's logo, prices or anything else about betting. A game bet365 lists no markets for, or a live game when the odds service has no in-play prices, gets bet365's card with no prices on it.</p>
       <p><b>What the card never carries:</b> promotions, boosts or bonus bets. A signed-in customer's card carries the gambling help line for where they are, and anything they cannot do through an assistant there.</p>
     </div>
   </details>
@@ -708,7 +720,7 @@ td p:last-child{margin:0}
     <div class="more-body">
       <p><b>Where a card is shown, the prices are kept out of what the AI model reads.</b> The model gets the facts and a note that bet365's card is shown, so it answers the question and has no prices to recite, rank or recommend. It gives prices in text only if the customer asks for odds.</p>
       <p><b>Where no card can be shown</b> (Claude Code, and Grok unless its app says it can show cards), up to five main lines come in the text instead, under a plain label with where the prices are from. The assistant is told to give its answer first, then the lines as given, with no comment on them.</p>
-      <p><b>A name that matches more than one game</b> ("United", or a team playing twice this week) is answered for the first game, and the others are named so the assistant can check which one was meant. Start times are in the customer's own time zone when they are signed in, and in UTC otherwise.</p>
+      <p><b>A name that matches more than one game</b> ("United", or a team playing twice this week) is answered for the first game, and the others are named so the assistant can check which one was meant. Start times are in the main time zone of the account's jurisdiction when the customer is signed in, and in UTC otherwise.</p>
       <p>How each of the three assistants serves a sports question differs; see <a href="#assistants">Three assistants</a>.</p>
     </div>
   </details>
@@ -718,9 +730,9 @@ td p:last-child{margin:0}
       <p>The customer can ask the assistant to stop showing bet365's cards or prices on sports answers, or press "Don't show these cards" on the card, which puts that request in their message box. From then on sports questions are still answered, with the facts only. The account, bets and limits are unchanged.</p>
       <ul>
         <li><b>One way from the assistant.</b> No tool turns the cards back on. That is for bet365's own app or customer service to offer, when the customer asks there; the code has the function for it, and no bet365 screen uses it yet.</li>
-        <li><b>Any signed-in connection can do it</b>, whatever permissions it was given, and the choice is kept on the customer's bet365 account, where no other change can undo it.</li>
+        <li><b>Any signed-in connection can do it</b>, whatever permissions it was given, and the choice is kept by the connector against the customer's bet365 id, where no other change can undo it. Where real accounts are served without the shared store that keeps it, the choice cannot be kept: the assistant is told it was not saved, and that customer's sports cards carry no markets.</li>
         <li><b>Someone not signed in</b> is told the choice cannot be kept without an account, and that turning the bet365 connector off in the assistant's settings stops the cards. They are not asked to sign in.</li>
-        <li><b>The first time</b> a signed-in customer is shown bet365's prices this way, the assistant tells them once that they can ask to stop them.</li>
+        <li><b>The first time</b> a signed-in customer is shown bet365's prices this way, the server sends a one-time notice for the assistant to pass on: that they can ask to stop them.</li>
       </ul>
     </div>
   </details>
@@ -730,7 +742,7 @@ td p:last-child{margin:0}
     <span class="pill"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>Signed in to bet365</span>
     <span class="pill pill-approve"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>Approved on bet365</span>
   </p>
-  <p class="intro small muted">This is what the design offers. Today all of it runs with synthetic accounts and development data; none of it reaches bet365's real services yet.</p>
+  <p class="intro small muted">This is what the design offers. Today all of it runs with synthetic accounts and development data; none of it reaches bet365's real services yet. "No sign-in" holds on Claude and ChatGPT; Grok asks for a bet365 sign-in before any use.</p>
   <ul class="grid" role="list">
     <li class="tile">
       <h3><svg class="ico" aria-hidden="true"><use href="#i-odds"/></svg>Odds and markets</h3>
@@ -860,11 +872,11 @@ td p:last-child{margin:0}
         <table class="t-simple">
           <thead><tr><th scope="col">Area</th><th scope="col">Tools</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Sports and odds (15)</th><td>Sports and competitions · Fixtures and scores, with bet365's card · Stop bet365 sports cards · Search events · Live scores · Get event odds · Alternate lines · Get player props · Search markets · Futures and outrights · Price history · Race meetings · Racecard · Convert odds · Returns calculator</td></tr>
-            <tr><th scope="row">Betting (6)</th><td>Price a bet slip · Request a bet · Cancel a pending bet · Request a cash out · Auto cash out · Edit a bet</td></tr>
-            <tr><th scope="row">Account and bets (13)</th><td>Balance and account · Account details · Assistant allowance · Account statement · Activity summary · Location check · Odds format · My bets · Waiting for approval · Check a bet · Cash out value · Betting review · Stop suggestions</td></tr>
+            <tr><th scope="row">Sports and odds (16)</th><td>Sports and competitions · Fixtures and scores, with bet365's card · Stop bet365 sports cards · Search events · Live scores · Get event odds · Alternate lines · Get player props · Search markets · Futures and outrights · Price history · Bet boosts · Race meetings · Racecard · Convert odds · Returns calculator</td></tr>
+            <tr><th scope="row">Betting (11)</th><td>Price a bet slip · Request a bet · Cancel a pending bet · Waiting for approval · Check a bet · My bets · Betting review · Cash out value · Request a cash out · Auto cash out · Edit a bet</td></tr>
+            <tr><th scope="row">Account (8)</th><td>Balance and account · Account details · Assistant allowance · Account statement · Activity summary · Location check · Odds format · Stop suggestions</td></tr>
             <tr><th scope="row">Alerts (3)</th><td>Set an alert · Alerts · Remove an alert</td></tr>
-            <tr><th scope="row">Promotions (5)</th><td>Bet boosts · Promotions and bonus bets · Promotion terms · Bonus bets · Opt in to a promotion</td></tr>
+            <tr><th scope="row">Promotions (4)</th><td>Promotions and bonus bets · Promotion terms · Bonus bets · Opt in to a promotion</td></tr>
             <tr><th scope="row">Safer gambling (5)</th><td>Safer gambling · Lower a limit or take a break · Reality check reminders · Self-exclusion · Gambling harm support</td></tr>
           </tbody>
         </table>
@@ -1076,8 +1088,8 @@ td p:last-child{margin:0}
       <p class="enf"><b>Enforced:</b> the tool offers only stricter actions, and a value above the current limit is refused. bet365's limits service must refuse it too once connected.</p>
     </li>
     <li class="tile rule">
-      <h3><svg class="ico" aria-hidden="true"><use href="#i-hourglass"/></svg>A time-out or self-exclusion stops betting, alerts, offers and the markets on sports answers</h3>
-      <p>A time-out starts at once and cannot be shortened; a new one never shortens one already running. During a time-out or self-exclusion, bets and promotions are refused, no offer appears, and sports answers carry no bet365 markets. Alerts are held during a time-out; self-exclusion or closing the account deletes them, and nothing restarts when an exclusion ends.</p>
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-hourglass"/></svg>A time-out or self-exclusion stops betting, alerts, offers and the markets on the sports card</h3>
+      <p>A time-out starts at once and cannot be shortened; a new one never shortens one already running. During a time-out or self-exclusion, bets and promotions are refused, no offer appears, and the sports card carries no bet365 markets; a direct request for odds is still answered. Alerts are held during a time-out; self-exclusion or closing the account deletes them, and nothing restarts when an exclusion ends.</p>
       <p class="enf"><b>Enforced:</b> the server checks the account's state before every bet, every offer and every sports card. The alert rules are written into what bet365's alerts service must do; the sandbox follows them, deleting the alerts in the same step that starts the exclusion.</p>
     </li>
     <li class="tile rule">
@@ -1087,8 +1099,8 @@ td p:last-child{margin:0}
     </li>
     <li class="tile rule">
       <h3><svg class="ico" aria-hidden="true"><use href="#i-odds"/></svg>Sports answers: prices for everyone, markets withheld where they must be</h3>
-      <p>bet365's prices on a sports answer are public information, shown signed in or not. No markets are shown to an account that is self-excluded, on a time-out, restricted or closed; for 90 days after harm support; once the customer turns the cards off; or where viewing odds through an assistant is not available. The card never carries a promotion, boost or bonus bet.</p>
-      <p class="enf"><b>Enforced:</b> the server decides, for each answer, whether markets go with it, and leaves them off when any of those cannot be checked. Where a card is shown the prices never reach the AI model. No tool turns the cards back on.</p>
+      <p>bet365's prices are public information, shown signed in or not (on Grok, after sign-in), except where the law forbids showing them through an assistant: today Washington State, Mexico and Brazil, for every tool that gives prices. For a signed-in customer the sports card alone also carries no markets when the account is self-excluded, on a time-out, restricted or closed; for 90 days after harm support; or once they turn the cards off. A direct request for odds is still answered in those three cases. The card never carries a promotion, boost or bonus bet.</p>
+      <p class="enf"><b>Enforced:</b> the server decides, for each answer, whether prices and markets go with it, and leaves them off when any of those cannot be checked. Where a card is shown the prices never reach the AI model. No tool turns the cards back on.</p>
     </li>
     <li class="tile rule">
       <h3><svg class="ico" aria-hidden="true"><use href="#i-buoy"/></svg>A clear path when gambling is causing harm</h3>
@@ -1147,7 +1159,7 @@ td p:last-child{margin:0}
         <li><b>Limits.</b> The UK Gambling Commission's technical standard RTS 12 has decreases take effect immediately and increases only at the customer's request, after a cooling-off period of at least 24 hours. It also allows limits on individual channels on top of account limits, which is the shape of the assistant allowance.</li>
         <li><b>Promotions.</b> The legal research concludes promotions must be pull-only: shown when asked, with full terms, and never to self-excluded or at-risk customers. It cites Colorado's ban on push messages soliciting bets, New York's draft rule on AI-personalised offers, and the GB, Ontario, Spain and Italy promotion rules.</li>
         <li><b>Consent and location.</b> The draft GLI-33 standard: consent to each wager, a review-and-confirm step, and location from the player's own device.</li>
-        <li><b>Jurisdictions.</b> The matrix grades six capabilities in each of 79 jurisdictions (the 50 US states, Washington DC and 28 others): view odds, view the account, bet before the game, bet in play, cash out, promotions. Its research grades allow betting before the game only in Great Britain, Ireland and Australia, and in play only in Great Britain and Ireland. Odds are not shown at all in Washington State, Mexico and Brazil. All 51 US entries are "unclear" for betting, which the server treats as off.</li>
+        <li><b>Jurisdictions.</b> The matrix grades six capabilities in each of 79 jurisdictions (the 50 US states, Washington DC and 28 others): view odds, view the account, bet before the game, bet in play, cash out, promotions. Its research grades allow betting before the game only in Great Britain, Ireland and Australia, and in play only in Great Britain and Ireland. Prices are shown everywhere except where viewing odds is graded "no" (bet365's reviewed grade if set, otherwise the research grade): today Washington State, Mexico and Brazil, so 76 show prices and 3 withhold them. The 20 graded "unclear" show prices, because the research found no prohibition; the place is known only for a signed-in customer. No US entry allows betting through an assistant: 19 are "unclear" and 32 "no", and the server treats both as off.</li>
       </ul>
       <p class="src">Sources: docs/research/legal.md and jurisdictions.json. The matrix is a starting point for bet365's legal and compliance owners, not legal advice.</p>
     </div>
@@ -1168,12 +1180,12 @@ td p:last-child{margin:0}
           <td><span class="chip chip-not"><svg class="ico" aria-hidden="true"><use href="#i-dashed"/></svg>Not submitted</span></td>
           <td><span class="chip chip-not"><svg class="ico" aria-hidden="true"><use href="#i-dashed"/></svg>Not submitted</span></td></tr>
         <tr><th scope="row">A sports question</th>
-          <td><p>Claude's apps (web, desktop, mobile, Cowork): bet365's card beside the answer.</p><p>Claude Code shows no cards, so the main lines come as text after the answer.</p></td>
+          <td><p>Claude's apps (web, desktop, mobile, Cowork): bet365's card beside the answer.</p><p>Claude Code shows no cards, so the main lines come as text after the answer. That depends on Claude Code saying so in each request, as the 28 July 2026 protocol revision allows; over an earlier revision it would be sent cards it cannot show, and no prices until the customer asks for odds. To be checked in a signed-in assistant.</p></td>
           <td><p>The card, always. ChatGPT shows a card above the model's reply, and the prices go only to the card, which OpenAI says the model does not see.</p></td>
           <td><p>grok.com: the main lines as text, unless its app says it can show cards; whether it does is not documented.</p><p>Grok Bot: the card, if it says it can show cards.</p></td></tr>
         <tr><th scope="row">How the assistant comes to call bet365</th>
           <td><p>Claude brings a connector in <q>when it fits what you're asking for</q>.</p><p>Each description leads with what the tool returns, in three to five sentences, as Anthropic's guidance asks. The instructions open with the topics to look bet365 up for. Claude Code loads the sports tools up front.</p></td>
-          <td><p>ChatGPT <q>automatically uses your installed plugins when they're relevant to your request</q>, or when the customer mentions one with @.</p><p>Each description starts "Use this when…" and says what the tool is not for, as OpenAI asks. The instructions put the sports sequence and the protective rules in the first 512 characters, which OpenAI says it reads first.</p></td>
+          <td><p>ChatGPT <q>automatically uses your installed plugins when they're relevant to your request</q>, or when the customer mentions one with @.</p><p>Each description starts "Use this when…" and says what the tool is not for, as OpenAI asks. The instructions put the sports sequence and the protective rules in the first 512 characters, as OpenAI asks: <q>Keep the most important details in the first 512 characters</q>.</p></td>
           <td><p>Grok uses a connector <q>whenever your questions relate to that service</q>.</p><p>xAI documents almost nothing about descriptions or instructions, so Grok gets a compact description without example phrasings, and instructions in the standard MCP form.</p></td></tr>
         <tr><th scope="row">How sign-in starts</th>
           <td>Odds and sports answers work without signing in. The first account question shows a Connect prompt, and the customer signs in on a bet365 sign-in page (a development page today).</td>
@@ -1192,16 +1204,16 @@ td p:last-child{margin:0}
           <td>ChatGPT Plugin Directory, shared with Codex. It replaced the App Directory on 9 July 2026.</td>
           <td>Custom connectors are added by address on grok.com, and the server must be reachable from the public internet. A marketplace form lists to Grok Bot and Cursor, with Grok "coming soon". No self-serve listing in grok.com's own catalogue.</td></tr>
         <tr><th scope="row">Policy position</th>
-          <td><p>Anthropic's policies do not name gambling.</p><p>Its directory policy excludes software that executes financial transactions <q>autonomously ... without human-in-the-loop safeguards</q>, unless Anthropic permits it in writing. One review checklist has not caught up and still says connectors that transfer money are not accepted.</p></td>
+          <td><p>Anthropic's policies do not name gambling.</p><p>Its directory policy excludes software that executes financial transactions <q>autonomously ... without human-in-the-loop safeguards</q>, unless Anthropic permits it in writing. Anthropic's connector checklist, still current, is stricter: <q>Connectors that do the following aren't accepted</q>, among them those that <q>Transfer money, cryptocurrency, or other financial assets</q>. The two pages disagree.</p></td>
           <td><p>OpenAI's plugin guidelines list <q>Real-money gambling services, casino credits, sportsbook wagers</q> among what a plugin may not sell, promote, facilitate or meaningfully enable.</p><p>A real-money connector would need OpenAI's explicit approved exception. None has been obtained.</p></td>
           <td><p>xAI's terms have nothing specific to gambling.</p><p>Its acceptable use policy bars operating in a regulated industry without complying with its rules, and Grok Bot's terms require human review before financial transactions.</p></td></tr>
         <tr><th scope="row">Review risk for the sports card</th>
           <td>Anthropic's directory policy: descriptions <q>must not be written in a way that intentionally leads to other Software extraneously calling them</q>. Not reviewed by Anthropic.</td>
           <td>OpenAI's guidelines: descriptions <q>must not recommend overly broad triggering beyond the explicit user intent</q>, and plugins should <q>not insert unrelated content</q>. A markets card on a plain score question is the most exposed point. Not reviewed by OpenAI.</td>
           <td>No rule on descriptions found in xAI's documents. Not reviewed by xAI.</td></tr>
-        <tr><th scope="row">Minimum user age</th><td>18</td><td>13 (parental permission under 18)</td><td>13</td></tr>
+        <tr><th scope="row">Minimum user age</th><td>18</td><td>13 (parental permission under 18)</td><td>13 (parental permission under 18)</td></tr>
         <tr><th scope="row">Offline test with the platform's own AI model</th>
-          <td>Claude Opus 5.5, 90 messages, two runs: every plain sports question went to bet365 (the sports lookup first 54 times in 60); bet365 called for none of the 32 messages that were not its job.</td>
+          <td>Claude Opus 5.5, 90 messages, two runs each (one short of the three the method asks for): every plain sports question went to bet365 (the sports lookup first 54 times in 60); bet365 called for none of the 32 messages that were not its job.</td>
           <td>GPT 6.2 Astra, the same messages and runs: every plain sports question went to bet365 (the sports lookup first 54 times in 60); none of the 32 sent to bet365.</td>
           <td>Grok 4.7, the same messages and runs: every plain sports question went to bet365 (the sports lookup first 56 times in 60); none of the 32 sent to bet365.</td></tr>
         <tr><th scope="row">Untested</th>
@@ -1215,7 +1227,7 @@ td p:last-child{margin:0}
   <details class="more" id="more-chatgpt-approval">
     <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: why ChatGPT is a partner-approval question</summary>
     <div class="more-body">
-      <p>The same guideline list names investment trades next to sportsbook wagers, and OpenAI's help pages describe partner plugins that let a user <q>review and confirm supported financial transactions, such as asset trades</q>, where <q>each transaction requires separate, explicit confirmation</q>. OpenAI's Usage Policies also name real-money gambling and allow case-by-case exceptions that OpenAI approves. So the route is an explicit approval from OpenAI. Every bet here already needs its own approval on bet365, which matches that requirement in form; whether OpenAI accepts it is the open question.</p>
+      <p>The same guideline list names investment trades next to sportsbook wagers, and OpenAI's help pages describe partner plugins that let a user <q>review and confirm supported financial transactions, such as asset trades</q>, where <q>each transaction requires separate, explicit confirmation</q>. OpenAI's Usage Policies also name real-money gambling and allow case-by-case exceptions that OpenAI approves. The research infers from this that the route is an explicit approval from OpenAI. It found no published process for gambling, and the precedent it found, for asset trades, is limited to adults with a US-registered ChatGPT account. Every bet here already needs its own approval on bet365, which matches that requirement in form; whether OpenAI accepts it is the open question.</p>
       <p>Two more ChatGPT rules matter here: plugins must be suitable for users aged 13 to 17, and <q>Support for mature (18+) experiences will arrive once appropriate age verification and controls are in place</q>. Robinhood, for comparison, lists ChatGPT through developer mode rather than the directory.</p>
       <p class="src">Sources: docs/research/openai.md, operators-and-agent-wallets.md, legal.md.</p>
     </div>
@@ -1223,7 +1235,7 @@ td p:last-child{margin:0}
   <details class="more" id="more-proxy">
     <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: the offline test with each platform's own AI model, and what it does not show</summary>
     <div class="more-body">
-      <p><b>What was done.</b> On 21 November 2026 each platform's own family of AI model was shown exactly what that platform's address serves (the instructions and every tool's name, title, description and inputs) and 90 customer messages, and asked which bet365 tool it would call first, if any. Two fresh runs each. The right answers were written down before any run.</p>
+      <p><b>What was done.</b> On 21 November 2026 each platform's own family of AI model was shown exactly what that platform's address serves (the instructions and every tool's name, title, description and inputs) and 90 customer messages, and asked which bet365 tool it would call first, if any. Two fresh runs each, one short of the three the method asks for. The right answers were written down before any run.</p>
       <div class="scroll" role="region" aria-label="Offline test results by platform" tabindex="0">
         <table class="t-simple">
           <thead><tr><th scope="col">Platform and model</th><th scope="col">Result over two runs</th></tr></thead>
@@ -1280,7 +1292,7 @@ td p:last-child{margin:0}
       </ul>
       <ul role="list" class="icon-list">
         <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-bell"/></svg><span><b>bet365's own app sends the notification</b>, once. Nothing is posted in the chat: an assistant cannot speak first.</span></li>
-        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-clock"/></svg><span><b>The customer is told when it stops waiting</b>, as a date in their own time zone: a price or game alert when the game starts, an alert on a bet when it settles.</span></li>
+        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-clock"/></svg><span><b>The customer is told when it stops waiting</b>, as a date in the main time zone of the account's jurisdiction: a price or game alert when the game starts, an alert on a bet when it settles.</span></li>
         <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-settings"/></svg><span><b>Which kinds a customer may set is bet365's decision</b>, per customer. Until bet365 wires it, none can be set.</span></li>
         <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-doc"/></svg><span><b>The server writes the words.</b> A notification states what happened, with no link to a bet slip and no suggestion to bet.</span></li>
         <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-ban"/></svg><span><b>Only when asked.</b> The assistant never proposes one, and a triggered alert is never a reason to suggest a bet.</span></li>
@@ -1397,7 +1409,7 @@ td p:last-child{margin:0}
       <p><span class="lbl">The rule that matters most</span>What is available is read from bet365's answers, never guessed, and the customer is not pushed to bet.</p>
       <div class="tile-foot">
         <details class="more" id="more-skill-start"><summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>What it explains on first connect</summary><div class="more-body">
-          <ul><li>Explains: odds work without sign-in; sports answers come with bet365's card, whose prices show signed in or not, and the cards can be turned off but not back on from the assistant; the account needs sign-in; betting needs the assistant allowance switched on, and every bet is approved on bet365; deposits, withdrawals and raising limits stay in bet365's app.</li><li>If the allowance is off, says so once, as a fact, without urging.</li><li>Ends by asking what the customer would like to look at, or asks nothing.</li><li>If asked whether it is real: it is a prototype, with synthetic accounts and no real money.</li></ul>
+          <ul><li>Explains: odds work without sign-in (on Claude and ChatGPT; Grok asks for sign-in first); sports answers come with bet365's card, whose prices show signed in or not, and the cards can be turned off but not back on from the assistant; the account needs sign-in; betting needs the assistant allowance switched on, and every bet is approved on bet365; deposits, withdrawals and raising limits stay in bet365's app.</li><li>If the allowance is off, says so once, as a fact, without urging.</li><li>Ends by asking what the customer would like to look at, or asks nothing.</li><li>If asked whether it is real: it is a prototype, with synthetic accounts and no real money.</li></ul>
         </div></details>
       </div>
     </li>
@@ -1432,8 +1444,9 @@ td p:last-child{margin:0}
       <li class="callout"><p class="dq">Should the team-news offer be made at all?</p><p class="ddef"><span class="lbl">If nothing is decided</span>No offer of any kind reaches any customer, and team news can be left out on its own.</p></li>
       <li class="callout"><p class="dq">Who may be offered a betting review, and are the quiet periods right (a day after a loss, 30 days after a safer gambling tool, 90 after harm support, 7 between offers)?</p><p class="ddef"><span class="lbl">If nothing is decided</span>No one is offered anything; the periods stay as written.</p></li>
       <li class="callout"><p class="dq">Which alert kinds may each customer set?</p><p class="ddef"><span class="lbl">If nothing is decided</span>None can be set.</p></li>
-      <li class="callout callout-active"><p class="dq">The decision taken: a line on a game is public information, so bet365's prices on sports answers and in odds look-ups are shown signed in or not, and betting is what is restricted. For your review: ChatGPT and Grok accept users from 13, and OpenAI asks that plugins suit users aged 13 to 17.</p><p class="ddef"><span class="lbl">Today's behaviour, not a hold</span>Prices show without sign-in on Claude and ChatGPT; Grok asks for sign-in first, for everything. Betting needs a bet365 sign-in, the allowance and approval on bet365.</p></li>
-      <li class="callout callout-active"><p class="dq">Are these the right cases for a sports answer to carry no bet365 markets: an account self-excluded, on a time-out, restricted or closed; 90 days after harm support; after the customer turns the cards off; where viewing odds through an assistant is not available?</p><p class="ddef"><span class="lbl">Today's behaviour, not a hold</span>Exactly those cases, and any moment one of them cannot be checked. The facts are still given, with nothing about betting.</p></li>
+      <li class="callout callout-active"><p class="dq">The decision taken: a line on a game is public information, so bet365's prices on sports answers and in odds look-ups are shown signed in or not, except where the jurisdiction matrix grades viewing odds "no", and betting is what is restricted. For your review: ChatGPT and Grok accept users from 13, and OpenAI asks that plugins suit users aged 13 to 17.</p><p class="ddef"><span class="lbl">Today's behaviour, not a hold</span>Prices show without sign-in on Claude and ChatGPT; Grok asks for sign-in first, for everything. Every tool withholds them in the 3 places graded "no" (Washington State, Mexico, Brazil). Betting needs a bet365 sign-in, the allowance and approval on bet365.</p></li>
+      <li class="callout callout-active"><p class="dq">Are these the right cases for the sports card to carry no bet365 markets for a signed-in customer: an account self-excluded, on a time-out, restricted or closed; 90 days after harm support; after the customer turns the cards off?</p><p class="ddef"><span class="lbl">Today's behaviour, not a hold</span>Exactly those cases, and any moment one of them cannot be checked. The facts are still given, with nothing about betting. Someone not signed in is not affected.</p></li>
+      <li class="callout callout-active"><p class="dq">Should a direct request for odds also be refused for a self-excluded account, or during the 90 days after harm support?</p><p class="ddef"><span class="lbl">Today's behaviour, not a hold</span>It is answered: the odds tools give prices; only the sports card holds its markets back.</p></li>
       <li class="callout callout-active"><p class="dq">The sports card has a "Check team news" button before a game, as the event card does. Keep it?</p><p class="ddef"><span class="lbl">Today's behaviour, not a hold</span>The button is there before the game unless the markets are held back; it only puts the request in the customer's message box.</p></li>
       <li class="callout"><p class="dq">Are the harm-support steps and each market's help line right?</p><p class="ddef"><span class="lbl">If nothing is decided</span>The server's wording, with help lines from the research matrix and a general pointer to bet365 Responsible Gambling where none is set.</p></li>
     </ul>
@@ -1444,6 +1457,7 @@ td p:last-child{margin:0}
     <ul class="dlist" role="list">
       <li class="callout"><p class="dq">Amend bet365's terms? They prohibit <q>artificial intelligence, automated players (bots) and/or player assistance software</q> designed to give an unfair advantage, and use <q>on behalf of a third party</q>.</p><p class="ddef"><span class="lbl">If nothing is decided</span>Nothing reaches real customers; it stays a prototype.</p></li>
       <li class="callout"><p class="dq">Review the 79-jurisdiction matrix and record a reviewed "yes" for each capability to offer.</p><p class="ddef"><span class="lbl">If nothing is decided</span>With bet365's real services, betting, cash out and promotions are off everywhere.</p></li>
+      <li class="callout callout-active"><p class="dq">With the compliance owners: should a place graded "unclear" for viewing odds show or withhold prices?</p><p class="ddef"><span class="lbl">Today's behaviour, not a hold</span>Shown, as for someone whose location is not known, because the research found no prohibition; 20 of the 79 are "unclear". Only the 3 graded "no" withhold prices, and bet365 can set any place to "no" with a reviewed setting.</p></li>
       <li class="callout"><p class="dq">In US states, is an assistant a new betting channel needing regulator approval, and what follows when a request passes through an AI provider's servers?</p><p class="ddef"><span class="lbl">If nothing is decided</span>Betting through an assistant is off in every US entry.</p></li>
       <li class="callout"><p class="dq">Does signing in through an assistant count as letting another person use the account, under rules that bar it?</p><p class="ddef"><span class="lbl">If nothing is decided</span>It stays a prototype.</p></li>
       <li class="callout"><p class="dq">Who answers for what the assistant says, for example about promotions?</p><p class="ddef"><span class="lbl">If nothing is decided</span>Promotions come only from bet365's tools, in bet365's wording, and the assistant is told to show them only when asked.</p></li>
@@ -1502,7 +1516,8 @@ td p:last-child{margin:0}
     <ul class="dlist" role="list">
       <li class="callout"><p class="dq">Design a scoped sign-in for assistants with the authentication owner (today's customer sign-in is session and cookie based).</p><p class="ddef"><span class="lbl">If nothing is decided</span>No real customer can sign in; pointing the server at a real sign-in today rejects every token.</p></li>
       <li class="callout"><p class="dq">Connect the seven bet365 services: odds, account, betting, promotions, safer gambling, location and alerts.</p><p class="ddef"><span class="lbl">If nothing is decided</span>Every one answers "not wired".</p></li>
-      <li class="callout"><p class="dq">Host it where the assistants can reach it, through a reviewed entry point, with shared storage that survives restarts.</p><p class="ddef"><span class="lbl">If nothing is decided</span>The proposed internal address is not live. With real accounts and no shared storage, betting, cash out, edits and Auto Cash Out refuse.</p></li>
+      <li class="callout"><p class="dq">Host it where the assistants can reach it, through a reviewed entry point, with shared storage that survives restarts.</p><p class="ddef"><span class="lbl">If nothing is decided</span>The proposed internal address is not live. With real accounts and no shared storage, betting, cash out, edits and Auto Cash Out refuse; a signed-in customer's sports card shows no markets, no offer is made, and the stop tools say the choice could not be saved.</p></li>
+      <li class="callout"><p class="dq">Where should the customer's choices live (sports cards off, the 90 days after harm support, offers stopped): in bet365's own account settings?</p><p class="ddef"><span class="lbl">If nothing is decided</span>The connector keeps them in its store against the customer's bet365 id, which needs the shared storage above.</p></li>
       <li class="callout"><p class="dq">Set per-customer rate limits with the teams that run each service.</p><p class="ddef"><span class="lbl">If nothing is decided</span>120 look-ups and 20 changes a minute.</p></li>
       <li class="callout"><p class="dq">Show cards on grok.com by default once it is confirmed to display them?</p><p class="ddef"><span class="lbl">If nothing is decided</span>grok.com gets text; a Grok app that says it shows cards gets them.</p></li>
     </ul>
@@ -1514,7 +1529,7 @@ td p:last-child{margin:0}
   <h2 id="status-h">Where it stands</h2>
   <p class="takeaway">The flows and the rules are built and tested with synthetic accounts. Everything that touches real customers waits on bet365's services and decisions.</p>
   <ul class="grid-stats-4" role="list">
-    <li class="stat"><strong>362</strong><span>automated tests, all passing on 21 November 2026</span></li>
+    <li class="stat"><strong>378</strong><span>automated tests, all passing on 21 November 2026</span></li>
     <li class="stat"><strong>47</strong><span>tools</span></li>
     <li class="stat"><strong>9</strong><span>cards, for assistants that show them</span></li>
     <li class="stat"><strong>6</strong><span>skills, in 3 packages</span></li>
@@ -1577,7 +1592,7 @@ td p:last-child{margin:0}
   <details class="more" id="more-tested">
     <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: what "tested" means here</summary>
     <div class="more-body">
-      <p>Many of the tests drive the server end to end through a real MCP client, against the sandbox: synthetic accounts, balances, bets and a development approval page. They check the rules in the server, including what each platform's address serves. They say nothing yet about bet365's real services, which are not connected, or about how each assistant behaves with a signed-in customer, which has not been tried. The full suite ran on 21 November 2026 with all 362 tests passing; the package checks and Claude's validator were run the same day.</p>
+      <p>Many of the tests drive the server end to end through a real MCP client, against the sandbox: synthetic accounts, balances, bets and a development approval page. They check the rules in the server, including what each platform's address serves. They say nothing yet about bet365's real services, which are not connected, or about how each assistant behaves with a signed-in customer, which has not been tried. The full suite ran on 21 November 2026 with all 378 tests passing; the package checks and Claude's validator were run the same day.</p>
       <p>The offline test with each platform's own AI model is a different thing: it measures whether each platform's descriptions and instructions lead a model to the right tool, read on their own, not how an assistant behaves (see <a href="#more-proxy">the offline test</a>). Detail in the <a href="engineering.html">engineering guide</a>.</p>
     </div>
   </details>
