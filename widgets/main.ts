@@ -251,7 +251,7 @@ const VIEWS: Record<string, (d: Any, meta?: Any) => string> = {
     )
   },
 
-  // Bound to list_promotions (`promotions`, `bonusBets`), get_promotion_terms and opt_in_promotion
+  // Bound to list_promotions (`promotions`, `bonusBets`; with promotionId, `promotion`), opt_in_promotion
   // (`promotion`, and the opt-in's `message`), get_bet_boosts (`boosts`) and list_bonus_bets
   // (`bonusBets`). It says there is nothing only when nothing came back and no reason was given.
   promos: (d) => {

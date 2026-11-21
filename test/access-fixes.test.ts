@@ -302,8 +302,8 @@ test('each card shows what its tool returned: boosts, one promotion, an opt-in, 
   assert.ok(boosts.html.includes(boosts.r.structuredContent!.boosts[0].label.replace(/&/g, '&amp;')), 'the boost is on the card')
 
   const promos = (await call(c, 'list_promotions')).structuredContent!.promotions
-  const terms = await show('get_promotion_terms', { promotionId: promos[0].id })
-  assert.doesNotMatch(terms.html, EMPTY, 'get_promotion_terms')
+  const terms = await show('list_promotions', { promotionId: promos[0].id })
+  assert.doesNotMatch(terms.html, EMPTY, 'list_promotions with promotionId')
   assert.ok(terms.html.includes(promos[0].title), 'the promotion is on the card')
 
   const optIn = await show('opt_in_promotion', { promotionId: promos.find((p: any) => p.optInRequired).id })

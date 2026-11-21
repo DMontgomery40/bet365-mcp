@@ -21,7 +21,7 @@ const ACCOUNT_READS: [string, Record<string, unknown>][] = [
 ]
 const PROMOTION_READS: [string, Record<string, unknown>][] = [
   ['list_bonus_bets', {}],
-  ['get_promotion_terms', { promotionId: 'P1' }],
+  ['list_promotions', { promotionId: 'P1' }],
 ]
 
 test('every account read answers where viewing the account is "unclear", and every one refuses where it is "no"', async () => {
@@ -53,6 +53,21 @@ test('every promotion read answers where promotions are "unclear", and every one
   assert.deepEqual(list.structuredContent!.promotions, [])
   // The reason travels in the result, where the promotions card reads it, not only in the text.
   assert.match(String(list.structuredContent!.message), /^Promotions are not available through an assistant here/)
+})
+
+test("one promotion's terms: public when signed out or without promotions:read, refused where promotions are \"no\"", async () => {
+  const anon = await call(await connect(), 'list_promotions', { promotionId: 'PROMO-NBA-OPTIN' })
+  assert.equal(anon.isError, undefined, anon.content[0].text)
+  assert.equal(anon.structuredContent!.promotion.id, 'PROMO-NBA-OPTIN')
+  assert.equal(anon.structuredContent!.promotions, undefined, 'one promotion, not the list')
+  // A token without promotions:read reads the public terms, even in Texas, as it did before.
+  await customer('promo-tx2', 'US-TX')
+  const narrow = await call(await connect({ token: tokenFor('promo-tx2', 'generic', 'account:read') }), 'list_promotions', { promotionId: 'PROMO-NBA-OPTIN' })
+  assert.equal(narrow.isError, undefined, narrow.content[0].text)
+  // With it, the same customer is refused, and the list path keeps its message.
+  const full = await connect({ token: tokenFor('promo-tx2', 'generic', EVERYTHING) })
+  assert.match((await call(full, 'list_promotions', { promotionId: 'PROMO-NBA-OPTIN' })).content[0].text, /^JURISDICTION_BLOCKED/)
+  assert.match((await call(full, 'list_promotions', {})).content[0].text, /^Promotions are not available through an assistant here/)
 })
 
 test('get_location_status does not call a location verified when the check names no jurisdiction', async () => {

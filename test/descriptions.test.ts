@@ -49,10 +49,10 @@ async function onLab(id: (typeof LABS)[number], opts: { capabilities?: Record<st
 // ── Descriptions: the same on every endpoint ────────────────────────────────────────────────────
 
 /**
- * Tools each endpoint lists to a client that sends no capabilities: all 45, less stop_suggestions
+ * Tools each endpoint lists to a client that sends no capabilities: all 44, less stop_suggestions
  * where cards are served (generic, Claude and ChatGPT by default); Grok serves no cards by default.
  */
-const LISTED = { generic: 44, claude: 44, chatgpt: 44, grok: 45 } as const
+const LISTED = { generic: 43, claude: 43, chatgpt: 43, grok: 44 } as const
 
 test("every endpoint serves each tool's guide as one description, the same on every lab", async () => {
   for (const id of LABS) {

@@ -984,7 +984,7 @@ Tools:
  {
   "name": "list_promotions",
   "title": "Promotions and bonus bets",
-  "description": "bet365 promotions, boosts and the customer's bonus bets, with their key terms; general offers only when signed out. Only when the customer asks about offers.",
+  "description": "bet365 promotions, boosts and the customer's bonus bets with their key terms, or one promotion's full terms; general offers only when signed out. Only when the customer asks about offers.",
   "inputSchema": {
    "$schema": "https://json-schema.org/draft/2020-12/schema",
    "type": "object",
@@ -998,28 +998,14 @@ Tools:
      "description": "Only promotions on this game: its event id from search_events",
      "type": "string",
      "maxLength": 200
-    }
-   }
-  }
- },
- {
-  "name": "get_promotion_terms",
-  "title": "Promotion terms",
-  "description": "The full terms of one bet365 promotion: eligibility, minimum odds, maximum stake, expiry and a link to the full terms.",
-  "inputSchema": {
-   "$schema": "https://json-schema.org/draft/2020-12/schema",
-   "type": "object",
-   "properties": {
+    },
     "promotionId": {
+     "description": "One promotion with its full terms (eligibility, minimum odds, maximum stake, expiry, link): its id as this tool returned it",
      "type": "string",
      "minLength": 1,
-     "maxLength": 100,
-     "description": "The promotion id, exactly as list_promotions returned it"
+     "maxLength": 100
     }
-   },
-   "required": [
-    "promotionId"
-   ]
+   }
   }
  },
  {

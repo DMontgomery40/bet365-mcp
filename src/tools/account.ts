@@ -58,27 +58,43 @@ export const listPromotions = defineTool({
   name: 'list_promotions', group: 'Promotions',
   title: 'Promotions and bonus bets',
   guide: {
-    returns: "bet365 promotions, boosts and the customer's bonus bets, with their key terms; general offers only when signed out.",
+    returns: "bet365 promotions, boosts and the customer's bonus bets with their key terms, or one promotion's full terms; general offers only when signed out.",
     rules: 'Only when the customer asks about offers.',
   },
   input: z.object({
     sport: z.string().max(40).optional().describe('Only promotions for this sport, as the customer said it'),
     eventId: z.string().max(200).optional().describe('Only promotions on this game: its event id from search_events'),
+    promotionId: z.string().min(1).max(100).optional().describe('One promotion with its full terms (eligibility, minimum odds, maximum stake, expiry, link): its id as this tool returned it'),
   }),
-  output: z.object({ promotions: z.array(Promotion), bonusBets: z.array(BonusBet), message: z.string().optional().describe('Why no promotions are shown, where promotions are not available to this customer through an assistant'), availability: Availability }),
+  output: z.object({
+    promotions: z.array(Promotion).optional(),
+    bonusBets: z.array(BonusBet).optional(),
+    promotion: Promotion.optional().describe('With promotionId: that promotion'),
+    message: z.string().optional().describe('Why no promotions are shown, where promotions are not available to this customer through an assistant'),
+    availability: Availability.optional(),
+  }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: null,
   optionalAuth: true,
   widget: 'promos',
   async run(args, ctx) {
     const caller = ctx.caller?.scopes.includes('promotions:read') ? ctx.caller : null
+    // One promotion: refused where promotions are "no" for a caller who may read them, public otherwise.
+    if (args.promotionId) {
+      if (caller) await requireCapability(caller, 'promotions', ctx)
+      const promo = (await ctx.providers.promotions.listPromotions(caller, {})).find((p) => p.id === args.promotionId)
+      if (!promo) throw new Bet365Error('NOT_FOUND', 'No promotion with that id.')
+      const t = promo.terms
+      const format = await oddsFormatFor(ctx)
+      return ok({ promotion: promo }, `${promo.title}: ${promo.description} ${t.summary}${t.minOdds ? ` Minimum odds ${showPrice(t.minOdds, format)}.` : ''}${t.maxStake ? ` Maximum stake ${t.maxStake.display}.` : ''}${t.expiresAt ? ` Ends ${t.expiresAt.slice(0, 10)}.` : ''}${t.url ? ` Full terms: ${t.url}` : ''}`)
+    }
     const availability = await availabilityFor(ctx.caller, ctx.providers)
     // Where promotions can't be offered through an assistant, say so and show none.
     if (ctx.caller && !availability.can.promotions) {
       const message = `Promotions are not available through an assistant here. ${availability.reasons.join(' ')}`
       return ok({ promotions: [], bonusBets: [], message, availability }, message)
     }
-    const [promotions, bonusBets] = await Promise.all([ctx.providers.promotions.listPromotions(caller, { ...args, sport: sportFromText(args.sport) }), caller ? ctx.providers.promotions.listBonusBets(caller) : Promise.resolve([])])
+    const [promotions, bonusBets] = await Promise.all([ctx.providers.promotions.listPromotions(caller, { sport: sportFromText(args.sport), eventId: args.eventId }), caller ? ctx.providers.promotions.listBonusBets(caller) : Promise.resolve([])])
     const text = [
       ...promotions.map((p) => `${p.title}${p.optInRequired ? (p.optedIn ? ' (opted in)' : ' (opt-in required)') : ''}: ${p.terms.summary} [${p.id}]`),
       ...bonusBets.map((b) => `Bonus bet ${b.amount.display}${b.expiresAt ? `, expires ${b.expiresAt.slice(0, 10)}` : ''} [${b.id}]`),
@@ -323,29 +339,6 @@ export const setOddsFormat = defineTool({
     const caller = requireCaller(ctx, 'account:preferences')
     const account = await ctx.providers.account.setOddsFormat(caller, args.format)
     return ok({ account }, `Odds will show as ${args.format}.`)
-  },
-})
-
-export const getPromotionTerms = defineTool({
-  name: 'get_promotion_terms', group: 'Promotions',
-  title: 'Promotion terms',
-  guide: {
-    returns: 'The full terms of one bet365 promotion: eligibility, minimum odds, maximum stake, expiry and a link to the full terms.',
-  },
-  input: z.object({ promotionId: z.string().min(1).max(100).describe('The promotion id, exactly as list_promotions returned it') }),
-  output: z.object({ promotion: Promotion }),
-  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  scope: null,
-  optionalAuth: true,
-  widget: 'promos',
-  async run(args, ctx) {
-    const caller = ctx.caller?.scopes.includes('promotions:read') ? ctx.caller : null
-    if (caller) await requireCapability(caller, 'promotions', ctx)
-    const promo = (await ctx.providers.promotions.listPromotions(caller, {})).find((p) => p.id === args.promotionId)
-    if (!promo) throw new Bet365Error('NOT_FOUND', 'No promotion with that id.')
-    const t = promo.terms
-    const format = await oddsFormatFor(ctx)
-    return ok({ promotion: promo }, `${promo.title}: ${promo.description} ${t.summary}${t.minOdds ? ` Minimum odds ${showPrice(t.minOdds, format)}.` : ''}${t.maxStake ? ` Maximum stake ${t.maxStake.display}.` : ''}${t.expiresAt ? ` Ends ${t.expiresAt.slice(0, 10)}.` : ''}${t.url ? ` Full terms: ${t.url}` : ''}`)
   },
 })
 

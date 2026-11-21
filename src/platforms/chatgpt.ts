@@ -122,7 +122,7 @@ const CARD_CALLS = new Set(['get_event_markets', 'get_bet_status'])
  * What each tool that works signed out reads once the customer is signed in, for its `oauth2`
  * scheme. From the code: quote_bet_slip shows the balance and allowance under `account:read` and
  * limits under `safer_gambling:read`, and can use one of the customer's bonus bets
- * (`src/betting/quote.ts`); list_promotions and get_promotion_terms read personal offers under
+ * (`src/betting/quote.ts`); list_promotions reads personal offers under
  * `promotions:read`, and get_bet_boosts asks for this account's boosts; self-exclusion and
  * gambling-harm support read where the account is registered (`account:read`). sports_lookup reads
  * the account's status, jurisdiction, verified location and odds format (`account:read`) to decide
@@ -142,7 +142,6 @@ const OPTIONAL_SCOPES: Record<string, Scope[]> = {
   quote_bet_slip: ['account:read', 'promotions:read', 'safer_gambling:read'],
   get_bet_boosts: ['promotions:read'],
   list_promotions: ['promotions:read'],
-  get_promotion_terms: ['promotions:read'],
   get_self_exclusion_options: ['account:read'],
   gambling_harm_support: ['account:read'],
 }
