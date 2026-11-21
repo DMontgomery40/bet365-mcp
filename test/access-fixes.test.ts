@@ -223,7 +223,7 @@ test('a price alert set while prices could be shown waits, unevaluated and with 
       assert.equal(a.status, 'paused')
       assert.equal(a.price, undefined, 'no target price')
       assert.doesNotMatch(a.description, /\d/, 'no price in the description')
-      assert.doesNotMatch(r.content[0].text, /\b(7|8)(\.0+)?\b|6\/1|7\/1|\+[67]00/, 'no price in the text')
+      assert.doesNotMatch(r.content[0].text, /7\/1|6\/1|7\.00|8\.00|\+600|\+700|reaches \S+ or longer/, 'no price in the text')
       assert.match(r.content[0].text, /bet365 can't show odds through an assistant in Great Britain/, 'and the text says why')
     })
     // Allowed again: the alert is evaluated as usual.
@@ -365,4 +365,14 @@ test('a client that never says whether it shows cards still gets the lines from 
   const grok = await call(await connect({ platform: PLATFORMS.grok, token: tokenFor('cd1', 'grok') }), 'sports_lookup', { teamName: 'Broncos' })
   assert.equal(grok.structuredContent!.markets.shownOn, 'text')
   assert.equal(grok._meta?.['com.bet365/card'], undefined)
+})
+
+test('a boosts card where promotions are off through an assistant gives that reason, not "No boosts right now"', async () => {
+  install({ promotions: new sandbox.SandboxPromotions(odds) })
+  await customer('card3', 'AT') // odds shown, promotions off
+  const r = await call(await connect({ platform: PLATFORMS.chatgpt, token: tokenFor('card3', 'chatgpt', EVERYTHING) }), 'get_bet_boosts')
+  assert.match(r.content[0].text, /^Boosts are not available through an assistant here/)
+  const html = cardHtml('promos', r)
+  assert.doesNotMatch(html, /No (boosts|promotions) right now/)
+  assert.match(html, /Boosts are not available through an assistant here/)
 })

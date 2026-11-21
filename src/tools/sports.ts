@@ -225,7 +225,7 @@ export const getBetBoosts = defineTool({
     next: 'When the customer asks, quote one with quote_bet_slip and its boostId',
   },
   input: z.object({ sport: SportText, eventId: z.string().max(200).optional().describe('Only boosts on this game: its event id from search_events') }),
-  output: z.object({ boosts: z.array(Boost), pricesWithheld: PricesWithheld.optional() }),
+  output: z.object({ boosts: z.array(Boost), message: z.string().optional().describe('Why no boosts are shown, where boosts are not available to this customer through an assistant'), pricesWithheld: PricesWithheld.optional() }),
   annotations: READ,
   scope: null,
   optionalAuth: true,
@@ -235,7 +235,10 @@ export const getBetBoosts = defineTool({
     const access = await priceAccess(ctx)
     if (!access.show) return ok({ boosts: [], pricesWithheld: access.withheld }, access.withheld.message)
     const availability = access.availability
-    if (ctx.caller && !availability.can.promotions) return ok({ boosts: [] }, `Boosts are not available through an assistant here. ${availability.reasons.join(' ')}`)
+    if (ctx.caller && !availability.can.promotions) {
+      const message = `Boosts are not available through an assistant here. ${availability.reasons.join(' ')}`
+      return ok({ boosts: [], message }, message)
+    }
     const boosts = (await ctx.providers.promotions.listBoosts?.(ctx.caller, { sport: sportFromText(args.sport), eventId: args.eventId })) ?? []
     const format = await oddsFormatFor(ctx)
     return ok({ boosts }, boosts.length ? boosts.map((b) => `${b.label} (${b.eventName}): ${showPrice(b.price, format)} boosted to ${showPrice(b.boostedPrice, format)}. Boost [${b.id}], selection [${b.selectionId}]`).join('\n') : 'No boosts right now.')
