@@ -8,7 +8,7 @@
 //   MCP_ALLOWED_ORIGINS       hostnames of browser-based MCP clients allowed to call /mcp (see src/http/mcp.ts)
 //   AUTH_ISSUER               OAuth authorization server. Unset: the built-in development sign-in.
 //   AUTH_SIGNING_SECRET       HMAC secret for development tokens, quote links and request state
-//   CONFIRMATION_MODE         url | form | app            unused; URL elicitation vs link follows client capabilities (see src/betting/confirm.ts)
+//   CHATGPT_UI_DOMAIN         the dedicated HTTPS origin OpenAI gives ChatGPT cards (`_meta.ui.domain`); unset: none sent
 //   ASSISTANT_MAX_STAKE       per-bet stake cap through assistants, major units (default 1000)
 //   ASSISTANT_DAILY_STAKE     daily total cap through assistants, major units (default 2500)
 //   ASSISTANT_SUGGESTIONS     on | off | a list of kinds (betting_review,team_news): the occasional offers (see src/suggestions.ts)
@@ -67,8 +67,24 @@ export const config = {
   get signingSecret() {
     return resolveSigningSecret(process.env.AUTH_SIGNING_SECRET, process.env.NODE_ENV)
   },
-  get confirmationMode() {
-    return env('CONFIRMATION_MODE', 'url') as 'url' | 'form' | 'app'
+  /**
+   * `_meta.ui.domain` on ChatGPT's card resources: OpenAI's reference calls it the "Dedicated origin
+   * for hosted components (required when submitting a plugin with UI; must be unique per plugin)"
+   * (https://developers.openai.com/plugins/reference). bet365 chooses it, so it is configuration.
+   * Unset: nothing is sent and ChatGPT uses its own default origin. A value that is not a bare HTTPS
+   * origin (a path, `http:`, a typo) is never sent as written: reading a card fails with this error
+   * and /api/health lists it.
+   */
+  get chatgptUiDomain(): string | undefined {
+    const raw = env('CHATGPT_UI_DOMAIN')
+    if (!raw) return undefined
+    let url: URL | null = null
+    try {
+      url = new URL(raw)
+    } catch {}
+    if (!url || url.protocol !== 'https:' || url.origin !== raw.replace(/\/$/, '').toLowerCase())
+      throw new Error(`CHATGPT_UI_DOMAIN must be an HTTPS origin such as https://cards.example.com, with no path (got "${raw}")`)
+    return url.origin
   },
   get maxStakeMinor() {
     return stakeCap('ASSISTANT_MAX_STAKE', '1000')
@@ -101,7 +117,7 @@ export const config = {
 /** Settings that would stop the server working properly, for the health check. */
 export function configProblems(): string[] {
   const problems: string[] = []
-  for (const read of [() => config.maxStakeMinor, () => config.dailyStakeMinor])
+  for (const read of [() => config.maxStakeMinor, () => config.dailyStakeMinor, () => config.chatgptUiDomain])
     try {
       read()
     } catch (e) {

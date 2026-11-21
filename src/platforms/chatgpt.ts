@@ -24,7 +24,9 @@ export const chatgpt: PlatformProfile = {
   // ChatGPT's mixed-auth flow is the opposite of Claude's: public tools declare `noauth`, account
   // tools declare `oauth2` with scopes (and optional-auth tools declare both), and an
   // unauthenticated call returns an `isError: true` tool result with `_meta["mcp/www_authenticate"]`
-  // (containing `error` and `error_description`) so ChatGPT opens the account-linking UI.
+  // so ChatGPT opens the account-linking UI. OpenAI requires `error` and `error_description` in it;
+  // it also carries `resource_metadata` (this endpoint's RFC 9728 metadata URL, from which ChatGPT
+  // finds the authorization server) and `scope`, as in OpenAI's own example.
   auth: 'result-challenge',
   // auth: 'required',
 
@@ -36,8 +38,12 @@ export const chatgpt: PlatformProfile = {
   widgets: 'mcp-apps',
 
   // OpenAI vendor `_meta` keys on `tools/list` descriptors (as of November 2026):
-  // - `securitySchemes`: placed under `_meta` here (OpenAI's back-compat mirror of the top-level
-  //   tool descriptor field).
+  // - `securitySchemes`: placed under `_meta` only. OpenAI treats the top-level tool field as
+  //   primary and `_meta.securitySchemes` as a "Back-compat mirror for clients that only read
+  //   _meta", but SDK 2.4's `registerTool` reads only `title`, `description`, `inputSchema`,
+  //   `outputSchema`, `annotations`, `icons`, `scopeChallenge` and `_meta` from a tool's config and
+  //   builds each `tools/list` entry from a fixed set of fields, so a top-level field cannot be
+  //   sent without replacing the SDK's own `tools/list` handler.
   // - `openai/toolInvocation/invoking` and `.../invoked`: short status labels (<= 64 chars).
   // - `openai/outputTemplate`: OpenAI compatibility alias for standard `_meta.ui.resourceUri`.
   // - `openai/widgetAccessible`: legacy OpenAI compatibility flag (default false) allowing cards to
@@ -45,7 +51,7 @@ export const chatgpt: PlatformProfile = {
   toolMeta: (t) => {
     const schemes = t.scope ? [{ type: 'oauth2', scopes: [t.scope] }] : t.optionalAuth ? [{ type: 'noauth' }, { type: 'oauth2', scopes: [] }] : [{ type: 'noauth' }]
     return {
-      securitySchemes: schemes, // `_meta.securitySchemes` is the back-compat mirror of the top-level field
+      securitySchemes: schemes, // only here: the SDK drops a top-level `securitySchemes` (see above)
       'openai/toolInvocation/invoking': INVOKING[t.name] ?? 'Checking bet365…',
       'openai/toolInvocation/invoked': 'Done',
       ...(t.widget ? { 'openai/outputTemplate': `ui://bet365/${t.widget}.html` } : {}), // compatibility alias for _meta.ui.resourceUri
@@ -54,8 +60,8 @@ export const chatgpt: PlatformProfile = {
       ...(CARD_CALLS.has(t.name) ? { 'openai/widgetAccessible': true } : {}),
     }
   },
-  authChallengeInResult: (error) => ({
-    'mcp/www_authenticate': [`Bearer error="${error}", error_description="Sign in to bet365"`],
+  authChallengeInResult: (error, { resourceMetadataUrl, scopes }) => ({
+    'mcp/www_authenticate': [`Bearer resource_metadata="${resourceMetadataUrl}", error="${error}", error_description="Sign in to bet365"${scopes.length ? `, scope="${scopes.join(' ')}"` : ''}`],
   }),
   // OpenAI publishes no tool-name-length or tool-result-size limit as of November 2026 (only 64
   // chars for invocation status strings and plugin names); these values are this server's own caps

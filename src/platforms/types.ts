@@ -41,8 +41,13 @@ export interface PlatformProfile {
    * (https://modelcontextprotocol.io/specification/2026-07-28/basic#_meta).
    */
   toolMeta?: (tool: { name: string; title: string; scope: string | null; widget?: string; appOnly?: boolean; optionalAuth?: boolean }) => Record<string, unknown>
-  /** Auth challenge attached to an `isError: true` tool result's `_meta` (used with `'result-challenge'`). */
-  authChallengeInResult?: (error: 'invalid_token' | 'insufficient_scope') => Record<string, unknown>
+  /**
+   * Auth challenge attached to an `isError: true` tool result's `_meta` (used with `'result-challenge'`).
+   * `resourceMetadataUrl` is this endpoint's RFC 9728 metadata URL, so the host can find the
+   * authorization server from the challenge; `scopes` is what the call needs plus anything the
+   * caller's token already holds, so a replacement token is never narrower.
+   */
+  authChallengeInResult?: (error: 'invalid_token' | 'insufficient_scope', at: { resourceMetadataUrl: string; scopes: readonly string[] }) => Record<string, unknown>
   /** `maxToolNameLength` (MCP allows 128; Claude's directory caps at 64) and text truncation ceiling `maxResultChars`. */
   limits: { maxToolNameLength: number; maxResultChars: number }
   /** OAuth redirect URIs this platform uses; also used by `defaultResourceFor` when a client omits `resource`. */

@@ -20,6 +20,7 @@ import { Bet365Error } from '../canonical/errors'
 import { decimalOf, moneyFromMajor, parsePrice, showPrice } from '../canonical/price'
 import { Alert, AlertEvent, AlertKind } from '../canonical/schemas'
 import type { NewAlert } from '../providers/types'
+import type { Scope } from '../auth/scopes'
 import { audit } from '../betting/quote'
 import { withLock } from '../store'
 import { findBet } from './betting'
@@ -43,6 +44,8 @@ async function assertAccountAvailable(ctx: ToolContext) {
 /** Alerts about the customer's bets say what those bets are, so they need the scope that shows bets. */
 const aboutABet = (kind: AlertKind) => kind === 'bet_settled' || kind === 'cash_out_value'
 const canSeeBets = (ctx: ToolContext) => !!ctx.caller?.scopes.includes('bets:read')
+/** The scope `create_alert` needs beyond its own for these arguments: the HTTP 403 check and the tool both use it. */
+const alertScopes = (args: { kind?: AlertKind }): Scope[] => (args.kind !== undefined && aboutABet(args.kind) ? ['bets:read'] : [])
 
 const refuse = (message: string): never => {
   throw new Bet365Error('ALERT_NOT_AVAILABLE', message)
@@ -69,9 +72,10 @@ export const createAlert = defineTool({
   output: z.object({ alert: Alert, alreadySet: z.boolean().describe('True when the customer already had this exact alert'), delivery: z.string().describe('How bet365 will tell the customer'), message: z.string() }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   scope: 'account:preferences',
+  extraScopes: alertScopes,
   async run(args, ctx) {
     const caller = requireCaller(ctx, 'account:preferences')
-    if (aboutABet(args.kind)) requireCaller(ctx, 'bets:read')
+    for (const scope of alertScopes(args)) requireCaller(ctx, scope)
     const { account, alerts, betting, odds } = ctx.providers
     await assertAccountAvailable(ctx)
 

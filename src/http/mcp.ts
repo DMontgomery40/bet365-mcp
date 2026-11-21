@@ -8,16 +8,26 @@
 // - 2025-era clients (no sessions): https://ts.sdk.modelcontextprotocol.io/v2/serving/legacy-clients#choose-a-legacy-posture
 // - Pre-SDK 401/403 challenges:
 //   https://claude.com/docs/connectors/building/lazy-authentication#answer-a-protected-call-with-401-before-the-mcp-sdk-runs
-import { createMcpHandler, localhostAllowedOrigins, originValidationResponse } from '@modelcontextprotocol/server'
+import { CLIENT_CAPABILITIES_META_KEY, createMcpHandler, localhostAllowedOrigins, originValidationResponse, type ClientCapabilities } from '@modelcontextprotocol/server'
+import { RESOURCE_MIME_TYPE, getUiCapability } from '@modelcontextprotocol/ext-apps/server'
 import { config } from '../config'
 import { authenticate, scopeChallenge, signInChallenge } from '../auth/verify'
 import { scopesToAskFor } from '../auth/scopes'
 import { buildServer } from '../server'
 import { toolByName } from '../tools'
+import type { ToolDef } from '../tools/define'
 import type { PlatformProfile } from '../platforms/types'
 import type { Scope } from '../auth/scopes'
 
 const handlers = new Map<string, ReturnType<typeof createMcpHandler>>()
+
+// Whether the client of a request to the generic `/mcp` shows MCP Apps cards, read below from the
+// capabilities it sent. The SDK's factory context (`McpRequestContext`) has `era`, `authInfo` and
+// `requestInfo` (the very `Request` passed to `fetch` on the 2026-07-28 path) but not the client's
+// capabilities, which the SDK reads from the body only after the factory has built the server. So
+// the answer is kept here against that `Request` object and looked up in the factory. 2025-era
+// requests reach the factory as a copy, find nothing, and keep the cards as before.
+const showsAppsByRequest = new WeakMap<Request, boolean>()
 
 // One stateless SDK handler per platform profile. Under the SDK's default `legacy: 'stateless'`
 // posture, each HTTP request invokes the factory for a fresh `McpServer`, serving both 2026-07-28
@@ -26,7 +36,9 @@ const handlers = new Map<string, ReturnType<typeof createMcpHandler>>()
 const handlerFor = (platform: PlatformProfile) => {
   let h = handlers.get(platform.id)
   if (!h) {
-    h = createMcpHandler((ctx) => buildServer(platform, ctx.authInfo))
+    h = createMcpHandler((ctx) =>
+      buildServer(platform, ctx.authInfo, { resourceUrl: resourceUrlFor(platform), clientShowsApps: ctx.requestInfo ? showsAppsByRequest.get(ctx.requestInfo) : undefined }),
+    )
     handlers.set(platform.id, h)
   }
   return h
@@ -52,25 +64,57 @@ const withCors = (r: Response) => {
   return new Response(r.body, { status: r.status, statusText: r.statusText, headers })
 }
 
+/** The JSON-RPC POST body, read from a copy so the SDK can still read the original; null when there is none or it is not JSON. */
+const bodyOf = async (request: Request): Promise<unknown> => (request.method === 'POST' ? request.clone().json().catch(() => null) : null)
+
+/** A tool's `extraScopes` for these raw arguments. Anything but a plain object, or a rule that throws, adds nothing here; the tool checks again on validated arguments. */
+function extraScopesFor(tool: ToolDef, args: unknown): Scope[] {
+  if (!tool.extraScopes || !args || typeof args !== 'object' || Array.isArray(args)) return []
+  try {
+    const scopes = tool.extraScopes(args as never)
+    return Array.isArray(scopes) ? scopes : []
+  } catch {
+    return []
+  }
+}
+
 /**
- * Inspects the JSON-RPC POST body for `tools/call` scopes before the SDK runs. Once the SDK invokes
- * a tool handler every outcome is HTTP 200 (even `isError: true`), and hosts such as Claude only
- * start OAuth on HTTP 401 `WWW-Authenticate` or step up on HTTP 403 `insufficient_scope`.
+ * Inspects the JSON-RPC POST body for the scopes a `tools/call` needs before the SDK runs: the
+ * tool's `scope` plus any `extraScopes` its arguments call for. Once the SDK invokes a tool handler
+ * every outcome is HTTP 200 (even `isError: true`), and hosts such as Claude only start OAuth on
+ * HTTP 401 `WWW-Authenticate` or step up on HTTP 403 `insufficient_scope`.
  */
-async function scopesCalledFor(request: Request, platform: PlatformProfile): Promise<Scope[]> {
-  if (request.method !== 'POST') return []
-  const body = await request.clone().json().catch(() => null)
-  const msgs = Array.isArray(body) ? body : [body]
+function scopesCalledFor(body: unknown, platform: PlatformProfile): Scope[] {
+  const msgs: unknown[] = Array.isArray(body) ? body : [body]
   const scopes = msgs.flatMap((m) => {
-    const tool = m?.method === 'tools/call' ? toolByName(String(m.params?.name)) : undefined
-    return tool?.scope && platform.tools.includes(tool.name) ? [tool.scope] : []
+    const msg = m && typeof m === 'object' ? (m as { method?: unknown; params?: { name?: unknown; arguments?: unknown } }) : undefined
+    const tool = msg?.method === 'tools/call' ? toolByName(String(msg.params?.name)) : undefined
+    if (!tool || !platform.tools.includes(tool.name)) return []
+    return [...(tool.scope ? [tool.scope] : []), ...extraScopesFor(tool, msg?.params?.arguments)]
   })
   return [...new Set(scopes)]
 }
 
 /**
- * Browser origins allowed to call the MCP endpoints: this site, `MCP_ALLOWED_ORIGINS` (hostnames,
- * comma-separated, for browser-based MCP clients), and localhost outside production. Streamable
+ * Whether the client says it shows MCP Apps cards: `extensions["io.modelcontextprotocol/ui"]` with
+ * `mimeTypes` including `text/html;profile=mcp-app` (C12 in docs/research/mcp-protocol.md), read
+ * from the client capabilities a 2026-07-28 request carries in
+ * `_meta["io.modelcontextprotocol/clientCapabilities"]`
+ * (https://modelcontextprotocol.io/specification/2026-07-28/basic#_meta). Undefined when the request
+ * carries none, as 2025-era requests do.
+ */
+function clientShowsApps(body: unknown): boolean | undefined {
+  const params = body && typeof body === 'object' && !Array.isArray(body) ? (body as { params?: unknown }).params : undefined
+  const meta = params && typeof params === 'object' ? (params as { _meta?: unknown })._meta : undefined
+  const caps = meta && typeof meta === 'object' ? (meta as Record<string, unknown>)[CLIENT_CAPABILITIES_META_KEY] : undefined
+  if (!caps || typeof caps !== 'object' || Array.isArray(caps)) return undefined
+  const mimeTypes = getUiCapability(caps as ClientCapabilities)?.mimeTypes
+  return Array.isArray(mimeTypes) && mimeTypes.includes(RESOURCE_MIME_TYPE)
+}
+
+/**
+ * Browser origins allowed to call the MCP endpoints: this site, `MCP_ALLOWED_ORIGINS` (hostnames or
+ * full origins, comma-separated, for browser-based MCP clients), and localhost outside production. Streamable
  * HTTP requires validating `Origin` to prevent DNS rebinding, and `createMcpHandler` validates no
  * `Origin` itself (https://ts.sdk.modelcontextprotocol.io/v2/serving/http#validate-host-and-origin-in-front-of-it).
  * Server-to-server AI hosts send no `Origin` header and pass.
@@ -104,15 +148,21 @@ export async function handleMcp(request: Request, platform: PlatformProfile): Pr
   // (https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#runtime-insufficient-scope-errors).
   // `result-challenge` hosts (ChatGPT) skip pre-SDK challenges and trigger sign-in from tool results.
   const stepUp = platform.consent === 'step-up'
+  const body = await bodyOf(request)
   if (!auth.auth) {
     if (platform.auth === 'required') return withCors(signInChallenge(resourceUrl, stepUp ? scopesToAskFor([]) : undefined))
     if (platform.auth === 'http-401-per-tool') {
-      const needed = await scopesCalledFor(request, platform)
+      const needed = scopesCalledFor(body, platform)
       if (needed.length) return withCors(signInChallenge(resourceUrl, stepUp ? scopesToAskFor(needed) : undefined))
     }
   } else if (stepUp && platform.auth !== 'result-challenge') {
-    const missing = (await scopesCalledFor(request, platform)).filter((s) => !auth.auth!.scopes.includes(s))
+    const missing = scopesCalledFor(body, platform).filter((s) => !auth.auth!.scopes.includes(s))
     if (missing.length) return withCors(scopeChallenge(resourceUrl, scopesToAskFor(missing, auth.auth.scopes)))
+  }
+  // Only the generic endpoint follows the client's word on cards (see `buildServer`).
+  if (platform.id === 'generic') {
+    const shows = clientShowsApps(body)
+    if (shows !== undefined) showsAppsByRequest.set(request, shows)
   }
   // `authInfo` is pass-through: `createMcpHandler` never reads Authorization headers or verifies tokens.
   return withCors(await handlerFor(platform).fetch(request, { authInfo: auth.auth }))

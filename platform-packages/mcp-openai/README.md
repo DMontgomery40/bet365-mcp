@@ -45,6 +45,7 @@ npm run plugins -- --origin https://<your-deployment> --out scratch/plugins --zi
 - `websiteURL`, which today is the internal dev origin.
 - The logo, from the approved master asset.
 - `developerName`. The directory sets the publisher name from the verified developer identity.
+- `CHATGPT_UI_DOMAIN` on the server: the dedicated HTTPS origin for the cards, which the server sends as `_meta.ui.domain` on each card. OpenAI requires it for a plugin with UI and it must be unique to this plugin; bet365 chooses it. Unset, nothing is sent.
 - A public HTTPS endpoint, and the review material OpenAI asks for (test cases, domain verification).
 - The exception named above. No real-money gambling exception has been obtained, and without one there is nothing to submit.
 

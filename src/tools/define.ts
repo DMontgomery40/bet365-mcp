@@ -77,6 +77,13 @@ export interface ToolDef<I extends z.ZodObject = z.ZodObject> {
   annotations: Omit<Annotations, 'title'>
   /** null: works logged out. Otherwise the OAuth scope checked at HTTP 401/403 and in `requireCaller`. */
   scope: Scope | null
+  /**
+   * Scopes a particular call needs beyond `scope`, read from its arguments (an alert about a bet
+   * also needs `bets:read`). Written once and used twice: `src/http/mcp.ts` calls it on the raw,
+   * unvalidated arguments for the pre-SDK 403 step-up check, so it may only compare values; the
+   * tool calls it again on validated arguments before `requireCaller`.
+   */
+  extraScopes?: (args: Partial<z.infer<I>>) => Scope[]
   /** Optional scope that unlocks more (e.g. personal promotions when signed in; ChatGPT `noauth` + `oauth2`). */
   optionalAuth?: boolean
   widget?: string
@@ -114,7 +121,7 @@ export const ERROR_META_KEY = 'com.bet365/error'
  * read the reason and recover (https://modelcontextprotocol.io/specification/2026-07-28/schema#calltoolresult-iserror);
  * JSON-RPC protocol errors are reserved for malformed requests.
  */
-export function fail(e: unknown, platform?: PlatformProfile): ToolResult {
+export function fail(e: unknown, platform?: PlatformProfile, challenge?: { resourceMetadataUrl: string; scopes: readonly string[] }): ToolResult {
   if (!isBet365Error(e)) console.error('[bet365-mcp] tool error', e)
   const err = isBet365Error(e) ? e : new Bet365Error('UPSTREAM_UNAVAILABLE', 'Something went wrong on our side. Nothing was changed. Try again shortly.')
   // An `isError` result carries no `structuredContent`: declared `outputSchema` requires any
@@ -129,9 +136,10 @@ export function fail(e: unknown, platform?: PlatformProfile): ToolResult {
     _meta: { [ERROR_META_KEY]: { code: err.code, message: err.message, ...(err.details ?? {}) } },
   }
   // `result-challenge` hosts (ChatGPT) start sign-in from `_meta["mcp/www_authenticate"]` on an
-  // `isError: true` tool result rather than an HTTP 401 (see `src/platforms/chatgpt.ts`).
-  if ((err.code === 'NOT_SIGNED_IN' || err.code === 'INSUFFICIENT_SCOPE') && platform?.authChallengeInResult) {
-    result._meta = { ...result._meta, ...platform.authChallengeInResult(err.code === 'INSUFFICIENT_SCOPE' ? 'insufficient_scope' : 'invalid_token') }
+  // `isError: true` tool result rather than an HTTP 401 (see `src/platforms/chatgpt.ts`). The
+  // challenge names this endpoint's metadata URL and the scopes, which `src/server.ts` passes in.
+  if ((err.code === 'NOT_SIGNED_IN' || err.code === 'INSUFFICIENT_SCOPE') && platform?.authChallengeInResult && challenge) {
+    result._meta = { ...result._meta, ...platform.authChallengeInResult(err.code === 'INSUFFICIENT_SCOPE' ? 'insufficient_scope' : 'invalid_token', challenge) }
   }
   return result
 }

@@ -6,7 +6,9 @@
 // - Statelessness: https://modelcontextprotocol.io/specification/2026-07-28/basic#statelessness
 // - Tool registration (SDK v2): https://ts.sdk.modelcontextprotocol.io/v2/servers/tools#add-a-tool
 // - MCP Apps overview: https://modelcontextprotocol.io/extensions/apps/overview
-import { CLIENT_CAPABILITIES_META_KEY, McpServer, inputRequired, type AuthInfo } from '@modelcontextprotocol/server'
+import { CLIENT_CAPABILITIES_META_KEY, McpServer, getOAuthProtectedResourceMetadataUrl, inputRequired, type AuthInfo } from '@modelcontextprotocol/server'
+import { EXTENSION_ID } from '@modelcontextprotocol/ext-apps/server'
+import { ALL_SCOPES } from './auth/scopes'
 import { config, getProviders } from './config'
 import { TOOLS } from './tools'
 import { fail, oddsFormatFor, type InputRequired, type ToolContext, type ToolResult } from './tools/define'
@@ -59,33 +61,52 @@ function toSdkInputRequired(r: InputRequired) {
   return inputRequired({ inputRequests: inputRequests as never, requestState: r.inputRequired.requestState })
 }
 
-export function buildServer(platform: PlatformProfile, auth?: AuthInfo): McpServer {
-  // Declares `tools` and `resources` capabilities for `server/discover` (and legacy `initialize`).
-  // No `cacheHints` are configured, so the SDK emits `ttlMs: 0` on cacheable list/read results
-  // (https://ts.sdk.modelcontextprotocol.io/v2/clients/caching).
+/**
+ * What `src/http/mcp.ts` knows about the request being served: this endpoint's URL (for sign-in
+ * challenges in tool results) and, on the generic `/mcp` endpoint only, whether a 2026-07-28 client
+ * declared MCP Apps in the capabilities it sent with the request (undefined when it sent none).
+ */
+export interface ServedRequest {
+  resourceUrl: string
+  clientShowsApps?: boolean
+}
+
+export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefined, served: ServedRequest): McpServer {
+  // Cards come from the profile (`widgets: 'mcp-apps'`). The MCP Apps spec says servers SHOULD check
+  // the client's capabilities before registering UI-enabled tools
+  // (https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L1529-L1559).
+  // On `/mcp/claude` and `/mcp/chatgpt` the profile is a deliberate statement about that host, so
+  // cards are always attached there. On the generic `/mcp`, a client that sent its capabilities and
+  // left out `io.modelcontextprotocol/ui` gets no card metadata and no card resources; a 2025-era
+  // client that sent none gets the cards, which hosts without MCP Apps ignore.
+  const profileCards = platform.widgets === 'mcp-apps'
+  const widgets = profileCards && served.clientShowsApps !== false
+  // Declares `tools`, plus `resources` and the MCP Apps extension only when cards are served
+  // (extensions are opt-in on both sides: "a client only uses an extension if both client and
+  // server declare support in the `extensions` field of their capabilities",
+  // https://modelcontextprotocol.io/extensions/client-matrix). Travels in `server/discover` (and
+  // legacy `initialize`). No `cacheHints` are configured, so the SDK emits `ttlMs: 0` on cacheable
+  // list/read results (https://ts.sdk.modelcontextprotocol.io/v2/clients/caching).
   const server = new McpServer(
     { name: 'bet365-mcp-dev', title: 'bet365 MCP prototype', version: pkg.version, websiteUrl: config.baseUrl },
-    { capabilities: { tools: {}, resources: {} }, instructions: SERVER_INSTRUCTIONS },
+    { capabilities: { tools: {}, ...(widgets ? { resources: {}, extensions: { [EXTENSION_ID]: {} } } : {}) }, instructions: SERVER_INSTRUCTIONS },
   )
   const sub = auth?.extra?.sub
   const caller = auth && typeof sub === 'string' && sub ? { userId: sub, scopes: auth.scopes, clientId: auth.clientId, host: platform.id } : null
-  const widgets = platform.widgets === 'mcp-apps'
+  const resourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(new URL(served.resourceUrl))
 
   // Registers tools in `TOOLS`'s fixed order (`tools/list` SHOULD be deterministic:
   // https://modelcontextprotocol.io/specification/2026-07-28/server/tools#capabilities).
-  // MCP Apps metadata (`_meta.ui.resourceUri`, optional `visibility: ["app"]`) is attached whenever
-  // the platform profile enables widgets, without first checking client capabilities (the MCP Apps
-  // spec says servers SHOULD check `io.modelcontextprotocol/ui`,
-  // https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L1529-L1559);
-  // hosts that do not render apps ignore unknown `_meta` keys and every tool still returns text.
-  // The flat `_meta["ui/resourceUri"]` key is deprecated in MCP Apps 2026-01-26 and is still sent
-  // next to `_meta.ui.resourceUri` as an alias for older hosts
+  // MCP Apps metadata (`_meta.ui.resourceUri`, optional `visibility: ["app"]`) is attached when
+  // cards are served (above); every tool still returns text. Only `_meta.ui.resourceUri` is sent:
+  // the flat `_meta["ui/resourceUri"]` key is deprecated and "will be removed before GA"
   // (https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L319-L347).
+  // Tools only for hosts without cards follow the profile, as `src/suggestions.ts` does.
   for (const def of TOOLS) {
-    if (!platform.tools.includes(def.name) || (def.textHostsOnly && widgets)) continue
+    if (!platform.tools.includes(def.name) || (def.textHostsOnly && profileCards)) continue
     const uri = widgets && def.widget ? widgetUri(def.widget) : undefined
     const meta: Record<string, unknown> = {
-      ...(uri ? { ui: { resourceUri: uri, ...(def.appOnly ? { visibility: ['app'] } : {}) }, 'ui/resourceUri': uri } : {}),
+      ...(uri ? { ui: { resourceUri: uri, ...(def.appOnly ? { visibility: ['app'] } : {}) } } : {}),
       ...(platform.toolMeta?.({ name: def.name, title: def.title, scope: def.scope, widget: uri ? def.widget : undefined, appOnly: def.appOnly, optionalAuth: def.optionalAuth }) ?? {}),
     }
     server.registerTool(
@@ -122,8 +143,10 @@ export function buildServer(platform: PlatformProfile, auth?: AuthInfo): McpServ
         } catch (e) {
           // A tool handler can only produce HTTP 200 results; thrown exceptions become `isError: true`
           // tool results (https://ts.sdk.modelcontextprotocol.io/v2/servers/errors#choose-between-tool-error-and-protocol-error).
-          // HTTP 401/403 OAuth challenges therefore run in `src/http/mcp.ts` before the SDK.
-          return fail(e, platform)
+          // HTTP 401/403 OAuth challenges therefore run in `src/http/mcp.ts` before the SDK. A
+          // challenge in the result names what this call needs plus what the token already holds.
+          const needed = [def.scope, ...(def.extraScopes?.(args as never) ?? []), ...(caller?.scopes ?? [])]
+          return fail(e, platform, { resourceMetadataUrl, scopes: ALL_SCOPES.filter((s) => needed.includes(s)) })
         }
       }) as never,
     )
@@ -142,9 +165,14 @@ export function buildServer(platform: PlatformProfile, auth?: AuthInfo): McpServ
       const uri = widgetUri(w.name)
       const ui = { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true }
       const openai = platform.id === 'chatgpt' ? { 'openai/widgetDescription': w.description, 'openai/widgetPrefersBorder': true, 'openai/widgetCSP': { connect_domains: [], resource_domains: [], redirect_domains: w.redirectDomains() } } : {}
-      server.registerResource(w.title, uri, { mimeType: 'text/html;profile=mcp-app', description: w.description, _meta: { ui, ...openai } }, async () => ({
-        contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: w.html(), _meta: { ui, ...openai } }],
-      }))
+      // ChatGPT also reads `_meta.ui.domain` on the resource contents: the "Dedicated origin for
+      // hosted components (required when submitting a plugin with UI; must be unique per plugin)"
+      // (https://developers.openai.com/plugins/reference). bet365 chooses it (`CHATGPT_UI_DOMAIN`);
+      // unset, none is sent, and a malformed value fails the read rather than being sent.
+      server.registerResource(w.title, uri, { mimeType: 'text/html;profile=mcp-app', description: w.description, _meta: { ui, ...openai } }, async () => {
+        const domain = platform.id === 'chatgpt' ? config.chatgptUiDomain : undefined
+        return { contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: w.html(), _meta: { ui: { ...ui, ...(domain ? { domain } : {}) }, ...openai } }] }
+      })
     }
   return server
 }

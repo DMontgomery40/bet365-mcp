@@ -185,21 +185,31 @@ interface AuthzParams {
   resource: string
 }
 
-async function readAuthzParams(p: URLSearchParams): Promise<{ params?: AuthzParams; client?: ClientInfo; error?: string; redirectable?: boolean }> {
+/** An authorization error to send back to the client's own registered redirect URI, rather than show. */
+interface RedirectableError {
+  redirectUri: string
+  state: string
+  code: string
+}
+
+async function readAuthzParams(p: URLSearchParams): Promise<{ params?: AuthzParams; client?: ClientInfo; error?: string; redirect?: RedirectableError }> {
   const clientId = p.get('client_id') ?? ''
   const client = await resolveClient(clientId)
   if (!client) return { error: 'Unknown client. Register it first.' }
   const redirectUri = p.get('redirect_uri') ?? client.redirectUris[0]
   // Exact redirect URI match is required against open redirection
   // (https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations#open-redirection).
+  // Until both the client and this URI are known, errors are shown and never redirected.
   if (!client.redirectUris.includes(redirectUri)) return { error: 'redirect_uri is not registered for this client.' }
-  if (p.get('response_type') !== 'code') return { error: 'response_type must be code', redirectable: true }
+  const back = (code: string, error: string) => ({ error, redirect: { redirectUri, state: p.get('state') ?? '', code } })
+  if (p.get('response_type') !== 'code') return back('unsupported_response_type', 'response_type must be code')
   // OAuth 2.1 requires PKCE `S256` (https://www.rfc-editor.org/rfc/rfc7636.html#section-4.2).
-  if (p.get('code_challenge_method') !== 'S256' || !p.get('code_challenge')) return { error: 'PKCE with S256 is required', redirectable: true }
+  if (p.get('code_challenge_method') !== 'S256' || !p.get('code_challenge')) return back('invalid_request', 'PKCE with S256 is required')
   const requested = (p.get('scope') ?? '').split(/\s+/).filter(Boolean)
   const scope = requested.filter((s): s is Scope => (ALL_SCOPES as string[]).includes(s))
   const resource = (p.get('resource') ?? defaultResourceFor(redirectUri)).replace(/\/$/, '')
-  if (!resources().includes(resource)) return { error: 'Unknown resource', redirectable: true }
+  // RFC 8707's error for a resource this server does not serve (https://www.rfc-editor.org/rfc/rfc8707.html#section-2).
+  if (!resources().includes(resource)) return back('invalid_target', 'Unknown resource')
   // A client that names no scope gets what the endpoint's metadata lists: everything, or under
   // step-up consent only the first-consent set. Naming none must never be a way to get more.
   const unasked = platformForResource(resource)?.consent === 'step-up' ? FIRST_CONSENT_SCOPES : ALL_SCOPES
@@ -233,6 +243,17 @@ export async function authorizePage(request: Request) {
   if (!config.usingDevAuth) return notFound()
   const url = new URL(request.url)
   const r = await readAuthzParams(url.searchParams)
+  // Once the client and its redirect URI are trusted, an error goes back to the client with its
+  // `state` and the RFC 9207 `iss`, as `authorizeDecision` does for `access_denied`
+  // (https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#authorization-response-validation).
+  if (r.redirect) {
+    const back = new URL(r.redirect.redirectUri)
+    back.searchParams.set('error', r.redirect.code)
+    back.searchParams.set('error_description', r.error ?? '')
+    if (r.redirect.state) back.searchParams.set('state', r.redirect.state)
+    back.searchParams.set('iss', config.issuer)
+    return Response.redirect(back.toString(), 302)
+  }
   if (!r.params) return html(`<div class="brand">bet<b>365</b></div><h1>Can't connect</h1><p>${esc(r.error ?? 'Invalid request')}</p>`, 400)
   // The consent form only works from the browser that loaded it (nonce cookie), within 10 minutes.
   const nonce = randomId(12)
@@ -330,6 +351,10 @@ export async function token(request: Request) {
     const rt = verify<{ typ: string; jti: string; sub: string; c: string; s: string; aud: string; g: number }>(form.get('refresh_token') ?? '')
     if (rt?.typ !== 'refresh') return oauthError('invalid_grant', 'Invalid or expired refresh token')
     if (form.get('client_id') !== rt.c) return oauthError('invalid_grant', 'client_id is required and must match the token')
+    // RFC 8707: a refresh token keeps the audience it was granted for. A different `resource` is
+    // refused, before the token is spent, as the authorization-code grant does for its own mismatch.
+    const resource = form.get('resource')?.replace(/\/$/, '')
+    if (resource && resource !== rt.aud) return oauthError('invalid_target', 'resource does not match the one this refresh token was granted for')
     // OAuth 2.1 requires rotating refresh tokens for public clients (DCR and CIMD are public):
     // each `jti` works once and a fresh refresh token is issued below
     // (https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations#token-theft).
