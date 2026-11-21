@@ -361,3 +361,47 @@ test('a bet found by its key as not yet accepted, with no receipt to read, is no
   assert.match(res.text, /not accepted yet/)
   assert.equal((await call(c, 'get_bet_status', { quoteId: q.quoteId })).structuredContent!.status, 'pending_acceptance')
 })
+
+// ── 8–10. Cash-out requests: expiry, amounts, the audit ──────────────────────────────────────
+
+test('asking again for a cash out whose request expired unanswered makes a new request, not a dead link', async () => {
+  clock()
+  await customer('c1')
+  const c = await connect({ token: tokenFor('c1') })
+  const bet = await placed(c, ['E1|ml|away'], 5)
+  const offer = (await call(c, 'get_cash_out_offer', { betId: bet.betId })).structuredContent!.offer
+  const first = await call(c, 'cash_out', { betId: bet.betId, offerId: offer.offerId })
+  mock.timers.tick(180_000)
+  const again = await call(c, 'cash_out', { betId: bet.betId, offerId: offer.offerId })
+  assert.equal(again.structuredContent!.status, 'pending_approval', again.content[0].text)
+  assert.notEqual(link(again.structuredContent!.approveUrl).id, link(first.structuredContent!.approveUrl).id)
+  assert.match((await approveOnPage('c1', again.structuredContent!.approveUrl)).text, /Cashed out/)
+})
+
+test('an amount smaller than one penny is refused before the customer is asked, for a cash out and an Auto Cash Out target', async () => {
+  await customer('c2')
+  const c = await connect({ token: tokenFor('c2') })
+  const bet = await placed(c, ['E1|ml|away'], 100)
+  odds.prices['E1|ml|away'] = 3.0
+  const offer = (await call(c, 'get_cash_out_offer', { betId: bet.betId })).structuredContent!.offer
+  const partial = await call(c, 'cash_out', { betId: bet.betId, offerId: offer.offerId, amount: 0.004 })
+  assert.equal(partial.isError, true, partial.content[0].text)
+  assert.match(partial.content[0].text, /£0\.01/)
+  const auto = await call(c, 'set_auto_cash_out', { betId: bet.betId, amount: 0.004 })
+  assert.equal(auto.isError, true, auto.content[0].text)
+  assert.deepEqual((await call(c, 'list_pending_approvals')).structuredContent!.pending, [])
+})
+
+test("the audit records what each cash out paid, not the bet's running total", async () => {
+  await customer('c3')
+  const c = await connect({ token: tokenFor('c3') })
+  const bet = await placed(c, ['E1|ml|away'], 100)
+  odds.prices['E1|ml|away'] = 3.0
+  for (const amount of [1, 1]) {
+    const offer = (await call(c, 'get_cash_out_offer', { betId: bet.betId })).structuredContent!.offer
+    const req = await call(c, 'cash_out', { betId: bet.betId, offerId: offer.offerId, amount })
+    assert.match((await approveOnPage('c3', req.structuredContent!.approveUrl)).text, /£1\.00 to your balance/)
+  }
+  const cashOuts = (await getStore().list<{ action: string; amount?: { minor: number } }>('audit:c3', 50)).filter((e) => e.action === 'cash_out')
+  assert.deepEqual(cashOuts.map((e) => e.amount?.minor), [100, 100])
+})

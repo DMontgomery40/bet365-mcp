@@ -527,6 +527,16 @@ function unresolvedCashOut(req: CashOutRequest, caller: Caller): ToolResult {
   return ok({ status: 'unresolved', kind: req.autoTarget === undefined ? 'cash_out' : 'auto_cash_out', approveUrl: url, message }, message)
 }
 
+/** A cash-out request that expired without the customer's answer, and was never sent to bet365: asking again starts a new one. */
+const lapsed = (r: CashOutRequest) => !r.attempt && (r.status === 'expired' || (r.status === 'pending_approval' && Date.parse(r.expiresAt) <= Date.now()))
+
+/** An amount in the account's currency, refused before the customer is asked when it is less than one minor unit (it would be nothing). */
+function amountOf(major: number, currency: string): Money {
+  const m = moneyFromMajor(major, currency)
+  if (m.minor < 1) throw new Bet365Error('CASH_OUT_UNAVAILABLE', `The amount is less than ${money(1, currency).display}, the smallest amount there is.`)
+  return m
+}
+
 /** Report a cash-out request that is no longer waiting: done, unresolved, or why it didn't happen. */
 function settledCashOut(req: CashOutRequest, caller: Caller): ToolResult | null {
   if (cashOutUnresolved(req)) return unresolvedCashOut(req, caller)
@@ -567,20 +577,22 @@ export const cashOut = defineTool({
     requireSharedStore()
     const bet = await findBet(ctx, caller, args.betId)
     if (!bet) throw new Bet365Error('NOT_FOUND', 'No bet with that id or reference on this account.')
-    const amount = args.amount ? moneyFromMajor(args.amount, bet.stake.currency) : undefined
+    const amount = args.amount ? amountOf(args.amount, bet.stake.currency) : undefined
     const mine = (r: CashOutRequest | null) => (r && r.userId === caller.userId && r.betId === bet.betId && r.autoTarget === undefined ? r : null)
 
     // A request already made for this offer and amount comes first: a retry, or the call returning
     // after the customer approved, must report that request and never look for a fresh offer (the
     // bet may be fully cashed out by now, which is success, not "unavailable"). Found or made under
-    // a lock, so two identical calls at once share one request and one idempotency key.
+    // a lock, so two identical calls at once share one request and one idempotency key. One that
+    // expired unanswered is replaced, as Edit Bet's is: its link could only say "expired".
     const key = `cashout-for:${caller.userId}:${bet.betId}:${args.offerId}:${amount?.minor ?? 'full'}`
     const resumed = resumedRequest(ctx, caller, 'cash_out')
     let req = resumed ? mine(await loadCashOutRequest(resumed)) : null
+    if (req && lapsed(req)) req = null
     req ??= await withLock(key, async () => {
       const existingId = await getStore().get<string>(key)
       const existing = existingId ? mine(await loadCashOutRequest(existingId)) : null
-      if (existing) return existing
+      if (existing && !lapsed(existing)) return existing
       const avail = await availabilityFor(caller, ctx.providers)
       if (!avail.can.cash_out) throw new Bet365Error('JURISDICTION_BLOCKED', avail.reasons.join(' '), { appLink: avail.appLink })
       const seen = await getStore().get<OfferSeen>(offerSeenKey(caller.userId, args.offerId))
@@ -771,7 +783,7 @@ export const setAutoCashOut = defineTool({
     if (!ctx.providers.betting.setAutoCashOut) throw new Bet365Error('CASH_OUT_UNAVAILABLE', 'Auto Cash Out is not available from the connected betting service.')
     const bet = await findBet(ctx, caller, args.betId)
     if (!bet) throw new Bet365Error('NOT_FOUND', 'No bet with that id or reference on this account.')
-    const target = args.amount ? moneyFromMajor(args.amount, bet.stake.currency) : null
+    const target = args.amount ? amountOf(args.amount, bet.stake.currency) : null
     const mine = (r: CashOutRequest | null) => (r && r.userId === caller.userId && r.betId === bet.betId && r.autoTarget !== undefined ? r : null)
     // One request per rule asked for: a retry, or the call returning after approval, reuses it.
     // Found or made under a lock, so two identical calls at once share one request.

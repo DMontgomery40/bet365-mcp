@@ -279,6 +279,6 @@ export async function executeCashOut(req: CashOutRequest, caller: Caller): Promi
   const paid = req.autoTarget !== undefined ? undefined : (req.amount ?? req.attempt?.value)
   await bookkeeping('record a cash out', () => saveCashOutRequest({ ...req, status: 'cashed_out', result: bet, paid }))
   if (req.autoTarget !== undefined) await audit(caller, req.autoTarget ? 'auto_cash_out_set' : 'auto_cash_out_cleared', { requestId: req.id, betId: req.betId, target: req.autoTarget })
-  else await audit(caller, 'cash_out', { requestId: req.id, betId: req.betId, amount: bet.returned })
+  else await audit(caller, 'cash_out', { requestId: req.id, betId: req.betId, amount: paid })
   return bet
 }
