@@ -9,8 +9,8 @@
 //   AUTH_ISSUER               OAuth authorization server. Unset: the built-in development sign-in.
 //   AUTH_SIGNING_SECRET       HMAC secret for development tokens, quote links and request state
 //   CHATGPT_UI_DOMAIN         the dedicated HTTPS origin OpenAI gives ChatGPT cards (`_meta.ui.domain`); unset: none sent
-//   ASSISTANT_MAX_STAKE       per-bet stake cap through assistants, major units (default 1000)
-//   ASSISTANT_DAILY_STAKE     daily total cap through assistants, major units (default 2500)
+//   ASSISTANT_MAX_STAKE       per-bet stake cap through assistants, major units of the account's currency (default 1000)
+//   ASSISTANT_DAILY_STAKE     daily total cap through assistants, major units of the account's currency (default 2500)
 //   RATE_LIMIT_READS_PER_MINUTE    calls to read-only tools per signed-in customer a minute (default 120)
 //   RATE_LIMIT_WRITES_PER_MINUTE   calls to every other tool per signed-in customer a minute (default 20)
 //   ASSISTANT_SUGGESTIONS     on | off | a list of kinds (betting_review,team_news): the occasional offers (see src/suggestions.ts)
@@ -34,14 +34,16 @@ import type { AccountLinks, Providers } from './providers/types'
 const env = (name: string, fallback?: string) => process.env[name]?.trim() || fallback
 
 /**
- * A stake cap from the environment, in minor units. A value that doesn't read as a plain amount
- * ("1,000", "£1000") stops betting with an error; it must never quietly remove the cap.
+ * A stake cap from the environment, in major units of whichever currency the account holds (1000 is
+ * £1,000 for a sterling account and 1,000 pesos for a Chilean one); it is turned into that
+ * currency's minor units where it is applied (src/betting/quote.ts). A value that doesn't read as a
+ * plain amount ("1,000", "£1000") stops betting with an error; it must never quietly remove the cap.
  */
 function stakeCap(name: string, fallback: string): number {
   const raw = env(name, fallback)!
   if (!/^\d+(\.\d{1,2})?$/.test(raw) || !(Number(raw) > 0))
     throw new Error(`${name} must be a plain positive amount such as 1000, with no commas or currency signs (got "${raw}")`)
-  return Math.round(Number(raw) * 100)
+  return Number(raw)
 }
 
 /**
@@ -106,10 +108,12 @@ export const config = {
       throw new Error(`CHATGPT_UI_DOMAIN must be an HTTPS origin such as https://cards.example.com, with no path (got "${raw}")`)
     return url.origin
   },
-  get maxStakeMinor() {
+  /** Major units of the account's currency (`stakeCap`). */
+  get maxStake() {
     return stakeCap('ASSISTANT_MAX_STAKE', '1000')
   },
-  get dailyStakeMinor() {
+  /** Major units of the account's currency (`stakeCap`). */
+  get dailyStake() {
     return stakeCap('ASSISTANT_DAILY_STAKE', '2500')
   },
   /** Rate limits per signed-in customer (see `src/server.ts`). Read-only tools get a larger budget. */
@@ -144,7 +148,7 @@ export const config = {
 /** Settings that would stop the server working properly, for the health check. */
 export function configProblems(): string[] {
   const problems: string[] = []
-  for (const read of [() => config.maxStakeMinor, () => config.dailyStakeMinor, () => config.chatgptUiDomain, () => config.readsPerMinute, () => config.writesPerMinute])
+  for (const read of [() => config.maxStake, () => config.dailyStake, () => config.chatgptUiDomain, () => config.readsPerMinute, () => config.writesPerMinute])
     try {
       read()
     } catch (e) {

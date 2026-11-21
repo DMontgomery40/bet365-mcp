@@ -306,7 +306,7 @@ export async function buildQuote(caller: Caller | null, req: QuoteRequest, p: Pr
       if (sizes.some((k) => k < 2 || k >= legs.length)) throw new Bet365Error('INVALID_COMBINATION', `Round robin sizes must be between 2 and ${legs.length - 1}.`)
       // Counted before anything is priced: twenty legs by tens is 184,756 parlays, far over the ceiling.
       const count = sizes.reduce((n, k) => n + choose(legs.length, k), 0)
-      if (unit.minor * count > config.maxStakeMinor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Through an assistant the most per slip is ${money(config.maxStakeMinor, currency).display}.`)
+      if (unit.minor * count > perSlipCeiling(currency).minor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Through an assistant the most per slip is ${perSlipCeiling(currency).display}.`)
       const r = priceCombos(legs, sizes, unit)
       betCount = r.count
       potentialReturn = r.potentialReturn
@@ -367,7 +367,7 @@ export async function buildQuote(caller: Caller | null, req: QuoteRequest, p: Pr
   // bet365's ceiling for the assistant channel; each customer's own allowance sits under it. The
   // per-slip caps are on the size of the slip, cash or bonus bet alike; the daily budgets, the
   // customer's own limits and the balance count cash only.
-  if (totalStake.minor > config.maxStakeMinor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Through an assistant the most per slip is ${money(config.maxStakeMinor, currency).display}.`)
+  if (totalStake.minor > perSlipCeiling(currency).minor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Through an assistant the most per slip is ${perSlipCeiling(currency).display}.`)
   // The customer's assistant allowance: checked at quote time so the read-back is honest.
   if (caller) {
     // Every check runs whatever this connection may see. An amount goes into what it is told only
@@ -748,6 +748,9 @@ export async function recheckLegs(
   return out
 }
 
+/** bet365's ceiling on one slip through an assistant (ASSISTANT_MAX_STAKE, major units) in this currency. */
+const perSlipCeiling = (currency: string) => moneyFromMajor(config.maxStake, currency)
+
 /**
  * The customer's assistant allowance and bet365's channel ceilings, at the moment money is staked.
  * Every stake an assistant causes goes through this: a new bet, and the re-stake of an edited one.
@@ -760,18 +763,20 @@ export async function assertAllowance(caller: Caller, slip: { stake: Money; inPl
   const { stake } = slip
   if (!a.enabled) throw new Bet365Error('ASSISTANT_STAKE_CAP', 'Betting through assistants is off for this account. The customer can turn it on in bet365.')
   if (a.paused) throw new Bet365Error('ASSISTANT_STAKE_CAP', 'Betting through assistants is paused for this account.')
-  if (stake.minor > config.maxStakeMinor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Through an assistant the most per slip is ${money(config.maxStakeMinor, stake.currency).display}.`)
+  const perSlip = perSlipCeiling(stake.currency)
+  if (stake.minor > perSlip.minor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Through an assistant the most per slip is ${perSlip.display}.`)
   // The allowance's figures are the customer's: `withheld` words them for a connection without account:read.
   const withheld = (message: string) => ({ withheld: { scope: 'account:read', message } satisfies Withheld })
   if (stake.minor > a.perBet.minor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Over the customer's assistant allowance of ${a.perBet.display} a slip.`, withheld("Over the customer's assistant allowance for one slip."))
   if (slip.newMoney !== false) {
     if (stake.minor > a.remainingToday.minor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Over the customer's assistant allowance for today: ${a.remainingToday.display} left of ${a.perDay.display}.`, withheld("Over the customer's assistant allowance for today."))
-    if (a.usedToday.minor + stake.minor > config.dailyStakeMinor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Through an assistant the most per day is ${money(config.dailyStakeMinor, stake.currency).display}.`)
+    const perDay = moneyFromMajor(config.dailyStake, stake.currency)
+    if (a.usedToday.minor + stake.minor > perDay.minor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Through an assistant the most per day is ${perDay.display}.`)
   }
   if (!a.inPlay && slip.inPlay) throw new Bet365Error('ASSISTANT_STAKE_CAP', "The customer's assistant allowance doesn't include in-play bets.")
   if (!a.betTypes.includes(slip.betType)) throw new Bet365Error('ASSISTANT_STAKE_CAP', `The customer's assistant allowance doesn't include ${slip.betType.replace(/_/g, ' ')} bets.`)
   /** The most one slip may stake through an assistant for this customer, in their currency. */
-  return { maxStake: money(Math.min(a.perBet.minor, config.maxStakeMinor), stake.currency) }
+  return { maxStake: money(Math.min(a.perBet.minor, perSlip.minor), stake.currency) }
 }
 
 /**

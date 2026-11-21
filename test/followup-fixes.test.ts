@@ -4,9 +4,13 @@
 // re-checks its legs leaves the bet waiting.
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { loadQuote } from '../src/betting/quote'
+import { assertAllowance, loadQuote } from '../src/betting/quote'
 import { loadCashOutRequest } from '../src/betting/confirm'
-import type { BettingProvider, Caller } from '../src/providers/types'
+import { loadEditRequest } from '../src/betting/edit'
+import { CURRENCIES, majorOf, minorDigits, money, moneyFromMajor } from '../src/canonical/price'
+import { money as mapMoney } from '../src/canonical/map'
+import { JURISDICTIONS } from '../src/jurisdiction'
+import type { BettingProvider, Caller, Providers } from '../src/providers/types'
 import { approveOnPage, call, connect, customer, install, link, odds, placed, quoteAndRequest, reset, sandbox, tokenFor } from './helpers'
 
 beforeEach(() => {
@@ -63,6 +67,7 @@ function ruleCalls(real: InstanceType<typeof sandbox.SandboxBetting>, front: Bet
 }
 const owner = (userId: string): Caller => ({ userId, scopes: [], host: 't' })
 const requestOf = async (url: string) => (await loadCashOutRequest(link(url).id))!
+const loadEditRequestFor = async (url: string) => (await loadEditRequest(link(url).id))!
 
 test('an Auto Cash Out change whose answer was lost is never set again over a removal approved since', async () => {
   await customer('a1')
@@ -118,4 +123,66 @@ test('an Auto Cash Out change whose answer was lost is recorded set when the bet
   assert.equal(calls.n, 1, 'recovered by reading the bet: the rule was set once, by the call whose answer was lost')
   assert.equal((await requestOf(set.structuredContent!.approveUrl)).status, 'cashed_out', 'recorded as done')
   assert.equal((await real.getBet(owner('a2'), bet.betId))!.autoCashOutAt?.minor, 15_000)
+})
+
+// ── Money in each currency's own minor unit ──────────────────────────────────────────────────
+
+test('every currency in the jurisdiction matrix has its ISO 4217 minor unit: whole pesos in Chile, cents and pence elsewhere', () => {
+  const currencies = [...new Set(JURISDICTIONS.map((j) => j.currency))].sort()
+  assert.ok(currencies.length > 5, currencies.join())
+  assert.deepEqual(currencies.filter((cur) => !CURRENCIES.includes(cur)), [], 'every currency an account can hold has a minor unit')
+  for (const cur of currencies) {
+    const digits = cur === 'CLP' ? 0 : 2 // ISO 4217; Intl reports 0 for COP and HUF, where ISO says 2
+    assert.equal(minorDigits(cur), digits, cur)
+    const ten = moneyFromMajor(10.5, cur)
+    assert.equal(ten.minor, digits ? 1050 : 11, cur)
+    assert.equal(majorOf(money(1000, cur)), digits ? 10 : 1000, cur)
+    assert.equal((mapMoney(cur)('10.50', {}) as typeof ten).minor, ten.minor, `${cur} through the mapping helper`)
+  }
+  assert.equal(money(1000, 'CLP').display, 'CLP 1,000')
+  assert.equal(money(-123456, 'CLP').display, '-CLP 123,456')
+  assert.equal(money(1000, 'COP').display, 'COP 10.00')
+  assert.equal(money(123456, 'GBP').display, '£1,234.56')
+  assert.equal(money(-5, 'USD').display, '-$0.05')
+  assert.throws(() => money(100, 'XYZ'), /XYZ/)
+  assert.throws(() => moneyFromMajor(1, 'ZZZ'), /ZZZ/)
+})
+
+test("the assistant channel's stake ceilings are in the account currency's major units, whatever its minor unit", async () => {
+  const allowance = { enabled: true, paused: false, perBet: money(10_000_000, 'CLP'), perDay: money(10_000_000, 'CLP'), remainingToday: money(10_000_000, 'CLP'), usedToday: money(0, 'CLP'), inPlay: true, betTypes: ['single'] }
+  const p = { account: { getAssistantAllowance: async () => allowance } } as unknown as Providers
+  const slip = (minor: number) => ({ stake: money(minor, 'CLP'), inPlay: false, betType: 'single' as const })
+  const caller = owner('cl')
+  // ASSISTANT_MAX_STAKE (1000) and ASSISTANT_DAILY_STAKE (2500) are pesos here, not hundredths of one.
+  assert.equal((await assertAllowance(caller, slip(1000), p)).maxStake.display, 'CLP 1,000')
+  await assert.rejects(assertAllowance(caller, slip(1001), p), /most per slip is CLP 1,000\./)
+  allowance.usedToday = money(2000, 'CLP')
+  await assert.rejects(assertAllowance(caller, slip(501), p), /most per day is CLP 2,500\./)
+})
+
+test('a Chilean peso account end to end: the slip ceiling is in pesos, and an edit prices its value in pesos', async () => {
+  process.env.JURISDICTION_OVERRIDES = JSON.stringify({ CL: { view_account: 'yes', place_pre_match: 'yes', place_in_play: 'yes', cash_out: 'yes', promotions: 'yes' } })
+  try {
+    const { front } = controlled()
+    const stakes: number[] = []
+    front.priceSlip = async (_c, req) => {
+      stakes.push(req.stake)
+      return {}
+    }
+    await customer('cl1', 'CL', { enabled: true, perBetMinor: 1_000_000, perDayMinor: 1_000_000 })
+    const c = await connect({ token: tokenFor('cl1') })
+    const over = await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E1|ml|away' }], stake: 1500 })
+    assert.equal(over.isError, true)
+    assert.match(over.content[0].text, /most per slip is CLP 1,000\./)
+
+    const bet = await placed(c, ['E1|ml|away', 'E2|ml|away', 'E3|ml|home'], 500)
+    assert.equal(bet.stake.display, 'CLP 500')
+    const edit = await call(c, 'edit_bet', { betId: bet.betId, removeSelectionIds: ['E3|ml|home'] })
+    assert.equal(edit.structuredContent!.status, 'pending_approval', edit.content[0].text)
+    const value = (await loadEditRequestFor(edit.structuredContent!.approveUrl)).offerAmount
+    assert.equal(value.currency, 'CLP')
+    assert.equal(stakes.at(-1), value.minor, `the edit was priced at ${stakes.at(-1)} pesos; its value is ${value.display}`)
+  } finally {
+    delete process.env.JURISDICTION_OVERRIDES
+  }
 })

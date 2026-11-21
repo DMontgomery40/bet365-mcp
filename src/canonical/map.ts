@@ -11,7 +11,7 @@
 // Paths use dots and [n]; a spec value can also be a function of the whole source. The result is
 // validated against the canonical schema, so a wrong mapping fails loudly at the field it broke.
 import type * as z from 'zod'
-import { money as mkMoney, price, priceFromAmerican, priceFromFractional } from './price'
+import { money as mkMoney, moneyFromMajor, price, priceFromAmerican, priceFromFractional } from './price'
 import type { Money, Price } from './schemas'
 
 type Src = Record<string, unknown>
@@ -57,10 +57,10 @@ export const money =
   (currency: string): Transform =>
   (v, src) => {
     const code = /^[A-Z]{3}$/.test(currency) ? currency : String(get(src, currency))
-    return mkMoney(Math.round(Number(v) * 100), code) satisfies Money
+    return moneyFromMajor(Number(v), code) satisfies Money
   }
 
-/** Already in minor units (cents) → Money. */
+/** Already in minor units of the currency (cents, pence; whole pesos for CLP) → Money. */
 export const minorMoney =
   (currency: string): Transform =>
   (v, src) =>

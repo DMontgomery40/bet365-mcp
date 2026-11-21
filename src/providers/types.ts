@@ -3,6 +3,10 @@
 //   dev-feed  configured development odds feed
 //   sandbox   a development account and bet ledger, so every tool works end to end
 //   internal  bet365's own services: stubs that throw NOT_WIRED, with the mapping to fill in
+//
+// Every `Money` in and out is `minor` integer ISO 4217 minor units of its `currency`: pence for GBP,
+// cents for EUR, whole pesos for CLP (no minor unit). src/canonical/price.ts (`minorDigits`) has the
+// digits for each currency an account can hold, and throws on one it doesn't know.
 import type {
   ActivitySummary, Alert, AlertEvent, AlertKind, Boost, Meeting, PricePoint, Race, Transaction, OddsFormat,
   Account, AssistantAllowance, Balance, Bet, BetType, BonusBet, CashOutOffer, Event, Market, MarketType, Money, Price,

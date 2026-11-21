@@ -4,7 +4,7 @@
 // a cash out that succeeds followed by a re-stake that fails would leave the customer with neither.
 // Approved on bet365 like any bet, and held to the same limits as one.
 import { Bet365Error, isBet365Error } from '../canonical/errors'
-import { money } from '../canonical/price'
+import { majorOf, money } from '../canonical/price'
 import type { Bet, BetType, Money, QuotedLeg } from '../canonical/schemas'
 import { getProviders } from '../config'
 import { getStore, withLock } from '../store'
@@ -107,7 +107,7 @@ export async function checkEdit(caller: Caller, kept: QuotedLeg[], value: Money,
   const maxValue = money(Math.min(maxStake.minor, ...left), value.currency)
   let expectedReturn: Money
   try {
-    expectedReturn = (await priceOneBet(caller, { betType, legs: legs.map((l) => ({ selectionId: l.selectionId })), stake: value.minor / 100 }, resolved, value, p)).potentialReturn
+    expectedReturn = (await priceOneBet(caller, { betType, legs: legs.map((l) => ({ selectionId: l.selectionId })), stake: majorOf(value) }, resolved, value, p)).potentialReturn
   } catch (e) {
     if (isBet365Error(e) && e.code === 'NOT_PRICED_BY_PROVIDER') throw new Bet365Error('NOT_PRICED_BY_PROVIDER', `The legs kept can't be priced here, so this bet can't be edited here: ${e.message} The customer can edit it in bet365.`)
     throw e

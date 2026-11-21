@@ -1,6 +1,6 @@
 // Price and money arithmetic. A price is exact in one of its three formats (`Price.exact`): payouts
 // are calculated from that format with integer arithmetic, and the other two are rounded for
-// display. Money is integer minor units, so payouts never drift by a cent.
+// display. Money is integer minor units of its currency (ISO 4217), so payouts never drift by a cent.
 import type { Money, OddsFormat, Price } from './schemas'
 
 const round = (n: number, dp: number) => Math.round(n * 10 ** dp) / 10 ** dp
@@ -185,19 +185,44 @@ export const parlayDecimal = (legs: Price[]) => toNumber(product(legs))
 
 // ── Money ────────────────────────────────────────────────────────────────────
 
+/**
+ * ISO 4217 minor-unit digits (the standard's "minor unit" column) for every currency an account
+ * can hold here: those of src/jurisdiction/data.ts. Not `Intl.NumberFormat`, whose display digits
+ * differ from ISO's (it gives 0 for COP and HUF, where ISO 4217 gives 2). A currency missing here
+ * throws rather than being assumed to have two: add it with its ISO digits.
+ */
+const MINOR_DIGITS: Record<string, number> = { ARS: 2, AUD: 2, BRL: 2, CAD: 2, CLP: 0, COP: 2, DKK: 2, EUR: 2, GBP: 2, MXN: 2, NZD: 2, PEN: 2, SEK: 2, USD: 2 }
+/** The currencies `money` accepts. */
+export const CURRENCIES = Object.keys(MINOR_DIGITS)
+
+/** How many digits of a currency's amounts are minor units (2 for GBP's pence, 0 for CLP). */
+export function minorDigits(currency: string): number {
+  const d = Object.hasOwn(MINOR_DIGITS, currency) ? MINOR_DIGITS[currency] : undefined
+  if (d === undefined) throw new RangeError(`no ISO 4217 minor unit is known for currency ${JSON.stringify(currency)}`)
+  return d
+}
+
 const SYMBOL: Record<string, string> = { USD: '$', CAD: 'CA$', GBP: '£', EUR: '€', AUD: 'A$', MXN: 'MX$' }
 
+/** An amount in integer minor units of its currency (ISO 4217): pence for GBP, whole pesos for CLP. */
 export function money(minor: number, currency: string): Money {
   // Safe integers only: a total added up past MAX_SAFE_INTEGER (several returns on one slip) is no longer exact.
   if (Math.abs(minor) > Number.MAX_SAFE_INTEGER) throw new AmountTooLargeError(`money must be no larger than ${Number.MAX_SAFE_INTEGER} minor units, got ${minor}`)
   if (!Number.isInteger(minor)) throw new RangeError(`money must be integer minor units, got ${minor}`)
+  const digits = minorDigits(currency)
   const sign = minor < 0 ? '-' : ''
   const abs = Math.abs(minor)
-  const whole = Math.floor(abs / 100).toLocaleString('en-US')
-  return { minor, currency, display: `${sign}${SYMBOL[currency] ?? currency + ' '}${whole}.${String(abs % 100).padStart(2, '0')}` }
+  const unit = 10 ** digits
+  const whole = Math.floor(abs / unit).toLocaleString('en-US')
+  const fraction = digits ? `.${String(abs % unit).padStart(digits, '0')}` : ''
+  return { minor, currency, display: `${sign}${SYMBOL[currency] ?? currency + ' '}${whole}${fraction}` }
 }
 
-export const moneyFromMajor = (major: number, currency: string) => money(Math.round(major * 100), currency)
+/** An amount given in major units (10.5 pounds, 1000 pesos), rounded to its currency's minor unit. */
+export const moneyFromMajor = (major: number, currency: string) => money(Math.round(major * 10 ** minorDigits(currency)), currency)
+
+/** An amount in major units, as a customer or bet365's slip service states a stake. */
+export const majorOf = (m: Money) => m.minor / 10 ** minorDigits(m.currency)
 
 export const addMoney = (a: Money, b: Money) => {
   if (a.currency !== b.currency) throw new Error(`currency mismatch: ${a.currency} vs ${b.currency}`)
