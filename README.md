@@ -28,6 +28,13 @@ The development sandbox demonstrates these flows with synthetic accounts. There 
 | `app/` | Prototype website and HTTP routes (`/mcp`, `/mcp/{claude,chatgpt,grok}`, OAuth, development approval pages) |
 | `docs/` | The wiring guide and the research behind every decision |
 
+## Two guides
+
+Both are single self-contained HTML files (no network requests), served by the site and readable straight from disk:
+
+- `public/briefing/overview.html` (`/briefing/overview.html`): the briefing for product, trading, marketing, compliance, legal, customer service and leadership. Why it is MCP, what a customer can and cannot do, the rules it keeps, and the decisions it needs.
+- `public/briefing/engineering.html` (`/briefing/engineering.html`): the engineering guide. MCP as this server uses it, the request and money paths, sign-in, the per-host profiles, cards, the provider seams, every tool and setting, and the rules with the tests that hold them. Its reference tables are generated from the code: run `npm run guides` after changing tools, scopes, error codes or platform profiles.
+
 ## Endpoints
 
 | Path | For | Notes |

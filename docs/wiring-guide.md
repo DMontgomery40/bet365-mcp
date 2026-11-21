@@ -26,7 +26,7 @@ before wiring them produces `NOT_WIRED` errors.
 
 ## 2. Map responses with the canonical table
 
-Every canonical field is listed in the field table: the website's Wiring kit section, generated from
+Every canonical field is listed in the field table: the website's Canonical fields section, generated from
 `src/canonical/fields.ts`. Each row gives the field's type, the names it goes by elsewhere, and our
 source-specific bet365 name where there is evidence, plus its source and context:
 

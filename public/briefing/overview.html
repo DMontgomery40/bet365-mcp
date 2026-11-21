@@ -1,0 +1,1406 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bet365 in AI assistants: briefing</title>
+<meta name="description" content="Briefing for bet365 teams on the MCP prototype that lets a customer use their bet365 account from inside Claude, ChatGPT or Grok.">
+<meta name="color-scheme" content="light dark">
+<script>try{var t=localStorage.getItem('bet365-briefing-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<style>
+:root{
+  --bg:#f9f9f9;--paper:#ffffff;--ink:#282828;--muted:#52635a;--line:#d9e4dd;--soft:#f0f0f0;
+  --green:#126e51;--on-green:#ffffff;--on-green-soft:#e4f0e8;
+  --hero:#126e51;--hero-top:#158561;--hero-ink:#ffffff;--hero-soft:#e4f0e8;
+  --accent:#48dbac;--focus:#126e51;
+  --ok:#17754e;--ok-bg:#e6f3ec;--warn:#8f5c12;--warn-bg:#f8eedf;--no:#b3362c;--no-bg:#f9e7e5;--info:#2f5d8a;--info-bg:#e7eef6;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1714;--paper:#16211c;--ink:#e6eee9;--muted:#a3b5ab;--line:#2b3b33;--soft:#1d2a24;
+    --green:#5fd3a9;--on-green:#0f1714;--on-green-soft:#173a2d;
+    --hero:#0d3a2c;--hero-top:#126e51;--hero-ink:#ffffff;--hero-soft:#cfe3d7;
+    --accent:#48dbac;--focus:#48dbac;
+    --ok:#6dd3a3;--ok-bg:#16352a;--warn:#e3a857;--warn-bg:#3a2c16;--no:#f28b82;--no-bg:#3d1f1c;--info:#8db8e8;--info-bg:#1a2a3d;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1714;--paper:#16211c;--ink:#e6eee9;--muted:#a3b5ab;--line:#2b3b33;--soft:#1d2a24;
+  --green:#5fd3a9;--on-green:#0f1714;--on-green-soft:#173a2d;
+  --hero:#0d3a2c;--hero-top:#126e51;--hero-ink:#ffffff;--hero-soft:#cfe3d7;
+  --accent:#48dbac;--focus:#48dbac;
+  --ok:#6dd3a3;--ok-bg:#16352a;--warn:#e3a857;--warn-bg:#3a2c16;--no:#f28b82;--no-bg:#3d1f1c;--info:#8db8e8;--info-bg:#1a2a3d;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;overflow-wrap:break-word}
+a{color:var(--green);text-underline-offset:2px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px;border-radius:3px}
+p{margin:0 0 12px}
+ul,ol{margin:0 0 12px;padding-left:22px}
+li{margin:0 0 6px}
+h1,h2,h3,h4{line-height:1.2;letter-spacing:-.015em}
+h3{font-size:18px;margin:0 0 8px}
+h4{font-size:15px;margin:16px 0 6px}
+code{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--soft);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+q{quotes:"\201C" "\201D" "\2018" "\2019"}
+.visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.skip{position:absolute;left:12px;top:-80px;z-index:50;background:var(--paper);color:var(--green);padding:10px 14px;border:2px solid var(--green);border-radius:6px;font-weight:700}
+.skip:focus{top:10px}
+.ico{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-4px}
+.ico-sm{width:16px;height:16px;vertical-align:-3px}
+.ico-lg{width:34px;height:34px}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+.muted{color:var(--muted)}
+.small{font-size:14px}
+.src{font-size:13px;color:var(--muted);margin-top:10px}
+
+/* Top bar */
+.topbar{position:sticky;top:0;z-index:30;background:var(--paper);border-bottom:1px solid var(--line)}
+.topbar-inner{max-width:1240px;margin:0 auto;padding:8px 24px;display:flex;align-items:center;gap:8px;min-height:58px}
+.brand{font-weight:700;margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.brand span{color:var(--muted);font-weight:500}
+.btn{display:inline-flex;align-items:center;gap:7px;font:inherit;font-size:14px;font-weight:650;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:7px;padding:7px 11px;min-height:42px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--green)}
+.btn[aria-pressed="true"]{background:var(--ok-bg);border-color:var(--ok)}
+.jump{position:relative}
+.jump>summary{list-style:none}
+.jump>summary::-webkit-details-marker{display:none}
+.jump-panel{position:fixed;right:16px;top:66px;width:min(340px,calc(100vw - 32px));max-height:calc(100vh - 84px);overflow:auto;background:var(--paper);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:8px;z-index:40}
+.jump-panel ol{list-style:none;margin:0;padding:0}
+.jump-panel li{margin:0}
+.jump-panel a{display:flex;gap:10px;padding:9px 10px;border-radius:6px;text-decoration:none;color:var(--ink);font-weight:600;font-size:15px}
+.jump-panel a:hover{background:var(--soft)}
+.jump-panel a[aria-current="true"]{background:var(--ok-bg);color:var(--ok)}
+.nav-num{display:inline-block;min-width:20px;color:var(--muted);font-variant-numeric:tabular-nums;font-weight:600}
+
+/* Hero */
+.hero{background:var(--hero);color:var(--hero-ink);border-top:7px solid var(--hero-top)}
+.shell{max-width:1240px;margin:0 auto;padding:0 24px}
+.hero .shell{padding-top:38px;padding-bottom:38px}
+.eyebrow{margin:0;font-size:13px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--hero-soft)}
+.hero h1{font-size:clamp(32px,5vw,52px);line-height:1.06;letter-spacing:-.035em;margin:12px 0 16px;max-width:20ch}
+.hero .lede{font-size:clamp(17px,1.9vw,19.5px);color:var(--hero-soft);max-width:68ch;margin:0}
+.hero-status{margin:24px 0 0;max-width:84ch;background:rgba(0,0,0,.2);border-left:5px solid var(--accent);border-radius:0 8px 8px 0;padding:13px 17px;font-size:16px}
+.hero-status strong{color:#fff}
+.hero-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:28px 0 0;padding:0;list-style:none;border-top:1px solid rgba(255,255,255,.3)}
+.hero-stats li{margin:0;padding:16px 18px 0 0}
+.hero-stats strong{display:block;font-size:clamp(32px,4vw,42px);line-height:1;color:var(--accent);letter-spacing:-.02em}
+.hero-stats span{display:block;margin-top:7px;font-size:14px;color:var(--hero-soft);max-width:24ch}
+.hero-for{margin:24px 0 0;font-size:15px;color:var(--hero-soft);max-width:84ch}
+.hero-for a{color:#fff}
+
+/* Layout */
+.layout{display:block}
+.side{display:none}
+.side-title{font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
+.side ol{list-style:none;margin:0;padding:0;border-left:2px solid var(--line)}
+.side li{margin:0}
+.side a{display:flex;gap:8px;padding:7px 10px 7px 14px;margin-left:-2px;border-left:2px solid transparent;color:var(--ink);text-decoration:none;font-size:14.5px;line-height:1.35}
+.side a:hover{color:var(--green)}
+.side a[aria-current="true"]{border-left-color:var(--green);color:var(--green);font-weight:700}
+.side a[aria-current="true"] .nav-num{color:var(--green)}
+.side-actions{margin-top:18px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+@media (min-width:1080px){
+  .layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:44px}
+  .side{display:block;position:sticky;top:74px;align-self:start;max-height:calc(100vh - 90px);overflow:auto;padding:30px 4px 24px 0}
+  .jump{display:none}
+}
+main{min-width:0}
+main>section{padding:52px 0 20px;scroll-margin-top:72px;border-top:1px solid var(--line)}
+main>section:first-child{border-top:0}
+.kicker{margin:0 0 6px;font-size:13px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+main h2{font-size:clamp(26px,3.2vw,34px);line-height:1.12;letter-spacing:-.025em;margin:0 0 12px}
+.takeaway{font-size:clamp(19px,2.2vw,24px);line-height:1.38;font-weight:550;max-width:62ch;margin:0 0 24px;color:var(--ink)}
+.intro{max-width:74ch}
+
+/* Expanders */
+details.more{margin:16px 0 0;border:1px solid var(--line);border-radius:9px;background:var(--paper)}
+details.more>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:10px 14px;min-height:46px;font-weight:650;color:var(--green)}
+details.more>summary::-webkit-details-marker{display:none}
+details.more>summary .chev{transition:transform .15s ease}
+details.more[open]>summary .chev{transform:rotate(180deg)}
+details.more>summary:hover{text-decoration:underline}
+.more-body{padding:14px 18px 6px;border-top:1px solid var(--line)}
+.more-body>*:last-child{margin-bottom:12px}
+.tile details.more{margin-top:12px;border-radius:7px;background:transparent}
+.tile details.more>summary{padding:7px 10px;min-height:40px;font-size:14.5px}
+.tile .more-body{padding:10px 12px 2px;font-size:14.5px}
+
+/* Tiles and grids */
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,255px),1fr));margin:0;padding:0;list-style:none}
+.grid>li{margin:0}
+.grid-2{display:grid;gap:16px;grid-template-columns:1fr}
+@media (min-width:720px){.grid-2{grid-template-columns:1fr 1fr}}
+.tile{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:16px 18px;min-width:0}
+.tile h3{display:flex;gap:9px;align-items:flex-start;font-size:17px}
+.tile h3 .ico{color:var(--green);margin-top:1px}
+.tile p:last-child{margin-bottom:0}
+.lbl{display:block;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
+.says{font-style:italic}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:650;padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:var(--soft);color:var(--ink);white-space:nowrap}
+.pill .ico{width:14px;height:14px;vertical-align:-2px}
+.legend{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 16px;font-size:14px;color:var(--muted)}
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700;padding:3px 10px;border-radius:999px;border:1.5px solid currentColor;line-height:1.35;white-space:nowrap}
+.chip .ico{width:14px;height:14px;vertical-align:-2px}
+.chip-tested{color:var(--ok);background:var(--ok-bg)}
+.chip-off{color:var(--warn);background:var(--warn-bg)}
+.chip-needs{color:var(--info);background:var(--info-bg)}
+.chip-not{color:var(--muted);background:transparent;border-style:dashed}
+.stat{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.stat strong{display:block;font-size:30px;line-height:1.05;color:var(--green);letter-spacing:-.02em}
+.stat span{display:block;font-size:14px;margin-top:6px}
+
+/* Callouts */
+.callout{background:var(--paper);border:1px solid var(--line);border-left:5px solid var(--green);border-radius:0 9px 9px 0;padding:14px 18px}
+.callout p:last-child{margin-bottom:0}
+.callout-mcp{background:var(--soft);border-left-color:var(--accent)}
+.callout-mcp .big{font-size:18px;font-weight:650;margin-bottom:8px}
+.lock-note{display:flex;gap:16px;align-items:flex-start;margin:22px 0 0;background:var(--no-bg);border:2px solid var(--no);border-radius:12px;padding:18px 20px;color:var(--ink)}
+.lock-note .ico-lg{color:var(--no)}
+.lock-note .big{font-size:clamp(20px,2.4vw,25px);font-weight:750;line-height:1.25;margin:0 0 6px;color:var(--ink)}
+.lock-note p:last-child{margin:0}
+
+/* Comparison figures */
+.compare{display:grid;gap:16px;grid-template-columns:1fr;margin:0 0 22px}
+@media (min-width:720px){.compare{grid-template-columns:1fr 1fr}}
+.panel{margin:0;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:16px 18px;min-width:0}
+.panel.good{border:2px solid var(--green)}
+.panel figcaption{font-weight:750;font-size:17px;margin:0 0 10px;display:flex;gap:8px;align-items:center}
+.panel svg.diagram{display:block;width:100%;max-width:340px;height:auto;margin:0 auto 12px}
+.hub{margin:24px 0 0;display:grid;gap:18px;grid-template-columns:1fr;align-items:center}
+@media (min-width:860px){.hub{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.hub svg{display:block;width:100%;max-width:420px;height:auto;margin:0 auto}
+.d-box{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
+.d-box-soft{fill:var(--soft);stroke:var(--muted);stroke-width:1.5;stroke-dasharray:6 5}
+.d-box-strong{fill:var(--green);stroke:var(--green);stroke-width:1.5}
+.d-box-hi{fill:var(--ok-bg);stroke:var(--ok);stroke-width:1.5}
+.d-t{fill:var(--ink);font-size:15px;font-weight:700}
+.d-s{fill:var(--muted);font-size:12.5px}
+.d-t-inv{fill:var(--on-green);font-size:15px;font-weight:700}
+.d-s-inv{fill:var(--on-green);font-size:12.5px;opacity:.92}
+.d-line{stroke:var(--muted);stroke-width:2;fill:none}
+.d-dash{stroke-dasharray:5 5}
+.d-head{fill:var(--muted)}
+
+/* Lists with icons */
+.icon-list{list-style:none;margin:0;padding:0}
+.icon-list li{display:flex;gap:9px;align-items:flex-start;margin:0 0 8px}
+.icon-list li .ico{margin-top:2px}
+.yes .ico{color:var(--ok)}
+.no .ico{color:var(--no)}
+
+/* Argument steps */
+.argue{counter-reset:arg;display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));list-style:none;margin:22px 0 0;padding:0}
+.argue li{margin:0;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:16px 18px 14px;position:relative}
+.argue h3{font-size:17px;display:flex;gap:10px;align-items:baseline}
+.argue h3::before{counter-increment:arg;content:counter(arg);flex:none;display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--green);color:var(--on-green);font-size:14px}
+.argue p{font-size:15px}
+
+/* Step flow */
+.flow{display:grid;gap:16px;grid-template-columns:1fr;margin:0}
+.zone{border:1.5px dashed var(--line);border-radius:12px;padding:14px;background:transparent;min-width:0}
+.zone-b365{border:2px solid var(--green);background:var(--paper)}
+.zone-label{display:flex;gap:8px;align-items:center;margin:0 0 12px;font-size:13px;font-weight:750;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.zone-b365 .zone-label{color:var(--green)}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr))}
+.step{margin:0;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:14px 14px 12px;min-width:0}
+.zone-b365 .step{background:var(--bg)}
+.step-top{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.num{flex:none;display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--soft);color:var(--ink);font-weight:800;font-size:15px;border:1.5px solid var(--line)}
+.step h3{margin:0;font-size:16.5px}
+.step .ico{color:var(--green);margin-left:auto}
+.step p{font-size:14.5px;margin:0 0 6px}
+.step .quote{font-style:italic;color:var(--muted)}
+.step-approve{border:2px solid var(--green)}
+.step-approve .num{background:var(--green);color:var(--on-green);border-color:var(--green)}
+.only{display:inline-flex;align-items:center;gap:6px;margin-top:6px!important;font-size:12.5px!important;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--green)}
+@media (min-width:1200px){
+  .flow{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+  .zone-chat .steps{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .zone-b365 .steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* Can / never */
+.cannot{display:grid;gap:16px;grid-template-columns:1fr}
+@media (min-width:760px){.cannot{grid-template-columns:1fr 1fr}}
+.col{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+.col h3{display:flex;gap:10px;align-items:center;font-size:18px;margin-bottom:4px}
+.col .sub{font-size:14px;color:var(--muted);margin-bottom:14px}
+.col-can{border-top:5px solid var(--ok)}
+.col-can h3 .ico{color:var(--ok)}
+.col-never{border-top:5px solid var(--no)}
+.col-never h3 .ico{color:var(--no)}
+
+/* Rules */
+.rule{display:flex;flex-direction:column}
+.rule .enf{margin-top:auto;padding-top:10px;border-top:1px dashed var(--line);font-size:14px}
+.rule .enf b{color:var(--green)}
+.rule h3 .ico{color:var(--green)}
+
+/* Tables */
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+.scroll:focus-visible{outline-offset:2px}
+table{border-collapse:collapse;width:100%;min-width:780px;font-size:14.5px}
+th,td{padding:12px 14px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+thead th{background:var(--soft);font-size:15px}
+tbody th{width:160px;background:var(--paper);font-size:14px;position:sticky;left:0;z-index:1;border-right:1px solid var(--line)}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+td p{margin:0 0 6px}
+td p:last-child{margin:0}
+.t-simple{min-width:560px}
+.t-simple tbody th{width:auto;position:static;border-right:0}
+.t-simple td,.t-simple th{font-size:14.5px}
+
+/* Status board */
+.board{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.board .col{padding:16px 16px 8px}
+.board .col h3{font-size:16px;margin:0 0 12px}
+.board ul{list-style:none;margin:0;padding:0}
+.board li{font-size:14.5px;padding:8px 0;border-top:1px solid var(--line);margin:0}
+.board li:first-child{border-top:0}
+
+/* Decisions */
+.dgroup{margin:0 0 28px}
+.dgroup>h3{display:flex;gap:10px;align-items:center;font-size:19px;margin:0 0 12px}
+.dgroup>h3 .ico{color:var(--green)}
+.dlist{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));list-style:none;margin:0;padding:0}
+.dlist>li{margin:0}
+.dq{font-weight:650;margin:0 0 8px}
+.ddef{font-size:14.5px;margin:0;padding-top:8px;border-top:1px dashed var(--line)}
+.ddef .lbl{color:var(--warn)}
+
+/* Glossary */
+.gloss{display:grid;grid-template-columns:1fr;gap:0;margin:0;border-top:1px solid var(--line)}
+.gloss div{padding:14px 0;border-bottom:1px solid var(--line)}
+@media (min-width:760px){.gloss div{display:grid;grid-template-columns:200px minmax(0,1fr);gap:20px}}
+.gloss dt{font-weight:750}
+.gloss dd{margin:0}
+
+/* Footer */
+.foot{margin-top:40px;border-top:1px solid var(--line);background:var(--paper)}
+.foot .shell{padding-top:24px;padding-bottom:40px}
+.foot p{margin:0 0 8px;max-width:80ch}
+
+@media (max-width:760px){
+  .shell,.topbar-inner{padding-left:16px;padding-right:16px}
+  .hero .shell{padding-top:26px;padding-bottom:28px}
+  .hero-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hero-stats li{padding:14px 12px 4px 0}
+  main>section{padding-top:40px}
+  .lock-note{flex-direction:column;gap:8px}
+}
+@media (max-width:560px){
+  .brand{display:none}
+  .topbar-inner{justify-content:flex-end}
+}
+@media (max-width:420px){
+  .btn .t-opt{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .btn{padding:7px 10px}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{transition:none!important;animation:none!important}
+}
+@media print{
+  :root,:root[data-theme="dark"]{
+    --bg:#ffffff;--paper:#ffffff;--ink:#000000;--muted:#3d4a43;--line:#b9c7bf;--soft:#f2f2f2;
+    --green:#0d5a42;--on-green:#ffffff;--hero:#ffffff;--hero-top:#126e51;--hero-ink:#000000;--hero-soft:#222222;--accent:#0d5a42;
+    --ok:#0f5e3e;--ok-bg:#ffffff;--warn:#6e460c;--warn-bg:#ffffff;--no:#8f2a22;--no-bg:#ffffff;--info:#23476a;--info-bg:#ffffff;
+    color-scheme:light;
+  }
+  body{font-size:11.5pt}
+  .topbar,.side,.jump,.skip,.side-actions{display:none!important}
+  .layout{display:block}
+  .hero{border-top:4px solid #126e51}
+  .hero-status{background:#fff;border-left-color:#126e51}
+  .hero-status strong,.hero-for a{color:#000}
+  details.more>summary .chev{display:none}
+  details.more>summary{color:#000}
+  details::details-content{content-visibility:visible}
+  main>section{break-inside:auto;padding-top:24px}
+  .tile,.step,.callout,.col,.stat,.argue li,.panel,.lock-note,.dlist>li{break-inside:avoid}
+  .scroll{overflow:visible}
+  table{min-width:0}
+  tbody th{position:static}
+  a{color:#000}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <title>Icon set</title>
+  <desc>Line icons used across this page.</desc>
+  <symbol id="i-check" viewBox="0 0 24 24"><title>Yes</title><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-cross" viewBox="0 0 24 24"><title>No</title><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><title>Open</title><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><title>Lock</title><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><title>Open access</title><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><title>Customer</title><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><title>Chat</title><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></symbol>
+  <symbol id="i-odds" viewBox="0 0 24 24"><title>Odds</title><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></symbol>
+  <symbol id="i-slip" viewBox="0 0 24 24"><title>Bet slip</title><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><title>Send</title><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></symbol>
+  <symbol id="i-cash" viewBox="0 0 24 24"><title>Cash out</title><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><title>History</title><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-bars" viewBox="0 0 24 24"><title>Review</title><path d="M3 21h18"/><path d="M6 17v-6M11 17V5M16 17v-4"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><title>Alert</title><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><title>Promotion</title><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><title>Safer gambling</title><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><title>Jurisdiction</title><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><title>Location</title><path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+  <symbol id="i-hourglass" viewBox="0 0 24 24"><title>Time-out</title><path d="M6 2h12M6 22h12M7 2v4l5 6 5-6V2M7 22v-4l5-6 5 6v4"/></symbol>
+  <symbol id="i-ban" viewBox="0 0 24 24"><title>Stopped</title><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><title>Document</title><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><title>Dark theme</title><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><title>Expand</title><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><title>Needs bet365</title><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
+  <symbol id="i-toggle" viewBox="0 0 24 24"><title>Switched off</title><rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="7" cy="12" r="2.5"/></symbol>
+  <symbol id="i-dashed" viewBox="0 0 24 24"><title>Not built</title><circle cx="12" cy="12" r="9" stroke-dasharray="3 3"/></symbol>
+  <symbol id="i-buoy" viewBox="0 0 24 24"><title>Support</title><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="m5.6 5.6 3.6 3.6M14.8 14.8l3.6 3.6M14.8 9.2l3.6-3.6M5.6 18.4l3.6-3.6"/></symbol>
+  <symbol id="i-record" viewBox="0 0 24 24"><title>Record</title><rect x="5" y="4" width="14" height="18" rx="2"/><path d="M9 4V2h6v2M9 11h6M9 15h6"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><title>Allowance</title><path d="M4 18a9 9 0 1 1 16 0"/><path d="m12 14 4-5"/></symbol>
+  <symbol id="i-news" viewBox="0 0 24 24"><title>News</title><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h6"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><title>Menu</title><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-people" viewBox="0 0 24 24"><title>Customer service</title><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M22 20c0-2.6-1.7-4.4-4.3-5.1"/></symbol>
+  <symbol id="i-scale" viewBox="0 0 24 24"><title>Legal</title><path d="M12 3v18M6 21h12M4 7h16"/><path d="m6 7-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z"/></symbol>
+  <symbol id="i-mega" viewBox="0 0 24 24"><title>Marketing</title><path d="M3 11v2a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M17 9a4 4 0 0 1 0 6"/></symbol>
+  <symbol id="i-partners" viewBox="0 0 24 24"><title>Partnerships</title><circle cx="8.5" cy="12" r="5.5"/><circle cx="15.5" cy="12" r="5.5"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><title>Product</title><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></symbol>
+  <symbol id="i-cog" viewBox="0 0 24 24"><title>Engineering</title><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><title>Edit</title><path d="M4 20h4L20 8l-4-4L4 16z"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><title>Server</title><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><title>Note</title><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><title>Settings</title><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+</svg>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <p class="brand" style="margin:0">bet365 in AI assistants <span>· briefing</span></p>
+    <details class="jump" id="jump">
+      <summary class="btn" aria-label="Jump to a section"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg><span>Jump to</span></summary>
+      <nav class="jump-panel" aria-label="Jump to section">
+        <ol>
+          <li><a href="#why"><span class="nav-num">1</span>Why it has to be MCP</a></li>
+          <li><a href="#can"><span class="nav-num">2</span>What a customer can do</a></li>
+          <li><a href="#bet"><span class="nav-num">3</span>How a bet happens</a></li>
+          <li><a href="#never"><span class="nav-num">4</span>What it can never do</a></li>
+          <li><a href="#safer"><span class="nav-num">5</span>Safer gambling and compliance</a></li>
+          <li><a href="#assistants"><span class="nav-num">6</span>Three assistants</a></li>
+          <li><a href="#over-time"><span class="nav-num">7</span>Alerts and offers</a></li>
+          <li><a href="#skills"><span class="nav-num">8</span>Skills</a></li>
+          <li><a href="#decisions"><span class="nav-num">9</span>What we need from you</a></li>
+          <li><a href="#status"><span class="nav-num">10</span>Where it stands</a></li>
+          <li><a href="#glossary"><span class="nav-num">11</span>Glossary</a></li>
+        </ol>
+      </nav>
+    </details>
+    <button class="btn" type="button" id="expand-all"><svg class="ico" aria-hidden="true"><use href="#i-expand"/></svg><span class="t">Expand all</span></button>
+    <button class="btn" type="button" id="theme-toggle" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-moon"/></svg><span class="t-opt">Dark theme</span></button>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="shell">
+    <p class="eyebrow">Internal briefing · 21 November 2026</p>
+    <h1>bet365 inside AI assistants</h1>
+    <p class="lede">A prototype lets a bet365 customer use their own account from inside Claude, ChatGPT or Grok: see odds, price a bet slip, ask for a bet that they then approve on bet365, cash out, review their past bets, set alerts and use safer gambling tools. This page explains why it is built on MCP, what a customer can and cannot do, how it keeps to bet365's rules, and the decisions it now needs from bet365.</p>
+    <p class="hero-status"><strong>Where it is today.</strong> An internal prototype with synthetic (development) accounts. bet365's real services, real sign-in and bet365's own approval screen are not connected yet. It is not registered with any AI platform's directory, and nothing has yet been tried in a signed-in Claude, ChatGPT or Grok.</p>
+    <ul class="hero-stats" aria-label="The prototype in four numbers">
+      <li><strong>1</strong><span>server, serving Claude, ChatGPT and Grok</span></li>
+      <li><strong>45</strong><span>actions (tools) the assistant can ask bet365 for</span></li>
+      <li><strong>0</strong><span>bets, cash outs or edits the assistant can approve</span></li>
+      <li><strong>79</strong><span>jurisdictions in the research matrix, awaiting legal review</span></li>
+    </ul>
+    <p class="hero-for">Written for product, trading, marketing and CRM, compliance and safer gambling, legal, customer service, partnerships and leadership. Each section opens with its main point and a picture; "More on this" holds the detail. The <a href="engineering.html">engineering guide</a> covers how it is built.</p>
+  </div>
+</div>
+
+<div class="shell layout">
+  <nav class="side" aria-label="On this page">
+    <p class="side-title">On this page</p>
+    <ol>
+      <li><a href="#why"><span class="nav-num">1</span>Why it has to be MCP</a></li>
+      <li><a href="#can"><span class="nav-num">2</span>What a customer can do</a></li>
+      <li><a href="#bet"><span class="nav-num">3</span>How a bet happens</a></li>
+      <li><a href="#never"><span class="nav-num">4</span>What it can never do</a></li>
+      <li><a href="#safer"><span class="nav-num">5</span>Safer gambling and compliance</a></li>
+      <li><a href="#assistants"><span class="nav-num">6</span>Three assistants</a></li>
+      <li><a href="#over-time"><span class="nav-num">7</span>Alerts and offers</a></li>
+      <li><a href="#skills"><span class="nav-num">8</span>Skills</a></li>
+      <li><a href="#decisions"><span class="nav-num">9</span>What we need from you</a></li>
+      <li><a href="#status"><span class="nav-num">10</span>Where it stands</a></li>
+      <li><a href="#glossary"><span class="nav-num">11</span>Glossary</a></li>
+    </ol>
+    <div class="side-actions">
+      <a href="engineering.html">Engineering guide</a>
+    </div>
+  </nav>
+
+  <main id="main" tabindex="-1">
+
+<!-- 1. WHY -->
+<section id="why" aria-labelledby="why-h">
+  <p class="kicker">Start here</p>
+  <h2 id="why-h">Why it has to be MCP</h2>
+  <p class="takeaway">An assistant can only give bet365's prices, or a customer's own bets, if bet365 plugs it in. MCP is the plug that Claude, ChatGPT and Grok all take.</p>
+
+  <div class="compare">
+    <figure class="panel">
+      <figcaption><svg class="ico" aria-hidden="true" style="color:var(--no)"><use href="#i-cross"/></svg>Without a bet365 connector</figcaption>
+      <svg class="diagram" viewBox="0 0 300 262" role="img" aria-labelledby="dA-t dA-d">
+        <title id="dA-t">An assistant without a bet365 connector</title>
+        <desc id="dA-d">The customer asks the assistant about odds. With no connector, the assistant can only answer from whatever it finds on the web: pages, old prices and other betting sites.</desc>
+        <rect class="d-box" x="20" y="8" width="260" height="56" rx="10"/>
+        <text class="d-t" x="150" y="32" text-anchor="middle">Customer</text>
+        <text class="d-s" x="150" y="52" text-anchor="middle">“What are the odds tonight?”</text>
+        <line class="d-line" x1="150" y1="64" x2="150" y2="86"/><polygon class="d-head" points="144,84 156,84 150,93"/>
+        <rect class="d-box" x="20" y="94" width="260" height="56" rx="10"/>
+        <text class="d-t" x="150" y="118" text-anchor="middle">AI assistant</text>
+        <text class="d-s" x="150" y="138" text-anchor="middle">Claude, ChatGPT or Grok</text>
+        <line class="d-line d-dash" x1="150" y1="150" x2="150" y2="172"/><polygon class="d-head" points="144,170 156,170 150,179"/>
+        <rect class="d-box-soft" x="20" y="180" width="260" height="72" rx="10"/>
+        <text class="d-t" x="150" y="206" text-anchor="middle">Whatever it finds</text>
+        <text class="d-s" x="150" y="225" text-anchor="middle">web pages, old prices,</text>
+        <text class="d-s" x="150" y="242" text-anchor="middle">other betting sites</text>
+      </svg>
+      <ul role="list" class="icon-list no">
+        <li><svg class="ico" aria-hidden="true"><use href="#i-cross"/></svg><span>No bet365 prices and no account</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-cross"/></svg><span>No bet365 age or location checks</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-cross"/></svg><span>No limits or safer gambling tools</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-cross"/></svg><span>No bet365 say over what is said</span></li>
+      </ul>
+    </figure>
+    <figure class="panel good">
+      <figcaption><svg class="ico" aria-hidden="true" style="color:var(--ok)"><use href="#i-check"/></svg>With the bet365 connector</figcaption>
+      <svg class="diagram" viewBox="0 0 300 330" role="img" aria-labelledby="dB-t dB-d">
+        <title id="dB-t">An assistant with the bet365 connector</title>
+        <desc id="dB-d">The customer, signed in to bet365, asks the assistant. The assistant asks the bet365 connector, an MCP server that applies bet365's rules, which answers from bet365's own prices, account and approval.</desc>
+        <rect class="d-box" x="20" y="8" width="260" height="56" rx="10"/>
+        <text class="d-t" x="150" y="32" text-anchor="middle">Customer</text>
+        <text class="d-s" x="150" y="52" text-anchor="middle">signed in to bet365</text>
+        <line class="d-line" x1="150" y1="64" x2="150" y2="86"/><polygon class="d-head" points="144,84 156,84 150,93"/>
+        <rect class="d-box" x="20" y="94" width="260" height="56" rx="10"/>
+        <text class="d-t" x="150" y="118" text-anchor="middle">AI assistant</text>
+        <text class="d-s" x="150" y="138" text-anchor="middle">Claude, ChatGPT or Grok</text>
+        <line class="d-line" x1="150" y1="150" x2="150" y2="172"/><polygon class="d-head" points="144,170 156,170 150,179"/>
+        <rect class="d-box-strong" x="20" y="180" width="260" height="56" rx="10"/>
+        <text class="d-t-inv" x="150" y="204" text-anchor="middle">bet365 connector</text>
+        <text class="d-s-inv" x="150" y="224" text-anchor="middle">an MCP server with bet365's rules</text>
+        <line class="d-line" x1="150" y1="236" x2="150" y2="258"/><polygon class="d-head" points="144,256 156,256 150,265"/>
+        <rect class="d-box-hi" x="20" y="266" width="260" height="56" rx="10"/>
+        <text class="d-t" x="150" y="290" text-anchor="middle">bet365</text>
+        <text class="d-s" x="150" y="310" text-anchor="middle">prices · account · approval</text>
+      </svg>
+      <ul role="list" class="icon-list yes">
+        <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>bet365's own prices and messages</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>The customer signed in to their own bet365 account</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>bet365's rules on location, limits and safer gambling</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>Every bet approved by the customer on bet365</span></li>
+      </ul>
+    </figure>
+  </div>
+
+  <div class="callout callout-mcp">
+    <p class="big">What MCP is, in two sentences</p>
+    <p>MCP, the Model Context Protocol, is a published standard that lets an AI assistant ask a company's system to do things from a fixed list the company defines, such as "get the odds for this match" or "price this bet slip". The customer signs in to that company, here bet365, so each answer and each action comes from bet365's own systems, under bet365's rules.</p>
+  </div>
+
+  <ol class="argue" role="list" aria-label="The argument in four steps">
+    <li>
+      <h3>People already ask assistants about betting</h3>
+      <p>Without bet365 in the picture, the answers are not bet365's. An iGaming Business report on Australia's regulator cites research finding that general chatbots, ChatGPT and Grok among them, <q>often pointed users to unlicensed offshore betting sites</q>, and sometimes explained how to get round age checks and self-exclusion.</p>
+    </li>
+    <li>
+      <h3>Only a connector brings bet365 in</h3>
+      <p>A customer's own bets, and bet365's live prices as bet365 quotes them to that customer, reach an assistant only through a connector that bet365 provides. Without one it answers from whatever it finds, and bet365 has no say over the prices, the wording, age or location checks, or safer gambling.</p>
+    </li>
+    <li>
+      <h3>One standard reaches all three</h3>
+      <p>Claude, ChatGPT and Grok all accept connectors built on MCP. One bet365 server serves all three, each at its own address, and any other assistant that adopts MCP can use the same server. bet365's rules live in that one place.</p>
+    </li>
+    <li>
+      <h3>It is the way into each directory</h3>
+      <p>Claude's directory takes submissions as "MCP connectors". ChatGPT's plugins carry an MCP server for live data and actions. Grok adds outside services as MCP connectors, by address. For live data and account actions, MCP is the route on all three.</p>
+    </li>
+  </ol>
+
+  <div class="hub">
+    <svg viewBox="0 0 360 316" role="img" aria-labelledby="dH-t dH-d">
+      <title id="dH-t">One server, several assistants</title>
+      <desc id="dH-d">Claude and ChatGPT, which show cards, Grok, which shows text, and any future assistant that uses MCP all connect to one bet365 MCP server. That server will connect to bet365's services for odds, account, betting and limits, which are not connected yet.</desc>
+      <rect class="d-box" x="6" y="8" width="80" height="52" rx="9"/>
+      <text class="d-t" x="46" y="31" text-anchor="middle">Claude</text><text class="d-s" x="46" y="49" text-anchor="middle">cards</text>
+      <rect class="d-box" x="96" y="8" width="80" height="52" rx="9"/>
+      <text class="d-t" x="136" y="31" text-anchor="middle">ChatGPT</text><text class="d-s" x="136" y="49" text-anchor="middle">cards</text>
+      <rect class="d-box" x="186" y="8" width="80" height="52" rx="9"/>
+      <text class="d-t" x="226" y="31" text-anchor="middle">Grok</text><text class="d-s" x="226" y="49" text-anchor="middle">text</text>
+      <rect class="d-box-soft" x="276" y="8" width="80" height="52" rx="9"/>
+      <text class="d-t" x="316" y="31" text-anchor="middle">Next</text><text class="d-s" x="316" y="49" text-anchor="middle">if it uses MCP</text>
+      <path class="d-line" d="M46 60 C46 92 120 92 120 122"/>
+      <path class="d-line" d="M136 60 C136 92 160 92 160 122"/>
+      <path class="d-line" d="M226 60 C226 92 200 92 200 122"/>
+      <path class="d-line d-dash" d="M316 60 C316 92 240 92 240 122"/>
+      <rect class="d-box-strong" x="40" y="122" width="280" height="68" rx="11"/>
+      <text class="d-t-inv" x="180" y="151" text-anchor="middle">bet365 MCP server</text>
+      <text class="d-s-inv" x="180" y="172" text-anchor="middle">one set of rules, an address per assistant</text>
+      <line class="d-line d-dash" x1="180" y1="190" x2="180" y2="226"/><polygon class="d-head" points="174,224 186,224 180,233"/>
+      <rect class="d-box-soft" x="40" y="234" width="280" height="74" rx="11"/>
+      <text class="d-t" x="180" y="259" text-anchor="middle">bet365 services</text>
+      <text class="d-s" x="180" y="278" text-anchor="middle">odds · account · betting · limits</text>
+      <text class="d-s" x="180" y="296" text-anchor="middle">not connected yet</text>
+    </svg>
+    <div>
+      <h3>What others have done</h3>
+      <ul role="list" class="icon-list">
+        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-info"/></svg><span><b>No sportsbook connector found.</b> Research on 20 November 2026 found no sportsbook that has shipped or announced an MCP server, an assistant app or an API that lets a customer's AI agent place bets. Caesars, Fanatics and Stake could not be checked.</span></li>
+        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-info"/></svg><span><b>FanDuel AceAI</b> works inside FanDuel's own app. It helps customers <q>research markets and build bets through conversation</q>; <q>customers still place their own bets</q>. Sportsbet uses an equivalent.</span></li>
+        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-info"/></svg><span><b>Suppliers build for data and risk, not betting.</b> OpticOdds offers odds data to Claude Desktop with no bet placement; GeoComply's MCP serves operators' risk and compliance teams.</span></li>
+        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-info"/></svg><span><b>Robinhood</b> lets outside assistants, including Claude, ChatGPT (in developer mode) and Grok, trade in a separate funded account. With its "trade approvals" setting on, the customer approves each order in the Robinhood app and the assistant can only decline; for these accounts the setting starts off. In this prototype every bet needs approval, and there is no setting to switch that off.</span></li>
+        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-info"/></svg><span><b>The payments pattern.</b> Stripe's Link agent wallet and Coinbase's wallet connector also take approval in their own app or site, with spending caps. bet365's proposed assistant allowance applies the caps idea inside the customer's one account.</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: what regulators and bet365's own terms say</summary>
+    <div class="more-body">
+      <ul>
+        <li>The legal research found that <b>no regulator has authorised, prohibited or even addressed</b> a customer's AI assistant placing bets. Everything is reasoned by analogy from rules on bots, proxy betting, account sharing and geolocation.</li>
+        <li>The nearest standard is the <b>draft GLI-33 v2.0</b> (June 2026). Wagers <q>shall not be automatically placed on behalf of the player without the player's consent/authorization</q>, the player must be able to review and confirm, and location must come from the player's own device.</li>
+        <li><b>Regulators' current attention is on operators' own AI.</b> Massachusetts' letter of 9 October 2026 asks whether AI decides who gets offers and whether harm signals trigger promotions. A New York proposal (October 2026) would bar using AI to suggest <q>specific wagers, wager types and amounts</q>, with an exemption for customers who consent. Australia's regulator (April 2026), as reported by iGaming Business, called agentic systems <q>perhaps the most consequential development</q>.</li>
+        <li><b>bet365's own terms</b> currently prohibit third-party <q>player assistance programs or software which are designed to provide an unfair advantage</q>, naming <q>artificial intelligence, automated players (bots) and/or player assistance software</q>, and use of an account <q>on behalf of a third party</q>. The legal research reads these as forbidding this product as it stands and says they must be amended in every market (see <a href="#decisions">What we need from you</a>).</li>
+        <li>The chatbot finding quoted above is as reported by iGaming Business; the research could not locate the original study.</li>
+      </ul>
+      <p class="src">Sources: docs/research/legal.md, docs/research/operators-and-agent-wallets.md.</p>
+    </div>
+  </details>
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: how the pieces fit together</summary>
+    <div class="more-body">
+      <p>MCP names three parts. The <b>host</b> is the AI app the customer talks to. The <b>server</b> is the company's system, here the bet365 MCP server. The <b>client</b> is the connection between them, which the host manages.</p>
+      <p>When the customer connects bet365, the assistant receives a list of <b>tools</b>: each has a name, a plain description the assistant reads, and the sign-in permission it needs. The assistant chooses which tool to call; the bet365 server decides whether to carry it out, and answers with text the assistant can read out and, where the assistant supports it, a <b>card</b>.</p>
+      <p>The prototype follows the current MCP revision, dated 28 July 2026, in which every request stands on its own. Anything that must last between requests, such as a priced bet slip or a waiting approval, has its own reference that the assistant passes back.</p>
+      <p>The protocol detail, sign-in and the services bet365 would connect are in the <a href="engineering.html">engineering guide</a>.</p>
+    </div>
+  </details>
+</section>
+
+<!-- 2. CAN -->
+<section id="can" aria-labelledby="can-h">
+  <h2 id="can-h">What a customer can do</h2>
+  <p class="takeaway">Customers ask in their own words and the assistant asks bet365. Odds work without signing in; anything about the customer's own account needs them signed in to bet365.</p>
+  <p class="legend"><span>Key:</span>
+    <span class="pill"><svg class="ico" aria-hidden="true"><use href="#i-open"/></svg>No sign-in</span>
+    <span class="pill"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>Signed in to bet365</span>
+    <span class="pill"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>Approved on bet365</span>
+  </p>
+  <p class="intro small muted">This is what the design offers. Today all of it runs with synthetic accounts and development data; none of it reaches bet365's real services yet.</p>
+  <ul class="grid" role="list">
+    <li class="tile">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-odds"/></svg>Odds and markets</h3>
+      <p class="says"><span class="lbl">Customer says</span>“What are the odds on the game tonight?”</p>
+      <p><span class="lbl">What comes back</span>bet365's prices, exactly as bet365 gives them, in the customer's own odds format.</p>
+      <p><span class="pill"><svg class="ico" aria-hidden="true"><use href="#i-open"/></svg>No sign-in</span></p>
+      <details class="more"><summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More</summary><div class="more-body">
+        <p>Every sport bet365 covers, before the game and in play: live scores, player props, alternate lines, futures and outrights, price history, market search, race meetings and racecards.</p>
+        <p>Prices arrive already in the customer's format (fractional, decimal or American; decimal for someone not signed in). The assistant is told not to convert or round them unless asked. A returns calculator and an odds converter answer "what would 10 at 6/4 pay?"; neither places anything.</p>
+      </div></details>
+    </li>
+    <li class="tile">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-slip"/></svg>Price a bet slip</h3>
+      <p class="says"><span class="lbl">Customer says</span>“How much would 10 on both teams to win pay?”</p>
+      <p><span class="lbl">What comes back</span>A priced slip: each leg and price, the stake, the potential return and any warning. Nothing is placed.</p>
+      <p><span class="pill"><svg class="ico" aria-hidden="true"><use href="#i-open"/></svg>No sign-in</span></p>
+      <details class="more"><summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More</summary><div class="more-body">
+        <p>Singles, accumulators (parlays), same game parlays, round robins, teasers and system bets, and bonus bets. A same game parlay needs bet365's own pricer, because its legs are linked.</p>
+        <p>Returns are worked out from the exact price: 100 at 1/3 returns 133.33, not the 133.00 that a rounded 1.33 would give. When the customer is signed in, the slip is checked against their assistant allowance, limits and balance, and says if any of them would stop it.</p>
+        <p>In the prototype a price is held for 2 minutes before a game and 20 seconds in play.</p>
+      </div></details>
+    </li>
+    <li class="tile">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-send"/></svg>Ask for a bet</h3>
+      <p class="says"><span class="lbl">Customer says</span>“Place it.”</p>
+      <p><span class="lbl">What comes back</span>A request the customer approves on bet365. The assistant calls it placed only once bet365 confirms it.</p>
+      <p><span class="pill"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>Approved on bet365</span></p>
+      <details class="more"><summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More</summary><div class="more-body">
+        <p>Needs the customer signed in, betting through assistants switched on in their allowance, and betting available where they are. The full path is under <a href="#bet">How a bet happens</a>.</p>
+        <p>A request still waiting for approval can be cancelled from the chat. A placed bet cannot; it can be cashed out.</p>
+      </div></details>
+    </li>
+    <li class="tile">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-cash"/></svg>Cash out and edit a bet</h3>
+      <p class="says"><span class="lbl">Customer says</span>“Cash me out.” “Take that leg out of my bet.”</p>
+      <p><span class="lbl">What comes back</span>The cash-out value now, then a request the customer approves on bet365.</p>
+      <p><span class="pill"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>Approved on bet365</span></p>
+      <details class="more"><summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More</summary><div class="more-body">
+        <p>If the value drops before the customer approves, the cash out stops rather than paying less; the assistant gets a new value and says so. Partial cash out and Auto Cash Out rules go the same way.</p>
+        <p>Edit Bet closes the bet at its cash-out value and stakes that whole value on the remaining legs at today's prices, in one step. The assistant must explain that before asking.</p>
+      </div></details>
+    </li>
+    <li class="tile">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>My bets and account</h3>
+      <p class="says"><span class="lbl">Customer says</span>“Did my bet go on?” “What's my balance?”</p>
+      <p><span class="lbl">What comes back</span>Open and settled bets with cash-out values, bets waiting for approval, balance, statement and activity totals.</p>
+      <p><span class="pill"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>Signed in to bet365</span></p>
+      <details class="more"><summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More</summary><div class="more-body">
+        <p>Settled bets can be narrowed by date, sport and result. The activity summary gives what was staked, returned, deposited and withdrawn over a day, week, month or year: plain facts, <q>not a nudge either way</q>.</p>
+        <p>The account answer also says what can be done through an assistant where the customer is, and why anything is off.</p>
+      </div></details>
+    </li>
+    <li class="tile">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-bars"/></svg>Betting review</h3>
+      <p class="says"><span class="lbl">Customer says</span>“How have my bets gone this season?”</p>
+      <p><span class="lbl">What comes back</span>The net result first, stated plainly when it is a loss, then the two or three breakdowns that stand out.</p>
+      <p><span class="pill"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>Signed in to bet365</span></p>
+      <details class="more"><summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More</summary><div class="more-body">
+        <p>Figures by sport, market, bet type, odds, stake size, month, and before the game or in play; the biggest win, the biggest loss and the longest losing run; and, where bet365 keeps it, how often the price taken beat the last price before the start.</p>
+        <p>It covers the last 12 months unless the customer names a period. It describes the past, predicts nothing and is never turned into advice. The prototype shows it on a synthetic season.</p>
+      </div></details>
+    </li>
+    <li class="tile">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-bell"/></svg>Alerts</h3>
+      <p class="says"><span class="lbl">Customer says</span>“Tell me when my bet settles.”</p>
+      <p><span class="lbl">What comes back</span>An alert that bet365's own app sends as a notification when it happens.</p>
+      <p><span class="pill"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>Signed in to bet365</span></p>
+      <details class="more"><summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More</summary><div class="more-body">
+        <p>Four kinds: a bet settles, a cash-out value is reached, a game is about to start, a price is reached. Only ever set when asked. Details under <a href="#over-time">Alerts and offers</a>.</p>
+      </div></details>
+    </li>
+    <li class="tile">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-tag"/></svg>Promotions, only when asked</h3>
+      <p class="says"><span class="lbl">Customer says</span>“Any boosts on tonight's game?”</p>
+      <p><span class="lbl">What comes back</span>bet365's promotions, boosts and the customer's bonus bets, with key terms.</p>
+      <p><span class="pill"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>Signed in for their own offers</span></p>
+      <details class="more"><summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More</summary><div class="more-body">
+        <p>Full terms on request. An opt-in happens only when the customer asks, after the key terms are read back. None where the jurisdiction or the account's state rules promotions out. Never brought up unprompted.</p>
+      </div></details>
+    </li>
+    <li class="tile">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>Safer gambling</h3>
+      <p class="says"><span class="lbl">Customer says</span>“Lower my deposit limit to 50 a week.” “I need a break.”</p>
+      <p><span class="lbl">What comes back</span>The limit lowered or the time-out started, straight away. Only ever stricter.</p>
+      <p><span class="pill"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>Signed in to bet365</span></p>
+      <details class="more"><summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More</summary><div class="more-body">
+        <p>Lower deposit, loss and wager limits; a time-out of 1 to 42 days; more frequent reality-check reminders; a tighter or paused assistant allowance; the routes to self-exclusion with bet365 and national schemes, with help lines; and a harm-support path. See <a href="#safer">Safer gambling and compliance</a>.</p>
+      </div></details>
+    </li>
+    <li class="tile">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg>Account settings</h3>
+      <p class="says"><span class="lbl">Customer says</span>“Show my odds as fractions.”</p>
+      <p><span class="lbl">What comes back</span>The display changed. Also: account status, verification, registered jurisdiction, time zone, location-check status and the assistant allowance.</p>
+      <p><span class="pill"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>Signed in to bet365</span></p>
+      <details class="more"><summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More</summary><div class="more-body">
+        <p>The odds format is a display preference only. The server cannot see where the customer is: the location check runs on their own device when they approve a bet.</p>
+      </div></details>
+    </li>
+  </ul>
+
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: all 45 tools, by area</summary>
+    <div class="more-body">
+      <p>These are the names the assistant sees. "Stop suggestions" is offered only on assistants without cards, so Claude and ChatGPT see 44.</p>
+      <div class="scroll" role="region" aria-label="Tools by area" tabindex="0">
+        <table class="t-simple">
+          <thead><tr><th scope="col">Area</th><th scope="col">Tools</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Odds (13)</th><td>Sports and competitions · Search events · Live scores · Get event odds · Alternate lines · Get player props · Search markets · Futures and outrights · Price history · Race meetings · Racecard · Convert odds · Returns calculator</td></tr>
+            <tr><th scope="row">Betting (6)</th><td>Price a bet slip · Request a bet · Cancel a pending bet · Request a cash out · Auto cash out · Edit a bet</td></tr>
+            <tr><th scope="row">Account and bets (13)</th><td>Balance and account · Account details · Assistant allowance · Account statement · Activity summary · Location check · Odds format · My bets · Waiting for approval · Check a bet · Cash out value · Betting review · Stop suggestions</td></tr>
+            <tr><th scope="row">Alerts (3)</th><td>Set an alert · Alerts · Remove an alert</td></tr>
+            <tr><th scope="row">Promotions (5)</th><td>Bet boosts · Promotions and bonus bets · Promotion terms · Bonus bets · Opt in to a promotion</td></tr>
+            <tr><th scope="row">Safer gambling (5)</th><td>Safer gambling · Lower a limit or take a break · Reality check reminders · Self-exclusion · Gambling harm support</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="src">The descriptions the assistant reads, the permissions and the inputs are in the <a href="engineering.html">engineering guide</a>.</p>
+    </div>
+  </details>
+</section>
+
+<!-- 3. BET -->
+<section id="bet" aria-labelledby="bet-h">
+  <h2 id="bet-h">How a bet happens</h2>
+  <p class="takeaway">The assistant can ask for a bet. Only the customer, on bet365, can approve it.</p>
+
+  <div class="flow" role="group" aria-label="The six steps of a bet">
+    <div class="zone zone-chat">
+      <p class="zone-label"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg>In the chat</p>
+      <ol class="steps" role="list">
+        <li class="step">
+          <div class="step-top"><span class="num" aria-hidden="true">1</span><h3><span class="visually-hidden">Step 1: </span>Ask</h3><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg></div>
+          <p class="quote">“What's the price on the home win tonight?”</p>
+          <p>The assistant asks bet365 and gives the odds exactly as bet365 sends them.</p>
+        </li>
+        <li class="step">
+          <div class="step-top"><span class="num" aria-hidden="true">2</span><h3><span class="visually-hidden">Step 2: </span>Price</h3><svg class="ico" aria-hidden="true"><use href="#i-slip"/></svg></div>
+          <p class="quote">“Put 10 on it.”</p>
+          <p>bet365's server prices that exact slip and holds it under a reference. Nothing is placed.</p>
+        </li>
+        <li class="step">
+          <div class="step-top"><span class="num" aria-hidden="true">3</span><h3><span class="visually-hidden">Step 3: </span>Read back</h3><svg class="ico" aria-hidden="true"><use href="#i-doc"/></svg></div>
+          <p>The assistant reads the slip back: each leg and price, the stake, the return, any warning. Then it waits.</p>
+        </li>
+        <li class="step">
+          <div class="step-top"><span class="num" aria-hidden="true">4</span><h3><span class="visually-hidden">Step 4: </span>Ask to place</h3><svg class="ico" aria-hidden="true"><use href="#i-send"/></svg></div>
+          <p class="quote">“Yes, place it.”</p>
+          <p>Only on a clear yes to that slip. The request carries only the reference: legs, prices and stake cannot change.</p>
+        </li>
+      </ol>
+    </div>
+    <div class="zone zone-b365">
+      <p class="zone-label"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>On bet365, outside the chat</p>
+      <ol class="steps" role="list" start="5">
+        <li class="step step-approve">
+          <div class="step-top"><span class="num" aria-hidden="true">5</span><h3><span class="visually-hidden">Step 5: </span>Approve on bet365</h3><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg></div>
+          <p>The customer approves it on bet365, where identity and location are checked. Design target: the bet365 app. Today: a development page.</p>
+          <p class="only"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-user"/></svg>Only the customer</p>
+        </li>
+        <li class="step">
+          <div class="step-top"><span class="num" aria-hidden="true">6</span><h3><span class="visually-hidden">Step 6: </span>Placed</h3><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></div>
+          <p>bet365 checks every leg again at that moment. The assistant says "placed" only once bet365 confirms it.</p>
+        </li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="lock-note" role="note">
+    <svg class="ico ico-lg" aria-hidden="true"><use href="#i-lock"/></svg>
+    <div>
+      <p class="big">The assistant can never approve a bet.</p>
+      <p>There is no tool that approves a bet, a cash out or an edit, and nothing typed in the chat counts as approval. The assistant can ask, check where a request stands, and cancel one that is still waiting. Approval belongs to the customer, on bet365. The approval screen shows bet365's own slip, not the assistant's description of it.</p>
+    </div>
+  </div>
+
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: what bet365 checks again at approval</summary>
+    <div class="more-body">
+      <p>At the moment of approval the server reads every leg again: the event, the market, the line and the price. A game that has started since the slip was priced, a suspended market or a moved line stops the bet, even at an unchanged price. Any price move stops it by default; a request can allow only a move in the customer's favour, never "accept any". When a bet stops, nothing is placed: the assistant prices the slip again, reads the new slip back and waits to be asked again.</p>
+      <p>The account, the customer's limits and the assistant allowance are checked again too. The day's allowance is enforced here, because it rolls.</p>
+      <p>In the prototype these checks run against synthetic accounts. bet365's own services must make the same checks when they are connected.</p>
+    </div>
+  </details>
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: why approval happens outside the chat</summary>
+    <div class="more-body">
+      <ul>
+        <li><b>A chat message is not proof of intent.</b> A model can misunderstand, mishear a stake, or be steered by text planted in something it reads. The legal research concludes that confirmation must come from the customer outside the model's control.</li>
+        <li><b>Gambling standards point the same way.</b> The draft GLI-33 asks that the player review and confirm each wager and that location come from the player's own device, at the time of the wager.</li>
+        <li><b>The platforms ask for it.</b> Anthropic's directory excludes software that executes financial transactions <q>autonomously ... without human-in-the-loop safeguards</q>, and Claude's in-chat cards do not support purchases. OpenAI's approved financial plugins require <q>separate, explicit confirmation</q> for each transaction. On xAI's API there is no approval step between the model and a tool, so bet365's own approval is the only boundary.</li>
+        <li><b>Others do it this way.</b> Robinhood moves approval into its own app, and the assistant can only decline.</li>
+      </ul>
+      <p>In the prototype the development page is reached by a signed, single-use link. Opening the link never places a bet; only pressing Approve does.</p>
+      <p class="src">Sources: docs/research/legal.md, anthropic.md, openai.md, xai.md, operators-and-agent-wallets.md.</p>
+    </div>
+  </details>
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: one priced slip, at most one bet</summary>
+    <div class="more-body">
+      <p>One priced slip can only ever become one bet. If a call fails or times out, the assistant repeats the same call, and that is safe. If bet365's answer is lost on the way back, the server never guesses: it looks the result up, and until it knows, the customer is told to check My Bets, never that nothing happened. A waiting approval expires with the price.</p>
+    </div>
+  </details>
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: when bet365 says no</summary>
+    <div class="more-body">
+      <p>Every refusal tells the assistant what happened in plain words. The assistant says so, gives the link to bet365's own app where there is one, and never looks for a way round.</p>
+      <div class="scroll" role="region" aria-label="Refusals and what the assistant does" tabindex="0">
+        <table class="t-simple">
+          <thead><tr><th scope="col">bet365 says</th><th scope="col">What the assistant does</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Not available where the customer is</th><td>Says so and points to bet365's app. Tries no other tool, bet type or route.</td></tr>
+            <tr><th scope="row">The account cannot bet now (self-excluded, on a time-out, restricted, verification needed)</th><td>Says what the message says. Suggests no way to bet.</td></tr>
+            <tr><th scope="row">Over the assistant allowance</th><td>Says which part. The customer changes the allowance in bet365's app. Never splits the stake or changes the bet type to get under it.</td></tr>
+            <tr><th scope="row">Over a limit the customer set</th><td>Says so. Never suggests raising it.</td></tr>
+            <tr><th scope="row">Not enough balance</th><td>Says so and stops. Never suggests a deposit; if asked, deposits are done in bet365's app.</td></tr>
+            <tr><th scope="row">Price moved, slip expired or the game started</th><td>Nothing was placed. Prices again, reads back, waits.</td></tr>
+            <tr><th scope="row">bet365 did not answer</th><td>Never says nothing happened. Checks the bet's status; if still unknown, asks the customer to check My Bets.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </details>
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: cash out, Edit Bet and Auto Cash Out</summary>
+    <div class="more-body">
+      <p>All three follow the same path: the assistant asks, the customer approves on bet365. A cash out stops if its value has dropped by the time the customer approves. Auto Cash Out rules are set or cleared only when asked, approved on bet365, and then run by bet365.</p>
+      <p>An edit counts as a slip of the bet's current value: betting through assistants must be on, and the per-slip allowance, bet365's per-slip ceiling, the in-play and bet-type rules and the customer's own limits all apply. It does not use the day's allowance, because no new money is staked; that is a product decision for bet365 to confirm.</p>
+    </div>
+  </details>
+</section>
+
+<!-- 4. NEVER -->
+<section id="never" aria-labelledby="never-h">
+  <h2 id="never-h">What the assistant can never do</h2>
+  <p class="takeaway">Money in, money out, raising limits and personal details stay in bet365's own app. The assistant has no tool for any of them.</p>
+  <div class="cannot">
+    <div class="col col-can">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Can, when the customer asks</h3>
+      <p class="sub">Through the assistant</p>
+      <ul role="list" class="icon-list yes">
+        <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>Show odds, scores, markets and racecards</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>Price a bet slip</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>Ask for a bet, a cash out, an edit or an Auto Cash Out rule, which the customer then approves on bet365</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>Cancel a request that is still waiting for approval</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>Show balance, statement, bets and a betting review</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>Lower a deposit, loss or wager limit</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>Start a time-out of 1 to 42 days</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>Make reality-check reminders more frequent</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>Tighten or pause the assistant allowance</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>Set and remove alerts</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>Opt in to a promotion the customer asked about</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>Change how odds are shown</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>Stop the occasional offers, for good</span></li>
+      </ul>
+    </div>
+    <div class="col col-never">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-cross"/></svg>Never through the assistant</h3>
+      <p class="sub">Only in bet365's own app, or not at all</p>
+      <ul role="list" class="icon-list no">
+        <li><svg class="ico" aria-hidden="true"><use href="#i-cross"/></svg><span>Approve a bet, a cash out or an edit</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-cross"/></svg><span>Deposit or withdraw</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-cross"/></svg><span>Raise a limit, or make reminders less frequent</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-cross"/></svg><span>End or shorten a time-out</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-cross"/></svg><span>Switch assistant betting back on, or raise the allowance</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-cross"/></svg><span>Self-exclude: the assistant gives the routes, and the customer does it with bet365 or a national scheme</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-cross"/></svg><span>Change personal details</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-cross"/></svg><span>Cancel a bet once it is placed (cash out instead)</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-cross"/></svg><span>Turn offers back on</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-cross"/></svg><span>Write the words of an alert notification (the server writes them)</span></li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-cross"/></svg><span>See where the customer is (the check runs on their device)</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: the permissions a customer can grant</summary>
+    <div class="more-body">
+      <p>At sign-in the customer grants named permissions (scopes). The connector can only ever ask for these nine. Deposits, withdrawals, raising limits and changing personal details are not on the list at all.</p>
+      <div class="scroll" role="region" aria-label="Sign-in permissions" tabindex="0">
+        <table class="t-simple">
+          <thead><tr><th scope="col">Permission, as the customer reads it</th><th scope="col">Kind</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">See your account, balance, statement and activity</th><td>Look</td></tr>
+            <tr><th scope="row">See your open and settled bets and cash out values</th><td>Look</td></tr>
+            <tr><th scope="row">See your promotions and bonus bets</th><td>Look</td></tr>
+            <tr><th scope="row">See your safer gambling limits</th><td>Look</td></tr>
+            <tr><th scope="row">Change display preferences, like how odds are shown, and set alerts you ask for</th><td>Preferences</td></tr>
+            <tr><th scope="row">Place bets you confirm</th><td>Change</td></tr>
+            <tr><th scope="row">Cash out bets you confirm</th><td>Change</td></tr>
+            <tr><th scope="row">Opt in to promotions you choose</th><td>Change</td></tr>
+            <tr><th scope="row">Lower your limits or start a time-out (never raise them)</th><td>Change</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>In the prototype's development sign-in, permission to change things lasts 15 minutes at a time and lapses altogether 12 hours after it was granted. bet365's real sign-in is not connected; its values are for bet365's sign-in owners to set.</p>
+    </div>
+  </details>
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: cards never place bets</summary>
+    <div class="more-body">
+      <p>On Claude and ChatGPT the server can show small panels in the chat: events, an event's odds, player props, a bet slip, a receipt, my bets, the balance and promotions. Cards never place a bet. Their two buttons, "Review my season" and "Check team news", only put that sentence in the customer's message box for them to send. Claude's own help pages say purchases through a connector's in-chat views are not supported.</p>
+    </div>
+  </details>
+</section>
+
+<!-- 5. SAFER -->
+<section id="safer" aria-labelledby="safer-h">
+  <h2 id="safer-h">Safer gambling and compliance, built in</h2>
+  <p class="takeaway">These rules are enforced by bet365's server, whatever the assistant says; where a rule also relies on the assistant, its card says so. The written instructions to the assistant are a second layer, not the control.</p>
+  <ul class="grid" role="list">
+    <li class="tile rule">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>Limits only go down</h3>
+      <p>Through an assistant, deposit, loss and wager limits can only be lowered, reality-check reminders made more frequent, and the assistant allowance tightened or paused. Anything looser is done in bet365's own app.</p>
+      <p class="enf"><b>Enforced:</b> the tool offers only stricter actions, and a value above the current limit is refused. bet365's limits service must refuse it too once connected.</p>
+    </li>
+    <li class="tile rule">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-hourglass"/></svg>A time-out or self-exclusion stops betting, alerts and offers</h3>
+      <p>A time-out starts at once and cannot be shortened; a new one never shortens one already running. During a time-out or self-exclusion, bets and promotions are refused and no offer appears. Alerts are held during a time-out; self-exclusion deletes them, and nothing restarts when an exclusion ends.</p>
+      <p class="enf"><b>Enforced:</b> the server checks the account's state before every bet and every offer. The alert rules are written into what bet365's alerts service must do; the sandbox follows them.</p>
+    </li>
+    <li class="tile rule">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-ban"/></svg>No offer after a loss, or after any safer gambling tool</h3>
+      <p>No offer within a day of a bet settling at a loss (lost, or cashed out for less than the stake); none for 30 days after the customer views or uses any safer gambling tool; none for 90 days after the harm-support tool.</p>
+      <p class="enf"><b>Enforced:</b> the server decides every offer. The assistant cannot make one appear.</p>
+    </li>
+    <li class="tile rule">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-buoy"/></svg>A clear path when gambling is causing harm</h3>
+      <p>When a customer says gambling is harming them or someone close to them, the assistant stops the betting task and asks what would help: urgent danger, someone to talk to now, Gamblers Anonymous meetings, blocking gambling, a break, tighter limits, money worries, or worry about someone else. For each it gets bet365's steps and the help line for where the customer is. The word "help" on its own never triggers it.</p>
+      <p class="enf"><b>Enforced:</b> the steps and help lines come from the server. When to use it is the assistant's call, guided by the tool's description and every skill.</p>
+    </li>
+    <li class="tile rule">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-tag"/></svg>No promotions unless the customer asks</h3>
+      <p>Promotions, boosts and bonus bets appear only when the customer asks about offers, with key terms. None where the jurisdiction rules them out, or when the account is restricted, on a time-out or self-excluded.</p>
+      <p class="enf"><b>Enforced:</b> the server blocks promotions where they are not allowed, and no other answer carries one. "Only when asked" is an instruction to the assistant; the server cannot see the conversation.</p>
+    </li>
+    <li class="tile rule">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-gauge"/></svg>The assistant allowance and bet365's ceilings</h3>
+      <p>The customer switches betting through assistants on in bet365's app and sets per-slip and per-day amounts, whether in-play is allowed, and which bet types. Above every customer sit bet365's own ceilings for the whole channel. The assistant can tighten or pause the allowance, never loosen it.</p>
+      <p class="enf"><b>Enforced:</b> checked when the slip is priced and again at approval. The allowance is a proposed design, not yet a bet365 feature.</p>
+    </li>
+    <li class="tile rule">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-globe"/></svg>Location and jurisdiction decide what is available</h3>
+      <p>Before acting, every tool checks what is allowed where the customer is, and says plainly what is not, pointing to bet365's app. A verified device location wins over the account's registered country. A bet waits for a location check on the customer's device at approval.</p>
+      <p class="enf"><b>Enforced:</b> the server's jurisdiction gate. The matrix is research, not approval: with bet365's real services, betting, cash out and promotions need a reviewed "yes" for each jurisdiction, and every US entry is held back.</p>
+    </li>
+    <li class="tile rule">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>Every account feature needs a bet365 sign-in</h3>
+      <p>Account, bets, limits and betting need the customer signed in to their own bet365 account, which is where age and identity were checked. The assistant platform's own age signal is never used.</p>
+      <p class="enf"><b>Enforced:</b> each tool checks the permission it needs before it runs.</p>
+    </li>
+    <li class="tile rule">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-slip"/></svg>The customer approves bet365's slip</h3>
+      <p>The approval screen shows the slip as bet365 priced it (legs, prices, stake and return in the customer's odds format), with the help line.</p>
+      <p class="enf"><b>Enforced:</b> the request carries only the slip's reference, so nothing the assistant writes reaches the approval screen.</p>
+    </li>
+    <li class="tile rule">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-record"/></svg>A record of every request</h3>
+      <p>Bets, cash outs, edits, limit and allowance changes, reality-check changes, opt-ins and alerts are recorded, with the assistant each bet came through.</p>
+      <p class="enf"><b>Enforced:</b> the server writes an audit entry for each. Storage, retention and reconciliation for production need review.</p>
+    </li>
+  </ul>
+
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: what the server cannot enforce</summary>
+    <div class="more-body">
+      <p>The server sees each request, not the conversation. Whether the assistant suggests a bet unprompted, raises promotions nobody asked about, or presents news as a reason to bet depends on the assistant following its instructions (see <a href="#skills">Skills</a>). Those instructions are explicit, and the design limits what a lapse can do: no bet is placed without the customer's approval on bet365, promotions are blocked where they are not allowed, and offers are decided by the server.</p>
+      <p>Each signed-in customer also has a budget of calls through the assistant: by default 120 look-ups and 20 changes a minute. Over budget, nothing is done and the assistant is told how long to wait.</p>
+    </div>
+  </details>
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: where these rules come from</summary>
+    <div class="more-body">
+      <ul>
+        <li><b>Limits.</b> The UK Gambling Commission's technical standard RTS 12 has decreases take effect immediately and increases only at the customer's request, after a cooling-off period of at least 24 hours. It also allows limits on individual channels on top of account limits, which is the shape of the assistant allowance.</li>
+        <li><b>Promotions.</b> The legal research concludes promotions must be pull-only: shown when asked, with full terms, and never to self-excluded or at-risk customers. It cites Colorado's ban on push messages soliciting bets, New York's draft rule on AI-personalised offers, and the GB, Ontario, Spain and Italy promotion rules.</li>
+        <li><b>Consent and location.</b> The draft GLI-33 standard: consent to each wager, a review-and-confirm step, and location from the player's own device.</li>
+        <li><b>Jurisdictions.</b> The matrix grades six capabilities in each of 79 jurisdictions (the 50 US states, Washington DC and 28 others): view odds, view the account, bet before the game, bet in play, cash out, promotions. Its research grades allow betting before the game only in Great Britain, Ireland and Australia, and in play only in Great Britain and Ireland. Odds are not shown at all in Washington State, Mexico and Brazil. All 51 US entries are "unclear" for betting, which the server treats as off.</li>
+      </ul>
+      <p class="src">Sources: docs/research/legal.md and jurisdictions.json. The matrix is a starting point for bet365's legal and compliance owners, not legal advice.</p>
+    </div>
+  </details>
+</section>
+
+<!-- 6. ASSISTANTS -->
+<section id="assistants" aria-labelledby="assistants-h">
+  <h2 id="assistants-h">The same service on three assistants</h2>
+  <p class="takeaway">One bet365 server, an address for each assistant. What differs is how sign-in starts, whether cards appear, and each platform's rules.</p>
+  <div class="scroll" role="region" aria-label="Claude, ChatGPT and Grok compared" tabindex="0">
+    <table>
+      <thead><tr><th scope="col"><span class="visually-hidden">Topic</span></th><th scope="col">Claude</th><th scope="col">ChatGPT</th><th scope="col">Grok</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Status</th>
+          <td><span class="chip chip-not"><svg class="ico" aria-hidden="true"><use href="#i-dashed"/></svg>Not submitted</span></td>
+          <td><span class="chip chip-not"><svg class="ico" aria-hidden="true"><use href="#i-dashed"/></svg>Not submitted</span></td>
+          <td><span class="chip chip-not"><svg class="ico" aria-hidden="true"><use href="#i-dashed"/></svg>Not submitted</span></td></tr>
+        <tr><th scope="row">How sign-in starts</th>
+          <td>Odds work without signing in. The first account question shows a Connect prompt, and the customer signs in on a bet365 sign-in page (a development page today).</td>
+          <td>Odds work without signing in. An account question returns a sign-in request that opens ChatGPT's account-linking screen.</td>
+          <td>Sign-in comes first, for everything. Grok documents no way to mix signed-out and signed-in use.</td></tr>
+        <tr><th scope="row">What the customer sees</th>
+          <td>Cards on web, desktop and mobile; text in Claude Code.</td>
+          <td>The same cards.</td>
+          <td>Text only. The occasional offers appear as text, with a way to stop them.</td></tr>
+        <tr><th scope="row">Before a tool runs</th>
+          <td>Every tool is labelled as looking or changing something; those labels drive Claude's own confirmation prompts.</td>
+          <td>The same labels; OpenAI's review reads them.</td>
+          <td>On xAI's API there is no approval step between the model and a tool.</td></tr>
+        <tr><th scope="row">Directory</th>
+          <td>Claude Connectors Directory. Submitted as an "MCP connector", scanned automatically and listed as Community by default.</td>
+          <td>ChatGPT Plugin Directory, shared with Codex. It replaced the App Directory on 9 July 2026.</td>
+          <td>Custom connectors are added by address on grok.com, and the server must be reachable from the public internet. A marketplace form lists to Grok Bot and Cursor, with Grok "coming soon". No self-serve listing in grok.com's own catalog.</td></tr>
+        <tr><th scope="row">Policy position</th>
+          <td><p>Anthropic's policies do not name gambling.</p><p>Its directory policy excludes software that executes financial transactions <q>autonomously ... without human-in-the-loop safeguards</q>, unless Anthropic permits it in writing. One review checklist has not caught up and still says connectors that transfer money are not accepted.</p></td>
+          <td><p>OpenAI's plugin guidelines list <q>Real-money gambling services, casino credits, sportsbook wagers</q> among what a plugin may not sell, promote, facilitate or meaningfully enable.</p><p>A real-money connector would need OpenAI's explicit approved exception. None has been obtained.</p></td>
+          <td><p>xAI's terms have nothing specific to gambling.</p><p>Its acceptable use policy bars operating in a regulated industry without complying with its rules, and Grok Bot's terms require human review before financial transactions.</p></td></tr>
+        <tr><th scope="row">Minimum user age</th><td>18</td><td>13 (parental permission under 18)</td><td>13</td></tr>
+        <tr><th scope="row">Untested</th>
+          <td>Everything in a signed-in account. Step-up consent, which Claude documents. Whether directory review accepts approval on bet365 as the human in the loop.</td>
+          <td>Everything in a signed-in account. The package's sign-in setting, which OpenAI documents without a full example. Whether an upload is accepted without support, privacy and terms pages.</td>
+          <td>Everything in a signed-in account. The sign-in return address, taken from third-party reports. How to upload a skill, which xAI does not document. Whether cards would work.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: why ChatGPT is a partner-approval question</summary>
+    <div class="more-body">
+      <p>The same guideline list names investment trades next to sportsbook wagers, and OpenAI's help pages describe partner plugins that let a user <q>review and confirm supported financial transactions, such as asset trades</q>, where <q>each transaction requires separate, explicit confirmation</q>. OpenAI's Usage Policies also name real-money gambling and allow case-by-case exceptions that OpenAI approves. So the route is an explicit approval from OpenAI. Every bet here already needs its own approval on bet365, which matches that requirement in form; whether OpenAI accepts it is the open question.</p>
+      <p>Two more ChatGPT rules matter here: plugins must be suitable for users aged 13 to 17, and <q>Support for mature (18+) experiences will arrive once appropriate age verification and controls are in place</q>. Robinhood, for comparison, lists ChatGPT through developer mode rather than the directory.</p>
+      <p class="src">Sources: docs/research/openai.md, operators-and-agent-wallets.md, legal.md.</p>
+    </div>
+  </details>
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: what is set per assistant</summary>
+    <div class="more-body">
+      <p>Each assistant has a profile in the code: which tools it gets, how sign-in starts, what the customer agrees to at sign-in, and whether cards are shown. Where a platform's rules leave a real choice, the alternatives are already written and switched off, for example sign-in first on Claude, or no betting tools on ChatGPT if OpenAI's review asks for that. Today every profile gets all tools for synthetic accounts.</p>
+      <p>Each assistant also gets a package: the connector plus the five skills, in the format that assistant reads. The three packages pass their automated checks, and Claude's own validator accepts its package. None has been installed in a signed-in account. Detail in the <a href="engineering.html">engineering guide</a>.</p>
+    </div>
+  </details>
+</section>
+
+<!-- 7. OVER TIME -->
+<section id="over-time" aria-labelledby="over-time-h">
+  <h2 id="over-time-h">Things that run over time: alerts and offers</h2>
+  <p class="takeaway">Alerts are set by the customer and delivered by bet365's own app. Offers of help are rare, decided by the server, off unless bet365 allows them for that customer, and the customer can stop them for good.</p>
+  <div class="grid-2">
+    <div class="col">
+      <h3><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-bell"/></svg>Alerts the customer asks for</h3>
+      <ul class="grid" role="list" style="grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));margin:8px 0 14px">
+        <li class="stat"><strong class="small" style="font-size:16px">Bet settles</strong><span class="muted">“Tell me when my bet settles.”</span></li>
+        <li class="stat"><strong class="small" style="font-size:16px">Cash out reaches</strong><span class="muted">“…when the cash out reaches 20.”</span></li>
+        <li class="stat"><strong class="small" style="font-size:16px">Game about to start</strong><span class="muted">“Remind me before kick-off.”</span></li>
+        <li class="stat"><strong class="small" style="font-size:16px">Price reaches</strong><span class="muted">“Tell me if it gets to 2.5.”</span></li>
+      </ul>
+      <ul role="list" class="icon-list">
+        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-bell"/></svg><span><b>bet365's own app sends the notification</b>, once. Nothing is posted in the chat: an assistant cannot speak first.</span></li>
+        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-settings"/></svg><span><b>Which kinds a customer may set is bet365's decision</b>, per customer. Until bet365 wires it, none can be set.</span></li>
+        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-doc"/></svg><span><b>The server writes the words.</b> A notification states what happened, with no link to a bet slip and no suggestion to bet.</span></li>
+        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-ban"/></svg><span><b>Only when asked.</b> The assistant never proposes one, and a triggered alert is never a reason to suggest a bet.</span></li>
+      </ul>
+    </div>
+    <div class="col">
+      <h3><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-chat"/></svg>The occasional offer of help</h3>
+      <ul class="grid" role="list" style="grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));margin:8px 0 14px">
+        <li class="stat"><strong>7 days</strong><span>at least, between any two offers</span></li>
+        <li class="stat"><strong>1 day</strong><span>none after a bet settles at a loss</span></li>
+        <li class="stat"><strong>30 days</strong><span>none after any safer gambling tool</span></li>
+        <li class="stat"><strong>90 days</strong><span>none after harm support</span></li>
+      </ul>
+      <ul role="list" class="icon-list">
+        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-bars"/></svg><span><b>A betting review</b>, offered on an answer about the customer's own bets or activity.</span></li>
+        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-news"/></svg><span><b>A team-news check</b>, offered on a game starting within two days that the customer has just looked up. Never on a bet slip.</span></li>
+        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-toggle"/></svg><span><b>Off unless bet365 allows it for that customer</b> (marketing consent for this channel, no safer gambling or account flag). Until that is wired, nothing is offered to anyone.</span></li>
+        <li><svg class="ico" aria-hidden="true" style="color:var(--green)"><use href="#i-ban"/></svg><span><b>The customer can stop them for good.</b> Nothing in the assistant can turn them back on.</span></li>
+      </ul>
+    </div>
+  </div>
+  <div class="callout" style="margin-top:16px;border-left-color:var(--warn)">
+    <p><b>The team-news offer is the more sensitive of the two.</b> It is the closer to prompting a bet, so it has its own switch and can be left out while the review offer stays. Whether to make it at all is a compliance decision. The check itself is done by the assistant with its own web search, under the team-news skill's rules; bet365's server looks nothing up and passes on no news.</p>
+  </div>
+
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: alerts in detail</summary>
+    <div class="more-body">
+      <ul>
+        <li>The server refuses an alert on an account that is not active, on something that has already happened or cannot happen, and above the cap on alerts a customer may have waiting (20 in the sandbox; bet365 sets the real cap). A price alert lasts until the game starts, 30 days at most; an alert on a bet lasts up to 90 days.</li>
+        <li>Price and game-start alerts are messages about something to bet on, so the design has them follow the customer's contact preferences: when consent is withdrawn, those stop. Alerts about bets the customer already has are not marketing.</li>
+        <li>Self-exclusion or closing the account deletes alerts; a time-out holds them; nothing restarts when an exclusion ends.</li>
+        <li>If the customer asks the assistant to "keep checking", the assistant may use its own scheduled-task feature, if it has one, reporting only what triggered. It never sets one up unasked.</li>
+        <li>MCP has a newer extension for pushing events to an assistant. It is in beta, the toolkit this server uses does not implement it, and of the three only ChatGPT supports it, for webhook delivery. If added, the push through the bet365 app stays, because it reaches the customer when no assistant is open.</li>
+      </ul>
+    </div>
+  </details>
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: offers in detail</summary>
+    <div class="more-body">
+      <ul>
+        <li><b>Where they appear.</b> Only on assistants that show no cards; of the three, that means Grok. On Claude and ChatGPT there is no offer: the bets card has a "Review my season" button and the event card a "Check team news" button, which only put the request in the customer's message box.</li>
+        <li><b>How rare.</b> At most one offer of any kind in 7 days. A kind nobody took up three times running is then offered once in 60 days. The team-news check happens outside bet365's tools, so the server cannot see whether it was taken up, and that offer simply becomes rarer.</li>
+        <li><b>Never</b> for an account that is not active, is on a time-out, is self-excluded or has used up a limit.</li>
+        <li><b>The words are bet365's.</b> The placeholders in the prototype are <q>Want me to break down how your bets have gone this season?</q> and <q>Want me to check the latest team news for this game?</q></li>
+        <li><b>The team-news rules</b> the assistant follows: only public sources with a name and a publication time; sorted into "Confirmed" and "Reported"; nothing anonymous, from tipsters, or that looks like inside information; nothing about a named person's private life or health beyond what their club or league has published; a reminder that prices usually move before news is public; then it stops, with no offer to show odds.</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<!-- 8. SKILLS -->
+<section id="skills" aria-labelledby="skills-h">
+  <h2 id="skills-h">Skills: what the assistant is told</h2>
+  <p class="takeaway">A skill is a short file of plain instructions that the assistant loads when a request matches it. Five skills shape what the assistant says; the server still enforces the rules.</p>
+  <p class="intro">The assistant first sees only each skill's name and a description written as the situations and words a customer would use. When a request matches, it loads the full instructions. A skill is guidance, not a control.</p>
+  <ul class="grid" role="list">
+    <li class="tile">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-slip"/></svg>Placing a bet</h3>
+      <p class="small muted">Used for odds, prices, slips, placing, checking, cashing out or editing a bet, and refusals.</p>
+      <p><span class="lbl">The rule that matters most</span>Ask to place only when the customer clearly asks to place that exact slip. The customer approves on bet365; the assistant never says "placed" before bet365 does, and explains a refusal without working round it.</p>
+      <details class="more"><summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More</summary><div class="more-body">
+        <ul><li>Never suggest a bet or a stake unprompted, or say a bet is likely to win.</li><li>Never bring up promotions unprompted.</li><li>Never encourage chasing a loss, or nudge the customer to deposit, bet more or bet sooner.</li><li>If the customer says gambling is causing harm, stop the betting task and use harm support.</li></ul>
+      </div></details>
+    </li>
+    <li class="tile">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-news"/></svg>Team news</h3>
+      <p class="small muted">Used only when the customer asks for news about a game, or presses the card's team-news button.</p>
+      <p><span class="lbl">The rule that matters most</span>Public sources with a name and a publication time, sorted into "Confirmed" and "Reported". Never a recommendation, and never a word about which way the news points.</p>
+      <details class="more"><summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More</summary><div class="more-body">
+        <ul><li>Never started by the assistant, and never added to an odds answer or a slip.</li><li>No anonymous posts, tipster accounts or inside information.</li><li>Says once that prices usually move before news is public, then stops.</li><li>Uses the assistant's own search; if it has none, says it cannot check news there.</li></ul>
+      </div></details>
+    </li>
+    <li class="tile">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-bars"/></svg>Betting review</h3>
+      <p class="small muted">Used when the customer asks how their betting has gone.</p>
+      <p><span class="lbl">The rule that matters most</span>The net result comes first, stated plainly when it is a loss. The review describes the past and is never turned into advice to bet more or a way to win it back.</p>
+      <details class="more"><summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More</summary><div class="more-body">
+        <ul><li>Two or three breakdowns that stand out, not all seven.</li><li>Small samples are flagged rather than read into.</li><li>No "you're due", no "your luck will turn".</li><li>After a significant loss or signs of distress: the safer gambling link, that limits can be lowered here, and harm support if needed. Said once, without a lecture.</li></ul>
+      </div></details>
+    </li>
+    <li class="tile">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-bell"/></svg>Alerts</h3>
+      <p class="small muted">Used when the customer asks to be told when something happens, or about their alerts.</p>
+      <p><span class="lbl">The rule that matters most</span>Only an alert the customer asked for. It arrives as a bet365 app notification, not in the chat, and a triggered alert is never a reason to suggest a bet.</p>
+      <details class="more"><summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More</summary><div class="more-body">
+        <ul><li>If the kind asked for is not available on the account, say so and stop; never offer another kind instead.</li><li>Never change the request to make a refusal pass.</li></ul>
+      </div></details>
+    </li>
+    <li class="tile">
+      <h3><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg>Getting started</h3>
+      <p class="small muted">Used when the customer has just connected bet365, or asks what they can do here.</p>
+      <p><span class="lbl">The rule that matters most</span>What is available is read from bet365's answers, never guessed, and the customer is not pushed to bet.</p>
+      <details class="more"><summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More</summary><div class="more-body">
+        <ul><li>Explains: odds work without sign-in; the account needs sign-in; betting needs the assistant allowance switched on, and every bet is approved on bet365; deposits, withdrawals and raising limits stay in bet365's app.</li><li>If the allowance is off, says so once, as a fact, without urging.</li><li>Ends by asking what the customer would like to look at, or asks nothing.</li><li>If asked whether it is real: it is a prototype, with synthetic accounts and no real money.</li></ul>
+      </div></details>
+    </li>
+  </ul>
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: why skills, and what is untested</summary>
+    <div class="more-body">
+      <p>An MCP server can send the assistant a short set of instructions when it connects, and this one does, with the safety and approval rules first. But the standard does not say what an assistant must do with them, and OpenAI advises keeping the most important points in the first 512 characters. Anthropic and OpenAI both say the workflow belongs in a skill. So the five skills ship inside each assistant's package. MCP also has an extension for a server to serve skills itself, but no assistant loads skills that way today.</p>
+      <p>Untested: whether each assistant loads the right skill at the right moment, which depends on how its model reads the descriptions; and what each assistant's own search returns for team news.</p>
+    </div>
+  </details>
+</section>
+
+<!-- 9. DECISIONS -->
+<section id="decisions" aria-labelledby="decisions-h">
+  <h2 id="decisions-h">What we need from you</h2>
+  <p class="takeaway">Each open decision already has a default in the code, and most keep the feature off. Where a default is today's behaviour rather than a hold, the card says so. Nothing becomes looser until someone at bet365 decides it should.</p>
+
+  <div class="dgroup">
+    <h3><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>Compliance and safer gambling</h3>
+    <ul class="dlist" role="list">
+      <li class="callout"><p class="dq">Should bet365 offer a per-customer assistant allowance, and with what defaults?</p><p class="ddef"><span class="lbl">If nothing is decided</span>It exists only as a proposed design in the sandbox. With bet365's real services connected, nothing can be bet through an assistant.</p></li>
+      <li class="callout"><p class="dq">Should the team-news offer be made at all?</p><p class="ddef"><span class="lbl">If nothing is decided</span>No offer of any kind reaches any customer, and team news can be left out on its own.</p></li>
+      <li class="callout"><p class="dq">Who may be offered a betting review, and are the quiet periods right (a day after a loss, 30 days after a safer gambling tool, 90 after harm support, 7 between offers)?</p><p class="ddef"><span class="lbl">If nothing is decided</span>No one is offered anything; the periods stay as written.</p></li>
+      <li class="callout"><p class="dq">Which alert kinds may each customer set?</p><p class="ddef"><span class="lbl">If nothing is decided</span>None can be set.</p></li>
+      <li class="callout"><p class="dq">Should odds be shown to someone who is not signed in? ChatGPT and Grok accept users from 13.</p><p class="ddef"><span class="lbl">If nothing is decided</span>This is today's behaviour, not a hold: odds stay visible without sign-in on Claude and ChatGPT, and Grok asks for sign-in first. Sign-in first is a one-line switch on the others.</p></li>
+      <li class="callout"><p class="dq">Are the harm-support steps and each market's help line right?</p><p class="ddef"><span class="lbl">If nothing is decided</span>The server's wording, with help lines from the research matrix and a general pointer to bet365 Responsible Gambling where none is set.</p></li>
+    </ul>
+  </div>
+
+  <div class="dgroup">
+    <h3><svg class="ico" aria-hidden="true"><use href="#i-scale"/></svg>Legal</h3>
+    <ul class="dlist" role="list">
+      <li class="callout"><p class="dq">Amend bet365's terms? They prohibit <q>artificial intelligence, automated players (bots) and/or player assistance software</q> designed to give an unfair advantage, and use <q>on behalf of a third party</q>.</p><p class="ddef"><span class="lbl">If nothing is decided</span>Nothing reaches real customers; it stays a prototype.</p></li>
+      <li class="callout"><p class="dq">Review the 79-jurisdiction matrix and record a reviewed "yes" for each capability to offer.</p><p class="ddef"><span class="lbl">If nothing is decided</span>With bet365's real services, betting, cash out and promotions are off everywhere.</p></li>
+      <li class="callout"><p class="dq">In US states, is an assistant a new betting channel needing regulator approval, and what follows when a request passes through an AI provider's servers?</p><p class="ddef"><span class="lbl">If nothing is decided</span>Betting through an assistant is off in every US entry.</p></li>
+      <li class="callout"><p class="dq">Does signing in through an assistant count as letting another person use the account, under rules that bar it?</p><p class="ddef"><span class="lbl">If nothing is decided</span>It stays a prototype.</p></li>
+      <li class="callout"><p class="dq">Who answers for what the assistant says, for example about promotions?</p><p class="ddef"><span class="lbl">If nothing is decided</span>Promotions come only from bet365's tools, in bet365's wording, and the assistant is told to show them only when asked.</p></li>
+    </ul>
+  </div>
+
+  <div class="dgroup">
+    <h3><svg class="ico" aria-hidden="true"><use href="#i-box"/></svg>Product</h3>
+    <ul class="dlist" role="list">
+      <li class="callout"><p class="dq">Build the approval screen in the bet365 app: what it shows, how identity and device location are checked, and prices in the format the assistant read out.</p><p class="ddef"><span class="lbl">If nothing is decided</span>A development page stands in, and no real bet can be placed.</p></li>
+      <li class="callout"><p class="dq">Ask for "place bets" at first sign-in, or only when first needed (step-up)?</p><p class="ddef"><span class="lbl">If nothing is decided</span>This is today's behaviour, not a hold: everything is asked for at sign-in, including placing bets. Step-up is the better design and is off only because it has not been tried in a signed-in assistant.</p></li>
+      <li class="callout"><p class="dq">Confirm that Edit Bet uses the per-slip allowance but not the day's, as no new money is staked.</p><p class="ddef"><span class="lbl">If nothing is decided</span>As described.</p></li>
+      <li class="callout"><p class="dq">Set bet365's ceilings for the whole channel.</p><p class="ddef"><span class="lbl">If nothing is decided</span>1,000 a slip and 2,500 a day in the account's currency. A value that cannot be read stops betting rather than removing the cap.</p></li>
+      <li class="callout"><p class="dq">Which tools does each assistant get?</p><p class="ddef"><span class="lbl">If nothing is decided</span>All tools on every assistant, for synthetic accounts. "No betting" and "odds only" sets are already written.</p></li>
+    </ul>
+  </div>
+
+  <div class="dgroup">
+    <h3><svg class="ico" aria-hidden="true"><use href="#i-mega"/></svg>Marketing and CRM</h3>
+    <ul class="dlist" role="list">
+      <li class="callout"><p class="dq">What do the two offers say?</p><p class="ddef"><span class="lbl">If nothing is decided</span>Placeholder wording, which no customer sees while offers are off.</p></li>
+      <li class="callout"><p class="dq">Which consent and which flags allow an offer in this channel?</p><p class="ddef"><span class="lbl">If nothing is decided</span>The answer is "no" for every customer.</p></li>
+      <li class="callout"><p class="dq">Should price and game-start alerts follow contact preferences, so that withdrawing consent stops them?</p><p class="ddef"><span class="lbl">If nothing is decided</span>That is the design; no alert can be set until it is wired.</p></li>
+      <li class="callout"><p class="dq">Listing text, icon and starter prompts for each directory. OpenAI bars listing text that advertises discounts or promotions; Anthropic excludes software that exists mainly to promote.</p><p class="ddef"><span class="lbl">If nothing is decided</span>No listing. The ChatGPT package's three starter prompts are neutral questions, none inviting a bet. Icons are provisional until the approved brand asset is available.</p></li>
+    </ul>
+  </div>
+
+  <div class="dgroup">
+    <h3><svg class="ico" aria-hidden="true"><use href="#i-partners"/></svg>Partnerships</h3>
+    <ul class="dlist" role="list">
+      <li class="callout"><p class="dq">Seek OpenAI's explicit approval for real-money betting on ChatGPT?</p><p class="ddef"><span class="lbl">If nothing is decided</span>ChatGPT stays a synthetic prototype.</p></li>
+      <li class="callout"><p class="dq">Seek Anthropic's written confirmation that approval on bet365 meets its human-in-the-loop rule?</p><p class="ddef"><span class="lbl">If nothing is decided</span>Not submitted.</p></li>
+      <li class="callout"><p class="dq">Approach xAI, whose own catalog has no self-serve listing and whose marketplace requires free listings?</p><p class="ddef"><span class="lbl">If nothing is decided</span>Not submitted.</p></li>
+      <li class="callout"><p class="dq">Which assistants first, and in what order?</p><p class="ddef"><span class="lbl">If nothing is decided</span>None.</p></li>
+    </ul>
+  </div>
+
+  <div class="dgroup">
+    <h3><svg class="ico" aria-hidden="true"><use href="#i-people"/></svg>Customer service</h3>
+    <ul class="dlist" role="list">
+      <li class="callout"><p class="dq">How will an agent see that a bet came through an assistant, and which one?</p><p class="ddef"><span class="lbl">If nothing is decided</span>The prototype records the assistant on each bet, but there is no customer-service view.</p></li>
+      <li class="callout"><p class="dq">What do agents tell a customer whose assistant said something wrong?</p><p class="ddef"><span class="lbl">If nothing is decided</span>No script. The design's rule: the assistant reports only what bet365's records say, and when unsure sends the customer to My Bets.</p></li>
+      <li class="callout"><p class="dq">Who provides the support contact, privacy and terms pages every directory asks for?</p><p class="ddef"><span class="lbl">If nothing is decided</span>They are left out of every package, because there are no true values yet.</p></li>
+    </ul>
+  </div>
+
+  <div class="dgroup">
+    <h3><svg class="ico" aria-hidden="true"><use href="#i-cog"/></svg>Engineering leadership</h3>
+    <ul class="dlist" role="list">
+      <li class="callout"><p class="dq">Design a scoped sign-in for assistants with the authentication owner (today's customer sign-in is session and cookie based).</p><p class="ddef"><span class="lbl">If nothing is decided</span>No real customer can sign in; pointing the server at a real sign-in today rejects every token.</p></li>
+      <li class="callout"><p class="dq">Connect the seven bet365 services: odds, account, betting, promotions, safer gambling, location and alerts.</p><p class="ddef"><span class="lbl">If nothing is decided</span>Every one answers "not wired".</p></li>
+      <li class="callout"><p class="dq">Host it where the assistants can reach it, through a reviewed entry point, with shared storage that survives restarts.</p><p class="ddef"><span class="lbl">If nothing is decided</span>The proposed internal address is not live. With real accounts and no shared storage, betting, cash out, edits and Auto Cash Out refuse.</p></li>
+      <li class="callout"><p class="dq">Set per-customer rate limits with the teams that run each service.</p><p class="ddef"><span class="lbl">If nothing is decided</span>120 look-ups and 20 changes a minute.</p></li>
+    </ul>
+  </div>
+</section>
+
+<!-- 10. STATUS -->
+<section id="status" aria-labelledby="status-h">
+  <h2 id="status-h">Where it stands</h2>
+  <p class="takeaway">The flows and the rules are built and tested with synthetic accounts. Everything that touches real customers waits on bet365's services and decisions.</p>
+  <ul class="grid" role="list" style="grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr));margin-bottom:18px">
+    <li class="stat"><strong>130+</strong><span>automated tests</span></li>
+    <li class="stat"><strong>45</strong><span>tools</span></li>
+    <li class="stat"><strong>8</strong><span>cards for Claude and ChatGPT</span></li>
+    <li class="stat"><strong>5</strong><span>skills, in 3 packages</span></li>
+  </ul>
+  <div class="board">
+    <div class="col">
+      <h3><span class="chip chip-tested"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Built and tested</span></h3>
+      <ul>
+        <li>Odds, bet slips, betting, cash out, Edit Bet and Auto Cash Out, with synthetic accounts</li>
+        <li>Price, ask, approve on a separate page; one slip, at most one bet</li>
+        <li>Checks again at approval: started games, suspended markets, moved lines and prices</li>
+        <li>Assistant allowance and channel ceilings, as a proposed design</li>
+        <li>Limits that only tighten, time-outs and the harm-support path</li>
+        <li>Location and jurisdiction gate from the research matrix</li>
+        <li>Betting review over a synthetic season</li>
+        <li>Alerts set, listed and removed</li>
+        <li>Offer rules: quiet periods and stopping for good</li>
+        <li>Cards for Claude and ChatGPT; text for Grok</li>
+        <li>Three packages with five skills; package checks pass</li>
+        <li>More than 130 automated tests cover the server</li>
+      </ul>
+    </div>
+    <div class="col">
+      <h3><span class="chip chip-off"><svg class="ico" aria-hidden="true"><use href="#i-toggle"/></svg>Built, switched off</span></h3>
+      <ul>
+        <li>Offers of a betting review and a team-news check, until bet365 allows them per customer</li>
+        <li>Betting, cash out and promotions with bet365's real services, until a reviewed "yes" per jurisdiction</li>
+        <li>Step-up consent, until tried in a signed-in assistant</li>
+        <li>Cards on Grok, until Grok's support is confirmed</li>
+        <li>Narrower tool sets per assistant: "no betting" and "odds only"</li>
+      </ul>
+    </div>
+    <div class="col">
+      <h3><span class="chip chip-needs"><svg class="ico" aria-hidden="true"><use href="#i-link"/></svg>Needs bet365</span></h3>
+      <ul>
+        <li>The seven real services behind the server</li>
+        <li>Real sign-in and token checking</li>
+        <li>The approval screen in the bet365 app, with identity and device location</li>
+        <li>The assistant allowance as a real customer setting</li>
+        <li>Legal review of the matrix, and changes to bet365's terms</li>
+        <li>Hosting the assistants can reach, and shared storage</li>
+        <li>The approved brand asset; support, privacy and terms pages</li>
+        <li>Each platform's acceptance, including OpenAI's approval for real money</li>
+      </ul>
+    </div>
+    <div class="col">
+      <h3><span class="chip chip-not"><svg class="ico" aria-hidden="true"><use href="#i-dashed"/></svg>Not built</span></h3>
+      <ul>
+        <li>A trial in a signed-in Claude, ChatGPT or Grok (not yet done)</li>
+        <li>Pushing alerts into the assistant through MCP's events extension</li>
+        <li>Serving the skills from the server itself</li>
+        <li>A customer-service view of what came through an assistant</li>
+        <li>Deposits, withdrawals, raising limits or changing personal details: never, by design</li>
+      </ul>
+    </div>
+  </div>
+  <details class="more">
+    <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: what "tested" means here</summary>
+    <div class="more-body">
+      <p>Many of the tests drive the server end to end through a real MCP client, against the sandbox: synthetic accounts, balances, bets and a development approval page. They check the rules in the server. They say nothing yet about bet365's real services, which are not connected, or about how each assistant behaves with a signed-in customer, which has not been tried. The package checks and Claude's validator were run on 21 November 2026. Detail in the <a href="engineering.html">engineering guide</a>.</p>
+    </div>
+  </details>
+</section>
+
+<!-- 11. GLOSSARY -->
+<section id="glossary" aria-labelledby="glossary-h">
+  <h2 id="glossary-h">Glossary</h2>
+  <p class="takeaway">The words this page uses, in plain terms.</p>
+  <dl class="gloss">
+    <div><dt>MCP (Model Context Protocol)</dt><dd>A published, open standard for connecting AI assistants to outside systems. The company runs an MCP server; the assistant connects to it, sees a list of tools, and asks it to run them.</dd></div>
+    <div><dt>Assistant, or host</dt><dd>The AI app the customer is talking to: Claude, ChatGPT or Grok. MCP calls it the host.</dd></div>
+    <div><dt>Connector</dt><dd>The assistant's connection to a company's MCP server. Here, bet365's server, with an address for each assistant. ChatGPT also bundles them into plugins.</dd></div>
+    <div><dt>Plugin, or package</dt><dd>A bundle that brings a connector and its skills to one assistant, in that assistant's format.</dd></div>
+    <div><dt>Tool</dt><dd>One action on bet365's list, such as "Price a bet slip", with a description the assistant reads and the permission it needs. bet365's server decides whether to carry it out.</dd></div>
+    <div><dt>Card</dt><dd>A small panel the server can show inside the chat: an event's odds, a bet slip, a receipt. Claude and ChatGPT show cards; Grok shows text. Cards never place bets.</dd></div>
+    <div><dt>Skill</dt><dd>A short file of plain instructions that the assistant loads when a request matches it. Guidance, not a control.</dd></div>
+    <div><dt>Sign-in scope</dt><dd>One named permission the customer grants at sign-in, such as "See your open and settled bets and cash out values". There is no scope for deposits, withdrawals, raising limits or personal details.</dd></div>
+    <div><dt>Approval</dt><dd>The customer's own confirmation, on bet365, of a bet, cash out or edit the assistant asked for. The assistant can never give it.</dd></div>
+    <div><dt>Assistant allowance</dt><dd>A proposed per-customer setting in bet365's app: whether betting through assistants is on, per-slip and per-day amounts, in-play, bet types. It can be tightened from the assistant, never loosened.</dd></div>
+    <div><dt>Quote</dt><dd>A bet slip priced by bet365's server and held under a reference for a short time. Asking to place a bet refers only to that reference.</dd></div>
+    <div><dt>Sandbox</dt><dd>The development stand-in for bet365's services: synthetic accounts, balances and bets. No real money moves.</dd></div>
+  </dl>
+</section>
+
+  </main>
+</div>
+
+<footer class="foot">
+  <div class="shell">
+    <p>Internal prototype with synthetic accounts. Not registered with any AI platform's directory. Written 21 November 2026.</p>
+    <p><a href="engineering.html">Engineering guide</a>: how the server, tools, sign-in and bet365 connections are built.</p>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var root=document.documentElement, KEY='bet365-briefing-theme';
+  function each(list,fn){Array.prototype.forEach.call(list,fn)}
+
+  // Theme toggle
+  var tb=document.getElementById('theme-toggle');
+  var mq=window.matchMedia?window.matchMedia('(prefers-color-scheme: dark)'):null;
+  function isDark(){var a=root.getAttribute('data-theme');if(a)return a==='dark';return !!(mq&&mq.matches)}
+  function syncTheme(){tb.setAttribute('aria-pressed',isDark()?'true':'false')}
+  tb.addEventListener('click',function(){
+    var next=isDark()?'light':'dark';
+    root.setAttribute('data-theme',next);
+    try{localStorage.setItem(KEY,next)}catch(e){}
+    syncTheme();
+  });
+  if(mq){if(mq.addEventListener)mq.addEventListener('change',syncTheme);else if(mq.addListener)mq.addListener(syncTheme)}
+  syncTheme();
+
+  // Expand all / collapse all
+  var all=document.querySelectorAll('details.more');
+  var eb=document.getElementById('expand-all'), ebt=eb.querySelector('.t');
+  function allOpen(){for(var i=0;i<all.length;i++){if(!all[i].open)return false}return all.length>0}
+  function syncExpand(){ebt.textContent=allOpen()?'Collapse all':'Expand all'}
+  eb.addEventListener('click',function(){var open=!allOpen();each(all,function(d){d.open=open});syncExpand()});
+  each(all,function(d){d.addEventListener('toggle',syncExpand)});
+
+  // Print opens every expander, then restores
+  var before=null;
+  window.addEventListener('beforeprint',function(){before=[];each(all,function(d){before.push(d.open);d.open=true})});
+  window.addEventListener('afterprint',function(){if(!before)return;each(all,function(d,i){d.open=before[i]});before=null;syncExpand()});
+
+  // Jump menu closes after a choice or on Escape
+  var jump=document.getElementById('jump');
+  each(jump.querySelectorAll('a'),function(a){a.addEventListener('click',function(){jump.open=false})});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&jump.open){jump.open=false;jump.querySelector('summary').focus()}});
+  document.addEventListener('click',function(e){if(jump.open&&!jump.contains(e.target))jump.open=false});
+
+  // Section highlighting
+  var sections=document.querySelectorAll('main>section[id]');
+  var links=document.querySelectorAll('.side a[href^="#"], .jump a[href^="#"]');
+  var current=null, ticking=false;
+  function setActive(id){
+    if(id===current)return;current=id;
+    each(links,function(a){if(a.getAttribute('href')==='#'+id)a.setAttribute('aria-current','true');else a.removeAttribute('aria-current')});
+  }
+  function spy(){
+    ticking=false;var id=sections[0].id;
+    for(var i=0;i<sections.length;i++){if(sections[i].getBoundingClientRect().top<=120)id=sections[i].id;else break}
+    if(window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-4)id=sections[sections.length-1].id;
+    setActive(id);
+  }
+  window.addEventListener('scroll',function(){if(!ticking){ticking=true;window.requestAnimationFrame(spy)}},{passive:true});
+  window.addEventListener('resize',spy);
+  spy();
+})();
+</script>
+</body>
+</html>

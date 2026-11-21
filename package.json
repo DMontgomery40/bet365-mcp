@@ -16,7 +16,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts test/*.test.mjs test/contract/*.test.ts",
     "test:contract": "node --import tsx --test test/contract/*.test.ts",
-    "docs": "node --import tsx scripts/gen-docs.ts"
+    "guides": "node --import tsx scripts/guide-data.mts --write"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.4.0",

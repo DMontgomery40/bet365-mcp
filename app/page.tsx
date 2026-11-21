@@ -66,6 +66,8 @@ export default function Home() {
           <a href="#platforms">Platform profiles</a>
           <a href="#previews">Sample cards</a>
           <a href="#sources">Sources</a>
+          <a href="/briefing/overview.html">Briefing</a>
+          <a href="/briefing/engineering.html">Engineering guide</a>
         </nav>
 
         <section id="status" className="intro-section">
