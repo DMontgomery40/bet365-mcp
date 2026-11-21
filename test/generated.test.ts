@@ -25,7 +25,7 @@ test('test/triggering/judge-input/ is what judge-input.mts writes from the serve
 
 // The page's data lists package.json's scripts and every test file, so any change to those makes it
 // stale until `npm run guides` runs again.
-test('the data in the engineering guide is what npm run guides writes', { todo: 'stale until npm run guides runs on the finished branch' }, () => {
+test('the data in the engineering guide is what npm run guides writes', () => {
   const run = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/guide-data.mts', '--check'], { cwd: ROOT, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8' })
   assert.equal(run.status, 0, run.stderr)
 })

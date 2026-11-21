@@ -108,7 +108,7 @@ OpenAI's pages disagree on who may add a custom server. The help article says "C
 
 **Grok.** "Once connected, Grok can use the connector's tools automatically whenever your questions relate to that service." ([Connectors](https://docs.x.ai/grok/connectors)). Automations: "type @ to mention a connector, and Grok uses it on every run" (`plugin-formats.md` 3a). API: "When you configure a Remote MCP Tool without specifying `allowed_tools`, all tool definitions exposed by the MCP server are automatically injected into the model's context." ([Remote MCP](https://docs.x.ai/developers/tools/remote-mcp)); tool caps on the API are 350 or 1000 depending on the page (`xai.md` §6). Tool search on grok.com: **not documented**.
 
-**This server:** the same tool names and titles on every endpoint: 47 tools, 46 on a request served cards (section 9). Each tool's description is written once, in parts (`ToolGuide` in `src/tools/define.ts`: what it returns, when to use it, two or three things a customer might say, caveats, what it is not for, what to call next), and each profile's `describe` puts them together in the form its lab documents. The research behind the forms is `docs/research/tool-descriptions.md` and `tool-selection-evidence.md`.
+**This server:** the same tool names and titles on every endpoint: 42 tools, 41 on a request served cards (section 9). Each tool's description is written once, in parts (`ToolGuide` in `src/tools/define.ts`: what it returns, when to use it, two or three things a customer might say, caveats, what it is not for, what to call next), and each profile's `describe` puts them together in the form its lab documents. The research behind the forms is `docs/research/tool-descriptions.md` and `tool-selection-evidence.md`.
 
 | | Form served | Limits kept | Sources |
 |---|---|---|---|
@@ -154,7 +154,7 @@ The five tools that answer sports questions say in their text where one stops an
 | Grok | `'none'` | `'negotiate'` | Cards only when the client declares MCP Apps (Grok Bot, if it does); text otherwise |
 | `/mcp` | `'mcp-apps'` | `'negotiate'` | As Claude |
 
-Everything that depends on cards follows the answer: card metadata on tools, the nine `ui://` resources and the declared extension; `stop_suggestions`, listed only on a request served none (47 tools against 46); the text offers (`src/suggestions.ts`); and what `sports_lookup` puts in its text (section 17). ChatGPT alone gets `openai/*` resource keys and `CHATGPT_UI_DOMAIN`. Cards never place bets (`widgets/main.ts`). **Not handled yet:** what grok.com declares, and whether it renders a `ui://` card; whether Grok Bot declares MCP Apps.
+Everything that depends on cards follows the answer: card metadata on tools, the nine `ui://` resources and the declared extension; `stop_suggestions`, listed only on a request served none (42 tools against 41); the text offers (`src/suggestions.ts`); and what `sports_lookup` puts in its text (section 17). ChatGPT alone gets `openai/*` resource keys and `CHATGPT_UI_DOMAIN`. Cards never place bets (`widgets/main.ts`). **Not handled yet:** what grok.com declares, and whether it renders a `ui://` card; whether Grok Bot declares MCP Apps.
 
 ## 10. What the model sees of a result
 

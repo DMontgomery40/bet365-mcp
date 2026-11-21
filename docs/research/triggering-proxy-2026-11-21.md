@@ -1,5 +1,7 @@
 # Triggering proxy: results
 
+**Superseded tool list.** These runs measured the tool list and wording served before 2026-11-21's shortening and merges; some tools named below no longer exist, and the answer files in `test/triggering/runs/` are kept as recorded.
+
 90 prompts. Answer files: chatgpt (gpt-6.2-astra, run 1); chatgpt (gpt-6.2-astra, run 2); claude (claude-opus-5-5, run 1); claude (claude-opus-5-5, run 2); grok (grok-4.7, run 1); grok (grok-4.7, run 2).
 
 A proxy: each lab's model family judged the tool list that lab's endpoint serves, offline. It is not a measurement of the hosts (test/triggering/README.md).

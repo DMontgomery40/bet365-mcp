@@ -16,7 +16,7 @@ The development sandbox demonstrates these flows with synthetic accounts. There 
 
 | | |
 |---|---|
-| `src/tools/` | 47 MCP tools (sports questions and odds, betting, account, alerts, promotions, safer gambling and gambling-harm support) with schemas, annotations, scopes and nine cards. A request served cards lists 46 (`stop_suggestions` is only for requests served none); a request served none lists all 47. Each description is written once as parts and served in each lab's form (`docs/per-lab.md`, section 7) |
+| `src/tools/` | 42 MCP tools (sports questions and odds, betting, account, alerts, promotions, safer gambling and gambling-harm support) with schemas, annotations, scopes and nine cards. A request served cards lists 41 (`stop_suggestions` is only for requests served none); a request served none lists all 42. Each description is written once as parts and served in each lab's form (`docs/per-lab.md`, section 7) |
 | `src/tools/lookup.ts` | `sports_lookup`, which answers a question about a sport, a team, a player, a fixture or a score with the facts and shows bet365's card for that game or player, and `stop_sports_cards`, which turns the cards off for a signed-in customer |
 | `src/canonical/` | The canonical data model, the field table bet365 engineers map against (`fields.ts`), and the mapping helper (`map.ts`) |
 | `src/providers/` | The seven seams bet365 wires: odds, account, betting, promotions, safer gambling, location, alerts. Includes the development stand-ins and the `internal` stubs |
