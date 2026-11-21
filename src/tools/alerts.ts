@@ -17,6 +17,7 @@ import type { NewAlert } from '../providers/types'
 import type { Scope } from '../auth/scopes'
 import { audit } from '../betting/quote'
 import { withLock } from '../store'
+import { priceAccess } from '../prices'
 import { findBet } from './betting'
 import { availabilityFor, defineTool, oddsFormatFor, ok, requireCaller, type ToolContext } from './define'
 import { timeZoneFor } from '../jurisdiction'
@@ -118,6 +119,10 @@ export const createAlert = defineTool({
     let input!: NewAlert
     if (args.kind === 'price') {
       if (!args.selectionId || !args.price) refuse('A price alert needs a selectionId and the price to reach.')
+      // A price alert is about bet365's price, and refusing one can name the price as it is now:
+      // where prices may not be shown (src/prices.ts), none is set.
+      const access = await priceAccess(ctx)
+      if (!access.show) throw new Bet365Error(access.withheld.reason === 'check_failed' ? 'UPSTREAM_UNAVAILABLE' : 'JURISDICTION_BLOCKED', `${access.withheld.message} No alert was set.`)
       const target = parsePrice(args.price!) ?? refuse(`"${args.price}" doesn't read as odds. Give them like 2.5, 6/4 or +150.`)
       if (decimalOf(target) > LONGEST_PRICE) refuse(`${args.price} is longer than any price bet365 offers, so it could never be reached. No alert was set.`)
       const current = (await odds.resolveSelections([args.selectionId!])).get(args.selectionId!)

@@ -11,10 +11,15 @@
 //   - the customer has told the assistant gambling is harming them: gambling_harm_support quiets
 //     the cards for as long as it quiets the offers (quietSportsCards);
 //   - the customer has turned the cards off (stop_sports_cards);
-//   - viewing odds through an assistant is not available where the customer is
-//     (`availability.can.view_odds`).
+//   - the law where the customer is forbids showing odds through an assistant. That one is not the
+//     card's own: it is the rule every tool that returns a price applies (`priceAccess` in
+//     src/prices.ts, which also says why the three cases above stay with the card).
 //
 // A store that can't be read leaves the markets off: these are protections, so they fail closed.
+// So does a store that forgets: on a deployment serving real accounts without a shared store
+// (`realAccountsWithoutSharedStore` in src/config.ts) the stop and the quiet period can't be known,
+// so a signed-in customer is shown no markets (`check_failed`), and stop_sports_cards says the
+// choice could not be saved rather than that it was. gambling_harm_support answers in full either way.
 // The card never carries promotions, boosts or bonus bets.
 //
 // The switch works like stop_suggestions (src/suggestions.ts): any signed-in connection may turn the

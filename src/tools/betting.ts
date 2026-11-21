@@ -21,6 +21,7 @@ import { CASH_OUT_UNRESOLVED, cashOutUnresolved, confirmUrl, EDIT_UNRESOLVED, lo
 import { checkEdit, loadEditRequest, newEditId, recoverEdit, saveEditRequest, type EditRequest } from '../betting/edit'
 import type { BetHistoryQuery } from '../providers/types'
 import { realAccountsWithoutSharedStore } from '../config'
+import { priceAccess } from '../prices'
 import { getStore, withLock } from '../store'
 import { Suggestion, bettingReviewSuggestion, suggestionLine } from '../suggestions'
 import { timeZoneFor } from '../jurisdiction'
@@ -145,8 +146,12 @@ export const quoteBetSlip = defineTool({
   optionalAuth: true,
   widget: 'slip',
   async run(args, ctx) {
+    // A priced slip is nothing but prices, so where they may not be shown (src/prices.ts) there is
+    // no slip to give: it refuses, before anything is priced or stored, with the reason.
+    const access = await priceAccess(ctx)
+    if (!access.show) throw new Bet365Error(access.withheld.reason === 'check_failed' ? 'UPSTREAM_UNAVAILABLE' : 'JURISDICTION_BLOCKED', access.withheld.message)
+    const availability = access.availability
     const rec = await buildQuote(ctx.caller, args, ctx.providers)
-    const availability = await availabilityFor(ctx.caller, ctx.providers)
     const readBack = describeQuote(rec.quote, await oddsFormatFor(ctx))
     const extra = rec.quote.warnings.length ? ` ${rec.quote.warnings.join(' ')}` : ''
     const blocked = ctx.caller && !availability.can[rec.quote.legs.some((l) => l.inPlay) ? 'place_in_play' : 'place_pre_match'] ? ` Placing this through an assistant is not available here: ${availability.reasons.join(' ')}` : ''

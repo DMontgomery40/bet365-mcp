@@ -11,6 +11,7 @@ import { Account, ActivitySummary, AssistantAllowance, Availability, Balance, Bo
 import { sportFromText } from '../canonical/sports'
 import { helplineFor, rule, timeZoneFor } from '../jurisdiction'
 import { audit } from '../betting/quote'
+import { choiceNotSaved, realAccountsWithoutSharedStore } from '../config'
 import { availabilityFor, defineTool, oddsFormatFor, ok, requireCaller } from './define'
 import { sign, verify } from '../auth/tokens'
 import { Suggestion, bettingReviewSuggestion, quietSuggestions, stopSuggestions as stopOffers, suggestionLine } from '../suggestions'
@@ -483,6 +484,12 @@ export const stopSuggestions = defineTool({
   async run(_args, ctx) {
     if (!ctx.caller) throw new Bet365Error('NOT_SIGNED_IN')
     const caller = ctx.caller
+    // On a deployment whose store forgets (src/config.ts) the stop would be lost: say so, and where
+    // to set it instead. No offer is made there in the meantime (src/suggestions.ts).
+    if (realAccountsWithoutSharedStore()) {
+      const message = choiceNotSaved('offers of extra help, such as a review of past bets or a check of team news,', ctx.providers.account.links(caller).account)
+      return ok({ stopped: false, message }, message)
+    }
     await stopOffers(caller)
     const message = 'No more offers of extra help. The customer can still ask for anything directly.'
     return ok({ stopped: true, message }, message)

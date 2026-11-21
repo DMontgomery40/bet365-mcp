@@ -6,6 +6,10 @@
 // research grades; internal wagering, cash out and promotions require explicit reviewed "yes"
 // overrides. JURISDICTION_OVERRIDES can tighten or record reviewed decisions; a value that doesn't
 // read as overrides turns off everything but odds (see readOverrides) and fails the health check.
+//
+// Viewing odds has a rule of its own (`oddsMayBeShown` in ./approvalGate.ts): a line on a game is
+// public information, so it is off only where the effective grade is "no". Every other capability
+// needs "yes" or "likely". Which tools read `can.view_odds`, and how: src/prices.ts.
 import type { Availability, Capability, Helpline } from '../canonical/schemas'
 import { JURISDICTIONS, type Grade, type JurisdictionRule } from './data'
 import { isCapabilityEnabled } from './approvalGate'
@@ -120,15 +124,23 @@ export function availability(input: {
     can.view_odds = true
     reasons.push('Not signed in to bet365: odds only. Sign in to see the account and to bet where that is allowed.')
   } else if (!r) {
-    reasons.push(`bet365 is not available through assistants in ${input.jurisdiction}.`)
+    // No row for this place: nothing is known about it, so nothing beyond what someone not signed in
+    // gets. Odds follow their own rule, which shows them unless they are known to be prohibited.
+    can.view_odds = isCapabilityEnabled('view_odds', undefined, accountProviderMode(process.env.BET365_ACCOUNT_PROVIDER))
+    reasons.push(`bet365 has no rules on record for ${input.jurisdiction}, so only odds are available through an assistant there.`)
   } else {
     const read = readOverrides()
     const provider = accountProviderMode(process.env.BET365_ACCOUNT_PROVIDER)
     if (read.problem) {
       // Fail closed: the overrides that can't be read may have tightened any rule here, so every
-      // capability an override could restrict stays off. Odds stay on, at their research grade.
+      // capability an override could restrict stays off. Odds keep their research grade, under
+      // the same rule as always: withheld only where that grade is "no".
       can.view_odds = isCapabilityEnabled('view_odds', r.capabilities.view_odds, provider)
-      reasons.push(`${r.name}: only odds are available through an assistant right now, because of a fault in bet365's settings for this service. Use bet365's own app for the account, betting, cash out and promotions.`)
+      reasons.push(
+        can.view_odds
+          ? `${r.name}: only odds are available through an assistant right now, because of a fault in bet365's settings for this service. Use bet365's own app for the account, betting, cash out and promotions.`
+          : `${r.name}: nothing is available through an assistant. Viewing odds is not available here${r.notes?.view_odds ? ` (${r.notes.view_odds})` : ''}, and the account, betting, cash out and promotions are off because of a fault in bet365's settings for this service.`,
+      )
     } else {
       const reviewed = read.overrides[input.jurisdiction]
       for (const c of CAPABILITIES) can[c] = isCapabilityEnabled(c, r.capabilities[c], provider, reviewed?.[c])

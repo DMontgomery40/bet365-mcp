@@ -198,7 +198,7 @@ Everything that depends on cards follows the answer: card metadata on tools, the
 
 **Same:** none of the three documents loading skills from a connector over MCP (`mcp-protocol.md` H6). Every lab reads a skill's `name` and `description` first.
 
-**This server:** six skills in `skills/` (`bet365-sports-questions` among them), packaged per lab by `npm run plugins` into `platform-packages/mcp-claude/plugin`, `mcp-openai/plugin` and `mcp-grok/plugin` (`docs/plugins.md`). Not served over MCP.
+**This server:** six skills in `skills/` (`bet365-sports-questions` among them), packaged per lab by `npm run plugins` into `platform-packages/mcp-claude/plugin`, `mcp-openai/plugin` and `mcp-grok/plugin` (`docs/plugins.md`). Not served over MCP. Every package gets the same text, since the build has no per-host text, so a skill must be true on all three. Where the labs' endpoints differ, the skill leaves it to the connector: on sign-in (section 4), Claude's and ChatGPT's endpoints answer odds without it and ask only for the account and betting, while Grok's asks before anything, so `bet365-getting-started` says the connector asks for sign-in when it needs it rather than that odds work without it.
 
 ## 14. Things that run over time
 
@@ -235,6 +235,14 @@ These are the texts. None of them is quoted here as a ban where it describes app
 ## 17. A sports question: card or text lines
 
 The product decision: anyone who has installed the connector gets bet365 on a question about a sport, a team, a player, a fixture or a score. The assistant answers normally and bet365's card appears beside the answer. A line on a game is public information, shown to everyone, signed in or not, with in-play prices when the game is live. One tool does this, `sports_lookup` (`src/tools/lookup.ts`); when the card carries no markets is in `src/sportsCards.ts`.
+
+Who is shown a price is one rule for the card and every odds tool (`priceAccess` in `src/prices.ts`), the same on every lab: prices are withheld only where the law forbids showing odds through an assistant (a jurisdiction graded "no" for viewing odds: Washington, Mexico and Brazil in the research), or while a signed-in customer's availability can't be read. There the card shows the facts only, and an odds tool answers with the games, times and scores and says why (`pricesWithheld`). What differs by lab is when the customer's jurisdiction is known, since only a signed-in customer has one (section 4):
+
+| | Claude (`/mcp/claude`) | ChatGPT (`/mcp/chatgpt`) | Grok (`/mcp/grok`) |
+|---|---|---|---|
+| Sign-in before a sports answer | Not needed | Not needed | Needed for every request (`auth: 'required'`) |
+| Customer not signed in | Shown prices, wherever they are: their location is not known | Shown prices, wherever they are | Does not arise |
+| Signed in, where viewing odds is graded "no" | No prices, with the reason | No prices, with the reason | No prices, with the reason, on every request |
 
 **The same on every lab.** The facts (who plays whom, when in the customer's time zone, the score and clock when live, other games a team name matches) go in `content` and in `structuredContent`. On a request served cards, the markets go to the card only, in result `_meta["com.bet365/card"]`, the text says the card is shown and that prices are given only if asked, and neither `content` nor `structuredContent` holds a price or a selection id. On a request served none, up to five main lines, with selection ids and where to get more, go into `content`, and the same lines go into `structuredContent` as well (`mainLines`, the prices line as `pricesNote`, any account notes as `accountNotes`), so a host that gives the model only one of the two passes the same lines on. The first time a signed-in customer is shown markets, the text says once that `stop_sports_cards` turns them off, worded for a card or for lines; with lines, `structuredContent` carries it too (`stopNotice`). Where markets are held back, neither carries anything about betting. The server instructions on every endpoint give the sequence (section 8), and the `bet365-sports-questions` skill gives it in full (section 13).
 

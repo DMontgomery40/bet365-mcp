@@ -64,7 +64,7 @@
     {
       "name": "stop_sports_cards",
       "title": "Stop bet365 sports cards",
-      "description": "Turns off bet365's cards and prices on sports answers for this customer, so sports_lookup answers questions about sports, teams, players, fixtures and scores with the facts only. Use when the customer asks to stop seeing bet365's cards, odds or prices when they ask about sport. The choice is kept on the customer's bet365 account, so it needs them signed in; once off, the cards stay off, and no tool turns them back on. Not for changes to the account, bets or limits, which it leaves as they are.",
+      "description": "Turns off bet365's cards and prices on sports answers for this customer, so sports_lookup answers questions about sports, teams, players, fixtures and scores with the facts only. Use when the customer asks to stop seeing bet365's cards, odds or prices when they ask about sport. The choice is kept against the customer's bet365 sign-in, so it needs them signed in; once off, the cards stay off, and no tool turns them back on. Not for changes to the account, bets or limits, which it leaves as they are.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

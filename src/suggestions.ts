@@ -22,6 +22,9 @@
 //     The stop has a key of its own that only allowSuggestionsAgain removes, so no other write
 //     can undo it.
 //   - only where the connection lists stop_suggestions, so whoever sees an offer can stop them
+//   - never on a deployment that serves real accounts without a shared store: the stop and the
+//     quiet periods live in the store, and there it forgets them (src/config.ts,
+//     `realAccountsWithoutSharedStore`); stop_suggestions then says the stop could not be saved
 //
 // The team-news check itself is not a bet365 tool: the assistant looks with its own search, under
 // the rules in skills/bet365-team-news. So the server cannot see whether that offer was taken up,
@@ -30,7 +33,7 @@
 // The wording is bet365's (SUGGESTION_BETTING_REVIEW_TEXT, SUGGESTION_TEAM_NEWS_TEXT).
 // ASSISTANT_SUGGESTIONS chooses which kinds exist: on, off, or a list such as `betting_review`.
 import * as z from 'zod'
-import { config } from './config'
+import { config, realAccountsWithoutSharedStore } from './config'
 import type { Bet, Event } from './canonical/schemas'
 import type { Caller } from './providers/types'
 import { getStore, withLock } from './store'
@@ -139,6 +142,9 @@ async function offer(ctx: ToolContext, kind: SuggestionKind): Promise<boolean> {
   try {
     const caller = ctx.caller
     if (!caller || !config.suggestionKinds.includes(kind) || cardsOf(ctx)) return false
+    // The customer's stop and the quiet periods live in the store. Where the store forgets them
+    // (`realAccountsWithoutSharedStore` in src/config.ts), they can't be known: no offer at all.
+    if (realAccountsWithoutSharedStore()) return false
     // Never an offer the customer could not refuse: this connection must list the tool that stops them.
     if (!ctx.platform.tools.includes('stop_suggestions')) return false
     const now = Date.now()

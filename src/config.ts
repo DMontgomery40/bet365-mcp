@@ -170,8 +170,27 @@ export function configWarnings(): string[] {
  * Production with real accounts and only the in-memory store. Money actions depend on idempotency
  * records surviving a restart and being shared between instances; without that a retried call
  * could act twice, so `place_bet`, `cash_out`, `edit_bet` and `set_auto_cash_out` refuse.
+ *
+ * The same holds for what a customer has told the assistant to stop: `stop_sports_cards`, the quiet
+ * period after `gambling_harm_support` (src/sportsCards.ts) and `stop_suggestions`
+ * (src/suggestions.ts). Those are kept in the store, so here the next instance, or this one after
+ * a restart, would not know them and would show markets or make an offer to someone who said no.
+ * So under this condition the sports card shows a signed-in customer no markets (`check_failed`),
+ * no offer is made, and the two stop tools say the choice could not be saved (`choiceNotSaved`).
+ * `gambling_harm_support` still answers in full. The development sandbox (any account provider but
+ * `internal`) keeps working on the memory store as before.
  */
 export const realAccountsWithoutSharedStore = () => config.accountProvider === 'internal' && memoryStoreInProduction()
+
+/**
+ * What a stop tool says when the choice can't be kept (`realAccountsWithoutSharedStore`): plainly
+ * not saved, and the one thing that does stop them now, which is the assistant's own switch for
+ * the connector. Never that it was saved, and no promise of a setting in bet365's app: there is
+ * none for this yet (bet365: if you add one, name it here). `what` names what they asked to stop,
+ * as the customer would say it; `appLink` is where the customer reaches bet365 about their account.
+ */
+export const choiceNotSaved = (what: string, appLink?: string) =>
+  `Not saved: bet365 can't keep this choice through an assistant right now, because of a fault on bet365's side, so nothing was changed. Turning the bet365 connector off in this assistant's settings stops ${what} straight away. The customer can also ask again here later, or contact bet365 through its own app${appLink ? ` (${appLink})` : ''}.`
 
 export function bet365Links(): AccountLinks {
   const app = env('BET365_APP_URL', 'https://www.bet365.com')!

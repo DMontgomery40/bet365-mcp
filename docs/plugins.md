@@ -30,11 +30,11 @@ Both vendors that document plugins say where the workflow belongs:
 - Anthropic: "A connector alone leaves Claude to work out your workflow from tool names. The skill is where you put the sequence, the defaults, and what good output looks like." ([Claude, build a plugin](https://claude.com/docs/plugins/build))
 - OpenAI: "Use the server for live data, authentication, authorization, and controlled actions. Use the skill for tool sequences, decision points, output requirements, examples, templates, and other reusable guidance." ([OpenAI, build skills](https://developers.openai.com/plugins/build/skills#create-a-skill))
 
-A skill is guidance, not a control. Everything that must hold is enforced by the server whatever the model does: only the customer approves a bet, one quote becomes at most one bet, the allowance and the limits are checked, what is unavailable where the customer is stays unavailable, and a sports answer carries no markets for an account that is held or a customer who has turned the cards off (`src/sportsCards.ts`). The skills cover what the server cannot see, which is what the assistant says around the tool calls.
+A skill is guidance, not a control. Everything that must hold is enforced by the server whatever the model does: only the customer approves a bet, one quote becomes at most one bet, the allowance and the limits are checked, what is unavailable where the customer is stays unavailable, prices are withheld where the law forbids showing them through an assistant and nowhere else (`src/prices.ts`), and a sports answer carries no markets for an account that is held or a customer who has turned the cards off (`src/sportsCards.ts`). The skills cover what the server cannot see, which is what the assistant says around the tool calls.
 
 ## The six skills
 
-They live in `skills/<name>/SKILL.md`. Every package gets an exact copy.
+They live in `skills/<name>/SKILL.md`. Every package gets an exact copy: `scripts/build-plugins.mjs` has no per-host text, so each skill has to be true whichever assistant loads it. Sign-in is where the hosts differ most. On `/mcp/claude` and `/mcp/chatgpt` sports questions and odds answer without sign-in, and the account and betting ask for it; on `/mcp/grok` every request needs a signed-in token (`auth: 'required'` in `src/platforms/grok.ts`), so the customer signs in before the first answer. So no skill says that odds work without signing in: `bet365-getting-started` says the connector asks for sign-in when it needs it, and to follow that.
 
 | Skill | When the host loads it | The rule that matters most |
 |---|---|---|
@@ -43,7 +43,7 @@ They live in `skills/<name>/SKILL.md`. Every package gets an exact copy.
 | `bet365-team-news` | Only when the customer asks for news about a game, or presses a bet365 card's team news button | Public sources with a name and a publication time, sorted into "confirmed" and "reported". Never a recommendation, and never a word about which way the news points. |
 | `bet365-betting-review` | The customer asks how their betting has gone | The net result comes first and is stated plainly when it is a loss. The review describes the past and is never turned into advice to bet more or a way to win it back. |
 | `bet365-alerts` | The customer asks to be told when something happens, or asks what alerts they have | Only an alert the customer asked for. It arrives as a bet365 app notification, not in the chat, and a triggered alert is never a reason to suggest a bet. |
-| `bet365-getting-started` | The customer has just connected bet365, or asks what they can do here, why they see bet365's prices on sports answers, or how to turn the cards off | What is available is read from tool results, not guessed, and the customer is not pushed to bet. It says the cards show prices whether or not the customer is signed in, and that `stop_sports_cards` turns them off. ChatGPT also runs this skill when someone chooses setup after installing. |
+| `bet365-getting-started` | The customer has just connected bet365, or asks what they can do here, why they see bet365's prices on sports answers, or how to turn the cards off | What is available is read from tool results, not guessed, and the customer is not pushed to bet. It says prices show whether or not the customer is signed in, except where the law forbids showing them; that the connector asks for sign-in when it needs it, which differs by host; and that `stop_sports_cards` turns the cards off. ChatGPT also runs this skill when someone chooses setup after installing. |
 
 ### Changing a skill
 

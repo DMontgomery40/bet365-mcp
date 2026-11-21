@@ -1,4 +1,8 @@
 // Odds tools: work logged out, pre-match and in-play. They never suggest a bet; they answer.
+// Who is shown prices is decided once, by `priceAccess` (src/prices.ts), for these tools and the
+// sports card alike. Where it withholds them a tool still answers with what is not a price (the
+// games, start times, scores) and says why, in its text and in `pricesWithheld`; prices are read
+// only when they may be shown.
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
 import { showPrice } from '../canonical/price'
@@ -6,7 +10,8 @@ import { Availability, Event, Market, MarketType, type OddsFormat, type Price } 
 import { sportFromText } from '../canonical/sports'
 import { teamMatches } from '../lib/names'
 import { timeZoneFor } from '../jurisdiction'
-import { availabilityFor, defineTool, oddsFormatFor, ok, type ToolContext } from './define'
+import { PricesWithheld, priceAccess } from '../prices'
+import { defineTool, oddsFormatFor, ok, type ToolContext } from './define'
 import { Suggestion, suggestionLine, teamNewsSuggestion } from '../suggestions'
 
 const kickoff = (iso: string, tz = 'UTC') =>
@@ -61,12 +66,14 @@ export const searchEvents = defineTool({
     status: z.enum(['upcoming_and_live', 'in_play', 'all']).optional().describe('upcoming_and_live (default): games not yet finished; in_play: only games live now; all: finished games too'),
     limit: z.number().int().min(1).max(30).optional().describe('How many games to list, 1 to 30. Default 12'),
   }),
-  output: z.object({ events: z.array(EventRow), priceRegion: z.string(), inPlayPrices: z.boolean(), availability: Availability }),
+  output: z.object({ events: z.array(EventRow), priceRegion: z.string(), inPlayPrices: z.boolean(), availability: Availability, pricesWithheld: PricesWithheld.optional() }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: null,
   widget: 'events',
   async run(args, ctx) {
     const { odds } = ctx.providers
+    const access = await priceAccess(ctx)
+    const availability = access.availability
     const events = await odds.searchEvents({
       text: args.query,
       sport: sportFromText(args.sport),
@@ -74,11 +81,16 @@ export const searchEvents = defineTool({
       status: args.status === 'in_play' ? 'in_play' : args.status === 'all' ? 'all' : 'pre_match',
       limit: args.limit ?? 12,
     })
-    const availability = await availabilityFor(ctx.caller, ctx.providers)
     const tz = timeZoneFor(availability.jurisdiction)
     const rows = await Promise.all(
-      events.map(async (e) => ({ ...e, kickoff: kickoff(e.startsAt, tz), headline: (await odds.getMarkets(e.id, { types: HEADLINE })).filter((m) => m.isMainLine !== false) })),
+      events.map(async (e) => ({ ...e, kickoff: kickoff(e.startsAt, tz), headline: access.show ? (await odds.getMarkets(e.id, { types: HEADLINE })).filter((m) => m.isMainLine !== false) : [] })),
     )
+    // A full page usually means there is more: say so, so nobody takes the list for everything.
+    const more = rows.length === (args.limit ?? 12) ? `\nShowing the first ${rows.length}. There may be more: raise limit (up to 30) or narrow by team, sport or league.` : ''
+    if (!access.show) {
+      const games = rows.length ? rows.map((e) => `${e.name} (${e.league.name}, ${e.status === 'in_play' ? 'LIVE' : e.kickoff}) [${e.id}]`).join('\n') : 'No matching events on bet365 right now.'
+      return ok({ events: rows, priceRegion: odds.priceRegion, inPlayPrices: odds.capabilities.inPlayPrices, availability, pricesWithheld: access.withheld }, `${games}${more}\n${access.withheld.message}`)
+    }
     const format = await oddsFormatFor(ctx)
     const text = rows.length
       ? rows
@@ -89,8 +101,6 @@ export const searchEvents = defineTool({
           })
           .join('\n')
       : 'No matching events on bet365 right now.'
-    // A full page usually means there is more: say so, so nobody takes the list for everything.
-    const more = rows.length === (args.limit ?? 12) ? `\nShowing the first ${rows.length}. There may be more: raise limit (up to 30) or narrow by team, sport or league.` : ''
     return ok({ events: rows, priceRegion: odds.priceRegion, inPlayPrices: odds.capabilities.inPlayPrices, availability }, `${text}${more}\nPrices: ${odds.priceRegion}. Ids in [brackets]: an event id for get_event_markets, a selection id for quote_bet_slip.${availabilityNote(ctx, availability)}`)
   },
 })
@@ -124,28 +134,41 @@ export const getEventMarkets = defineTool({
     inPlayPrices: z.boolean(),
     availability: Availability,
     suggestion: Suggestion.optional(),
+    pricesWithheld: PricesWithheld.optional(),
   }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: null,
   widget: 'event',
   async run(args, ctx) {
     const { odds } = ctx.providers
+    const access = await priceAccess(ctx)
+    const availability = access.availability
     const { event, others } = await findEvent(ctx, args)
-    const markets = await odds.getMarkets(event.id, { types: args.marketTypes?.length ? args.marketTypes : MAIN, includeAlternates: args.includeAlternates })
-    const availability = await availabilityFor(ctx.caller, ctx.providers)
     const tz = timeZoneFor(availability.jurisdiction)
+    const live = event.status === 'in_play' ? `LIVE${event.inPlay?.score ? ` ${event.away.name} ${event.inPlay.score.away}-${event.inPlay.score.home} ${event.home.name}` : ''}` : kickoff(event.startsAt, tz)
+    // A team name can match more than one game ("United", or a team that plays twice this week), and
+    // the first match is taken. On a host that shows only text the others are invisible unless named
+    // here, so name them, and have the model check which game is meant before it quotes a price.
+    const otherGames = others.map((e) => `${e.name} (${e.status === 'in_play' ? 'LIVE, started ' : ''}${kickoff(e.startsAt, tz)}) [${e.id}]`).join('; ')
+    const otherEvents = others.map((e) => ({ id: e.id, name: e.name, startsAt: e.startsAt }))
+    if (!access.show) {
+      // Team news is not a price, so the occasional offer of it is unchanged (src/suggestions.ts).
+      const suggestion = await teamNewsSuggestion(ctx, event)
+      const alsoMatches = others.length ? `\n"${args.team}" also matches: ${otherGames}. This is ${event.name}: check with the customer which game they mean. For another game, call get_event_markets with its eventId.` : ''
+      return ok(
+        { event: { ...event, kickoff: kickoff(event.startsAt, tz) }, markets: [], playerPropsAvailable: false, otherEvents, priceRegion: odds.priceRegion, inPlayPrices: odds.capabilities.inPlayPrices, availability, suggestion, pricesWithheld: access.withheld },
+        `${event.name} (${event.league.name}, ${live}) [${event.id}]${alsoMatches}\n${access.withheld.message}${suggestionLine(suggestion)}`,
+      )
+    }
+    const markets = await odds.getMarkets(event.id, { types: args.marketTypes?.length ? args.marketTypes : MAIN, includeAlternates: args.includeAlternates })
     // Main lines unless alternates were asked for; the text says when it leaves markets out.
     const shown = markets.filter((m) => args.includeAlternates || m.isMainLine !== false)
     const format = await oddsFormatFor(ctx)
     const lines = shown.slice(0, TEXT_MARKETS).map((m) => marketLine(m, format))
     if (shown.length > TEXT_MARKETS) lines.push(`…and ${shown.length - TEXT_MARKETS} more markets. Ask for specific marketTypes, or use search_markets or get_player_props.`)
-    const live = event.status === 'in_play' ? `LIVE${event.inPlay?.score ? ` ${event.away.name} ${event.inPlay.score.away}-${event.inPlay.score.home} ${event.home.name}` : ''}` : kickoff(event.startsAt, tz)
     const stale = event.status === 'in_play' && !odds.capabilities.inPlayPrices ? ' In-play prices are not available from the connected odds service, so these markets are suspended.' : ''
-    // A team name can match more than one game ("United", or a team that plays twice this week), and
-    // the first match is taken. On a host that shows only text the others are invisible unless named
-    // here, so name them, and have the model check which game is meant before it quotes a price.
     const alsoMatches = others.length
-      ? `\n"${args.team}" also matches: ${others.map((e) => `${e.name} (${e.status === 'in_play' ? 'LIVE, started ' : ''}${kickoff(e.startsAt, tz)}) [${e.id}]`).join('; ')}. These prices are for ${event.name} only: check with the customer which game they mean before quoting any of them. For another game, call get_event_markets with its eventId.`
+      ? `\n"${args.team}" also matches: ${otherGames}. These prices are for ${event.name} only: check with the customer which game they mean before quoting any of them. For another game, call get_event_markets with its eventId.`
       : ''
     // Now and then, on hosts without cards, an offer to check the team news for this game (src/suggestions.ts).
     const suggestion = await teamNewsSuggestion(ctx, event)
@@ -154,7 +177,7 @@ export const getEventMarkets = defineTool({
         event: { ...event, kickoff: kickoff(event.startsAt, tz) },
         markets,
         playerPropsAvailable: odds.capabilities.playerProps && (event.marketCount ?? 0) > markets.length,
-        otherEvents: others.map((e) => ({ id: e.id, name: e.name, startsAt: e.startsAt })),
+        otherEvents,
         priceRegion: odds.priceRegion,
         inPlayPrices: odds.capabilities.inPlayPrices,
         availability,
@@ -191,6 +214,7 @@ export const getPlayerProps = defineTool({
     didYouMean: z.array(z.string()),
     priceRegion: z.string(),
     note: z.string().optional(),
+    pricesWithheld: PricesWithheld.optional(),
   }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   scope: null,
@@ -198,16 +222,26 @@ export const getPlayerProps = defineTool({
   async run(args, ctx) {
     const { odds } = ctx.providers
     if (!odds.capabilities.playerProps) throw new Bet365Error('NOT_PRICED_BY_PROVIDER', 'Player props are not available from the connected odds service.')
+    const access = await priceAccess(ctx)
+    const withheld = access.show ? {} : { pricesWithheld: access.withheld }
+    const withheldLine = access.show ? '' : `\n${access.withheld.message}`
+    // The player search is also how their game is found, so it runs either way; its markets are
+    // returned only when prices may be shown.
     const { matches, didYouMean } = await odds.findPlayerProps(args)
     const hit = matches.find((m) => !args.team || teamMatches(args.team, m.event.home.name) || teamMatches(args.team, m.event.away.name)) ?? matches[0]
     if (!hit)
       return ok(
-        { player: null, event: null, markets: [], didYouMean, priceRegion: odds.priceRegion, note: 'bet365 lists no props for that player in upcoming games right now.' },
-        didYouMean.length ? `No exact match. Did you mean: ${didYouMean.join(', ')}?` : 'bet365 lists no props for that player in upcoming games right now.',
+        { player: null, event: null, markets: [], didYouMean, priceRegion: odds.priceRegion, note: 'bet365 lists no props for that player in upcoming games right now.', ...withheld },
+        (didYouMean.length ? `No exact match. Did you mean: ${didYouMean.join(', ')}?` : 'bet365 lists no props for that player in upcoming games right now.') + withheldLine,
+      )
+    const tz = timeZoneFor(access.availability.jurisdiction)
+    if (!access.show)
+      return ok(
+        { player: hit.player, event: { ...hit.event, kickoff: kickoff(hit.event.startsAt, tz) }, markets: [], didYouMean: [], priceRegion: odds.priceRegion, ...withheld },
+        `${hit.player}, ${hit.event.name} (${kickoff(hit.event.startsAt, tz)}) [${hit.event.id}]${withheldLine}`,
       )
     const format = await oddsFormatFor(ctx)
     const lines = hit.markets.map((m) => marketLine(m, format))
-    const tz = timeZoneFor((await availabilityFor(ctx.caller, ctx.providers)).jurisdiction)
     return ok(
       { player: hit.player, event: { ...hit.event, kickoff: kickoff(hit.event.startsAt, tz) }, markets: hit.markets, didYouMean: [], priceRegion: odds.priceRegion },
       `${hit.player}, ${hit.event.name} (${kickoff(hit.event.startsAt, tz)}) [${hit.event.id}]\n${lines.join('\n')}\nPrices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id for quote_bet_slip.`,

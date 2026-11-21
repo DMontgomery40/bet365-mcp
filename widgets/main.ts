@@ -48,6 +48,12 @@ const notes = (a?: Any) => (a?.reasons?.length ? `<p class="notice">${a.reasons.
 
 const region = (r?: string) => (r ? `<footer>Prices: ${esc(r)}. Odds can change.</footer>` : '')
 
+/**
+ * Where prices may not be shown (`pricesWithheld`, src/prices.ts) the result has no markets and
+ * says why: the card shows that reason in place of the prices line and the availability notes.
+ */
+const pricesFoot = (d: Any) => (d.pricesWithheld?.message ? `<p class="notice">${esc(d.pricesWithheld.message)}</p>` : region(d.priceRegion) + notes(d.availability))
+
 const money = (m?: Any) => esc(m?.display ?? '')
 
 /**
@@ -138,8 +144,7 @@ const VIEWS: Record<string, (d: Any, meta?: Any) => string> = {
         return `<article class="event" data-event="${esc(e.id)}"><div class="row"><div><div class="teams">${esc(e.name)}</div><div class="sub">${esc(e.league?.name)} · ${when(e)}</div></div></div>${ml ? `<div class="pills">${ml.selections.map(pill).join('')}</div>` : ''}</article>`
       })
       .join('') +
-    region(d.priceRegion) +
-    notes(d.availability),
+    pricesFoot(d),
 
   event: (d) =>
     header(esc(d.event?.name), `${esc(d.event?.league?.name)} · ${when(d.event ?? {})}`) +
@@ -148,13 +153,12 @@ const VIEWS: Record<string, (d: Any, meta?: Any) => string> = {
     // message box for them to send. The assistant then looks with its own search (the rules for
     // that are in skills/bet365-team-news); the card and the server look nothing up.
     (d.event?.status === 'pre_match' && d.event?.name ? `<div class="links"><button data-ask="Check the latest team news for ${esc(d.event.name)}">Check team news</button></div>` : '') +
-    region(d.priceRegion) +
-    notes(d.availability),
+    pricesFoot(d),
 
   props: (d) =>
     d.player
-      ? header(esc(d.player), `${esc(d.event?.name)} · ${when(d.event ?? {})}`) + (d.markets ?? []).map((m: Any) => market({ ...m, name: m.stat + (m.line != null ? ` ${m.line}` : '') })).join('') + region(d.priceRegion)
-      : header('Player props') + `<p>${d.didYouMean?.length ? `Did you mean ${d.didYouMean.map(esc).join(', ')}?` : esc(d.note ?? 'No props found.')}</p>`,
+      ? header(esc(d.player), `${esc(d.event?.name)} · ${when(d.event ?? {})}`) + (d.markets ?? []).map((m: Any) => market({ ...m, name: m.stat + (m.line != null ? ` ${m.line}` : '') })).join('') + pricesFoot({ pricesWithheld: d.pricesWithheld, priceRegion: d.priceRegion })
+      : header('Player props') + `<p>${d.didYouMean?.length ? `Did you mean ${d.didYouMean.map(esc).join(', ')}?` : esc(d.note ?? 'No props found.')}</p>` + pricesFoot({ pricesWithheld: d.pricesWithheld }),
 
   slip: (d) => {
     const q = d.quote ?? {}
@@ -241,6 +245,7 @@ const VIEWS: Record<string, (d: Any, meta?: Any) => string> = {
     header('Promotions') +
     ((d.promotions ?? []).map((p: Any) => `<article class="event"><div class="teams">${esc(p.title)}${p.optInRequired ? ` <em>${p.optedIn ? 'opted in' : 'opt-in'}</em>` : ''}</div><div class="sub">${esc(p.terms?.summary)}</div></article>`).join('') || '<p>No promotions right now.</p>') +
     (d.bonusBets ?? []).map((b: Any) => `<div class="line"><span>Bonus bet</span><b>${money(b.amount)}</b></div>`).join('') +
+    pricesFoot({ pricesWithheld: d.pricesWithheld }) +
     `<footer>Terms apply. Age limits vary by location. Gamble responsibly.</footer>`,
 }
 

@@ -1,13 +1,16 @@
 // Sports directory, live scores, market search, futures, price history, alternate lines, boosts,
 // racing, and two calculators. All work logged out. Every bet365 sport is listed; what has events
-// depends on the connected odds service.
+// depends on the connected odds service. The tools here that return a price ask `priceAccess`
+// (src/prices.ts) first, the same rule as the sports card and the odds tools: where it withholds
+// prices they answer with what is not a price, if there is any, and say why in `pricesWithheld`.
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
 import { decimalOf, money, moneyFromMajor, parlayPrice, parlayReturn, parsePrice, returnFor, shorterThan, showPrice } from '../canonical/price'
 import { Boost, Event, Market, Meeting, PricePoint, Race, SportSummary } from '../canonical/schemas'
 import { SPORT_CATALOG, sportFromText, sportName } from '../canonical/sports'
 import { norm } from '../lib/names'
-import { availabilityFor, defineTool, oddsFormatFor, ok, type ToolContext } from './define'
+import { PricesWithheld, priceAccess } from '../prices'
+import { defineTool, oddsFormatFor, ok, type ToolContext } from './define'
 import { marketLine, selectionText } from './odds'
 
 const SportText = z.string().max(40).optional().describe('Any sport, as the customer said it: "soccer", "NFL", "horse racing", "the dogs", "darts", "F1"…')
@@ -93,11 +96,14 @@ export const searchMarkets = defineTool({
     team: z.string().max(100).optional().describe('Only games with this team, e.g. "Chiefs"'),
     limit: z.number().int().min(1).max(40).optional().describe('How many markets to list, 1 to 40. Default 20'),
   }),
-  output: z.object({ results: z.array(z.object({ event: Event, market: Market })) }),
+  output: z.object({ results: z.array(z.object({ event: Event, market: Market })), pricesWithheld: PricesWithheld.optional() }),
   annotations: READ,
   scope: null,
   async run(args, ctx) {
     const { odds } = ctx.providers
+    // Every result is a market, so there is nothing to give without prices but the reason.
+    const access = await priceAccess(ctx)
+    if (!access.show) return ok({ results: [], pricesWithheld: access.withheld }, access.withheld.message)
     const events = await odds.searchEvents({ sport: sportFromText(args.sport), text: args.team, status: 'pre_match', limit: args.team ? 6 : 12 })
     const words = norm(args.query).split(' ').filter((w) => w.length > 1)
     const results: { event: z.infer<typeof Event>; market: z.infer<typeof Market> }[] = []
@@ -126,11 +132,13 @@ export const getFutures = defineTool({
     next: 'Selection ids in the result go to quote_bet_slip when the customer asks to price a bet',
   },
   input: z.object({ sport: SportText, query: z.string().max(80).optional().describe('Competition or team, e.g. "NBA Championship", "Premier League", "Chiefs"') }),
-  output: z.object({ markets: z.array(Market), priceRegion: z.string() }),
+  output: z.object({ markets: z.array(Market), priceRegion: z.string(), pricesWithheld: PricesWithheld.optional() }),
   annotations: READ,
   scope: null,
   async run(args, ctx) {
     const { odds } = ctx.providers
+    const access = await priceAccess(ctx)
+    if (!access.show) return ok({ markets: [], priceRegion: odds.priceRegion, pricesWithheld: access.withheld }, access.withheld.message)
     if (!odds.capabilities.futures || !odds.getFutures) throw new Bet365Error('NOT_PRICED_BY_PROVIDER', 'Futures are not available from the connected odds service.')
     const markets = await odds.getFutures({ sport: sportFromText(args.sport), text: args.query })
     const format = await oddsFormatFor(ctx)
@@ -152,11 +160,13 @@ export const getPriceHistory = defineTool({
     notFor: 'where a price will go next: it reports past moves only',
   },
   input: z.object({ selectionId: z.string().min(1).max(200).describe('A selection id, exactly as get_event_markets or get_player_props returned it') }),
-  output: z.object({ selectionId: z.string(), points: z.array(PricePoint), summary: z.string() }),
+  output: z.object({ selectionId: z.string(), points: z.array(PricePoint), summary: z.string(), pricesWithheld: PricesWithheld.optional() }),
   annotations: READ,
   scope: null,
   async run(args, ctx) {
     const { odds } = ctx.providers
+    const access = await priceAccess(ctx)
+    if (!access.show) return ok({ selectionId: args.selectionId, points: [], summary: access.withheld.message, pricesWithheld: access.withheld }, access.withheld.message)
     if (!odds.capabilities.priceHistory || !odds.getPriceHistory) throw new Bet365Error('NOT_PRICED_BY_PROVIDER', 'Price history is not available from the connected odds service.')
     const points = await odds.getPriceHistory(args.selectionId)
     if (!points.length) return ok({ selectionId: args.selectionId, points, summary: 'No price history for this selection.' }, 'No price history for this selection.')
@@ -185,11 +195,13 @@ export const getAlternateLines = defineTool({
     eventId: z.string().min(1).max(200).describe('The game\'s event id, exactly as search_events returned it'),
     type: z.enum(['spread', 'total']).describe('spread: handicaps; total: over/under lines'),
   }),
-  output: z.object({ markets: z.array(Market) }),
+  output: z.object({ markets: z.array(Market), pricesWithheld: PricesWithheld.optional() }),
   annotations: READ,
   scope: null,
   widget: 'event',
   async run(args, ctx) {
+    const access = await priceAccess(ctx)
+    if (!access.show) return ok({ markets: [], pricesWithheld: access.withheld }, access.withheld.message)
     const markets = await ctx.providers.odds.getMarkets(args.eventId, { types: [args.type], includeAlternates: true })
     if (!markets.length) throw new Bet365Error('NOT_FOUND', 'No alternate lines for that event.')
     const format = await oddsFormatFor(ctx)
@@ -209,13 +221,16 @@ export const getBetBoosts = defineTool({
     next: 'When the customer asks, quote one with quote_bet_slip and its boostId',
   },
   input: z.object({ sport: SportText, eventId: z.string().max(200).optional().describe('Only boosts on this game: its event id from search_events') }),
-  output: z.object({ boosts: z.array(Boost) }),
+  output: z.object({ boosts: z.array(Boost), pricesWithheld: PricesWithheld.optional() }),
   annotations: READ,
   scope: null,
   optionalAuth: true,
   widget: 'promos',
   async run(args, ctx) {
-    const availability = await availabilityFor(ctx.caller, ctx.providers)
+    // A boost is a price, so the price rule comes first; then a signed-in customer's promotions.
+    const access = await priceAccess(ctx)
+    if (!access.show) return ok({ boosts: [], pricesWithheld: access.withheld }, access.withheld.message)
+    const availability = access.availability
     if (ctx.caller && !availability.can.promotions) return ok({ boosts: [] }, `Boosts are not available through an assistant here. ${availability.reasons.join(' ')}`)
     const boosts = (await ctx.providers.promotions.listBoosts?.(ctx.caller, { sport: sportFromText(args.sport), eventId: args.eventId })) ?? []
     const format = await oddsFormatFor(ctx)
@@ -264,12 +279,24 @@ export const getRacecard = defineTool({
     next: 'Runner ids go to quote_bet_slip when the customer asks to price a bet',
   },
   input: z.object({ raceId: z.string().min(1).max(200).describe('A race id, exactly as list_race_meetings returned it') }),
-  output: z.object({ race: Race }),
+  output: z.object({ race: Race, pricesWithheld: PricesWithheld.optional() }),
   annotations: READ,
   scope: null,
   async run(args, ctx) {
     const race = await racing(ctx).getRace(args.raceId)
     if (!race) throw new Bet365Error('NOT_FOUND', 'No race with that id.')
+    const access = await priceAccess(ctx)
+    if (!access.show) {
+      // The race as it is, without a price on any runner or the each-way terms, which are betting
+      // terms rather than a fact about the race. Runner ids stay in the structured result (the
+      // schema requires them) and out of the text, which has nothing to quote.
+      const { eachWay: _terms, ...rest } = race
+      const bare = { ...rest, runners: race.runners.map(({ price: _price, ...runner }) => runner) }
+      return ok(
+        { race: bare, pricesWithheld: access.withheld },
+        `${race.startsAt.slice(11, 16)} ${race.course} ${race.name}\n` + race.runners.map((r) => `${r.number}. ${r.name}${r.status === 'non_runner' ? ' (NR)' : ''}${r.jockey ? `, ${r.jockey}` : ''}`).join('\n') + `\n${access.withheld.message}`,
+      )
+    }
     return ok({ race }, `${race.startsAt.slice(11, 16)} ${race.course} ${race.name}${race.eachWay ? ` (each way ${race.eachWay.fraction} ${race.eachWay.places} places)` : ''}\n` + race.runners.map((r) => `${r.number}. ${r.name}${r.status === 'non_runner' ? ' (NR)' : ''} ${r.price?.fractional ?? 'SP'}${r.jockey ? `, ${r.jockey}` : ''} [${r.id}]`).join('\n'))
   },
 })

@@ -306,8 +306,9 @@ test('no markets for an account that is self-excluded, on a time-out, restricted
   assert.equal((await lookup(await connect({ token: tokenFor('x5') }), { teamName: 'broncos' })).structuredContent!.markets.shownOn, 'card')
 })
 
-test('no markets where viewing odds through an assistant is not available', async () => {
-  await customer('j1', 'ZZ')
+test('no markets where the law forbids showing odds through an assistant', async () => {
+  // Washington is graded "no" for viewing odds. Every odds tool applies the same rule (test/prices.test.ts).
+  await customer('j1', 'US-WA')
   await factsOnly('j1', 'not_offered_here')
 })
 

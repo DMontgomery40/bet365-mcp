@@ -24,8 +24,10 @@ import { EventStatus, Helpline, Market, type Event, type OddsFormat } from '../c
 import { sportFromText, sportName } from '../canonical/sports'
 import { helplineFor, timeZoneFor } from '../jurisdiction'
 import { norm, teamMatches } from '../lib/names'
+import { choiceNotSaved, realAccountsWithoutSharedStore } from '../config'
 import { firstShowing, sportsCardsHeld, stopSportsCards as stopCards } from '../sportsCards'
-import { availabilityFor, cardsOf, defineTool, oddsFormatFor, ok, type ToolContext } from './define'
+import { priceAccess } from '../prices'
+import { cardsOf, defineTool, oddsFormatFor, ok, type ToolContext } from './define'
 import { marketLine } from './odds'
 
 /** Reverse-DNS vendor `_meta` key for the card's markets and prices, beside `com.bet365/oddsFormat`. Outside `outputSchema`. */
@@ -64,7 +66,7 @@ const MarketsShown = z.object({
   reason: z
     .enum(['account_status', 'support_period', 'turned_off', 'not_offered_here', 'check_failed', 'no_in_play_prices', 'none_listed'])
     .optional()
-    .describe('Why none are shown'),
+    .describe("Why none are shown. not_offered_here: the law where the customer is forbids showing odds through an assistant; check_failed: bet365 could not check this customer's settings"),
 })
 
 const Output = z.object({
@@ -245,20 +247,21 @@ async function resolve(args: Args, ctx: ToolContext): Promise<Found> {
 type Gate = { show: true; jurisdiction: string | null; notes: string[] } | { show: false; reason: z.infer<typeof MarketsShown>['reason']; jurisdiction: string | null }
 
 /**
- * Whether bet365's markets may go with this answer (src/sportsCards.ts). Anything that can't be
- * checked leaves them off: the question is still answered with the facts.
+ * Whether bet365's markets may go with this answer (src/sportsCards.ts). Who may see prices at all
+ * is decided by `priceAccess` (src/prices.ts), the same rule every odds tool applies; the other
+ * reasons here are the card's own, because they are about what bet365 volunteers beside an answer.
+ * Anything that can't be checked leaves the markets off: the question is still answered with the facts.
  */
 async function gate(ctx: ToolContext): Promise<Gate> {
   const caller = ctx.caller
-  let availability
-  try {
-    availability = await availabilityFor(caller, ctx.providers)
-  } catch (e) {
-    console.error('[bet365-mcp] sports lookup: availability not read, so no markets', e)
-    return { show: false, reason: 'check_failed', jurisdiction: null }
-  }
-  const jurisdiction = availability.jurisdiction
+  const access = await priceAccess(ctx)
+  if (!access.show && access.withheld.reason === 'check_failed') return { show: false, reason: 'check_failed', jurisdiction: null }
+  const jurisdiction = access.availability.jurisdiction
   if (caller) {
+    // The customer's own choices (their stop, the quiet period) live in the store. On a deployment
+    // whose store forgets them (`realAccountsWithoutSharedStore` in src/config.ts) they can't be
+    // known, so a signed-in customer is shown no markets: a fault on bet365's side, reported as one.
+    if (realAccountsWithoutSharedStore()) return { show: false, reason: 'check_failed', jurisdiction }
     try {
       const [account, held] = await Promise.all([ctx.providers.account.getAccount(caller), sportsCardsHeld(caller.userId)])
       if (HELD_STATUSES.includes(account.status)) return { show: false, reason: 'account_status', jurisdiction }
@@ -268,9 +271,9 @@ async function gate(ctx: ToolContext): Promise<Gate> {
       return { show: false, reason: 'check_failed', jurisdiction }
     }
   }
-  if (!availability.can.view_odds) return { show: false, reason: 'not_offered_here', jurisdiction }
+  if (!access.show) return { show: false, reason: access.withheld.reason, jurisdiction }
   // For someone not signed in the only note is an invitation to sign in and bet, which this card doesn't make.
-  return { show: true, jurisdiction, notes: caller ? availability.reasons : [] }
+  return { show: true, jurisdiction, notes: caller ? access.availability.reasons : [] }
 }
 
 /** The markets that go with the answer, by event id, as shown: open or suspended, never alternates. */
@@ -415,7 +418,7 @@ export const stopSportsCards = defineTool({
     returns: "Turns off bet365's cards and prices on sports answers for this customer, so sports_lookup answers questions about sports, teams, players, fixtures and scores with the facts only",
     when: "the customer asks to stop seeing bet365's cards, odds or prices when they ask about sport",
     examples: ['stop showing me bet365 odds', 'no more betting cards when I ask about football', "I don't want prices with my sports answers"],
-    caveats: "The choice is kept on the customer's bet365 account, so it needs them signed in; once off, the cards stay off, and no tool turns them back on",
+    caveats: "The choice is kept against the customer's bet365 sign-in, so it needs them signed in; once off, the cards stay off, and no tool turns them back on",
     notFor: 'changes to the account, bets or limits, which it leaves as they are',
   },
   input: z.object({}),
@@ -427,10 +430,16 @@ export const stopSportsCards = defineTool({
   scope: null,
   optionalAuth: true,
   async run(_args, ctx) {
-    // Someone not signed in sees the cards too, but has no account to keep the choice on. Say so
+    // Someone not signed in sees the cards too, but has no sign-in to keep the choice against. Say so
     // plainly, without sending them to sign in to bet365 just to be left alone.
     if (!ctx.caller) {
-      const message = "Not saved: this choice is kept on a bet365 account, and the customer isn't signed in. Turning the bet365 connector off in the assistant's settings stops the cards without one."
+      const message = "Not saved: this choice is kept against a bet365 sign-in, and the customer isn't signed in. Turning the bet365 connector off in the assistant's settings stops the cards without one."
+      return ok({ stopped: false, message }, message)
+    }
+    // On a deployment whose store forgets (src/config.ts), the stop would not be known to the next
+    // instance: say it was not saved, and what does stop the cards now, rather than promise what can't be kept.
+    if (realAccountsWithoutSharedStore()) {
+      const message = choiceNotSaved("bet365's cards and prices on sports answers", ctx.providers.account.links(ctx.caller).account)
       return ok({ stopped: false, message }, message)
     }
     await stopCards(ctx.caller)

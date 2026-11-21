@@ -39,7 +39,7 @@ A refused call returns an error whose text starts with a code. Say plainly what 
 | Code | Meaning | What to do |
 |---|---|---|
 | `NOT_SIGNED_IN`, `INSUFFICIENT_SCOPE` | Not signed in, or the connection lacks this permission | Say they need to sign in to bet365, or reconnect and allow it. A slip priced before sign-in must be quoted again. |
-| `JURISDICTION_BLOCKED` | Not available through an assistant where the customer is | Say so and point to bet365's own app. Do not try another tool, bet type or route. |
+| `JURISDICTION_BLOCKED` | Not available through an assistant where the customer is | Say so, in the message's words, and point to bet365's own app where the message or `appLink` does. Do not try another tool, bet type or route. |
 | `LOCATION_REQUIRED` | bet365 needs a location check | It runs on the customer's device when they approve on bet365. |
 | `SELF_EXCLUDED`, `TIMED_OUT`, `ACCOUNT_RESTRICTED`, `VERIFICATION_REQUIRED` | The account cannot bet now | Say what the message says. Do not suggest any way to bet. |
 | `ASSISTANT_STAKE_CAP` | Betting through assistants is off or paused, or the slip is over the customer's assistant allowance, or the allowance leaves out in-play or this bet type | Say which, from the message. The customer changes the allowance in bet365's own app. Do not split the stake or change the bet type to get under it. |

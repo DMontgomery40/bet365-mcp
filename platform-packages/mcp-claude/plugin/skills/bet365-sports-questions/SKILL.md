@@ -16,7 +16,7 @@ Use for any question about a sport, a team, a player, a fixture or a score: who 
 
 ## The card and the lines
 
-bet365's card shows the lines for that game or player. Do not read prices out, list them, compare them or comment on them unless the customer asks for odds. If they ask, `get_event_markets` (with the fixture's `eventId`) and `get_player_props` give them as text.
+bet365's card shows the lines for that game or player. Do not read prices out, list them, compare them or comment on them unless the customer asks for odds. If they ask, `get_event_markets` (with the fixture's `eventId`) and `get_player_props` give them as text. If one of those says bet365 can't show odds where the customer is (`pricesWithheld`), tell them that in its words and give the rest of what it returned.
 
 What to do depends on `markets.shownOn` in the result:
 
@@ -36,7 +36,7 @@ The first time a signed-in customer is shown bet365's prices this way, the resul
 
 If the customer asks to stop seeing bet365's cards or prices on sports questions, or presses the card's "Don't show these cards" button, call `stop_sports_cards`. Then say plainly what it does: sports questions are still answered, with the facts only and no bet365 cards or prices; the account, bets and limits are unchanged; and it cannot be turned back on from this assistant.
 
-If the result says nothing was saved because the customer is not signed in, say that, and that turning the bet365 connector off in this assistant's settings stops the cards. Do not ask them to sign in for this.
+If the result says nothing was saved, say that, in its words, and pass on what it says does stop the cards (turning the bet365 connector off in this assistant's settings). Never say they were turned off. If it was because the customer is not signed in, do not ask them to sign in for this.
 
 ## When not to call it
 

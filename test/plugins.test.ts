@@ -240,6 +240,22 @@ test('the committed packages are exactly what the generator produces', async () 
   assert.deepEqual(problems, [], `The plugin packages are out of date. Run \`npm run plugins\` and commit the result.\n${problems.join('\n')}`)
 })
 
+test('each package README, written by hand, describes the package as it is built', async () => {
+  // platform-packages/<pkg>/README.md is not generated (only plugin/ is), so it can drift from what
+  // the generator writes. It says how many skills there are, and ChatGPT's quotes the starter prompts.
+  const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
+  for (const p of await gen.generatePlugins()) {
+    const readme = readFileSync(path.join(ROOT, 'platform-packages', p.pkg, 'README.md'), 'utf8')
+    const built = [...p.files.keys()].filter((k) => /^skills\/[^/]+\/SKILL\.md$/.test(k)).length
+    const said = new Set([...readme.matchAll(/\b([a-z]+) skills\b/g)].map((m) => m[1]).filter((w) => words.includes(w)))
+    assert.deepEqual([...said], [words[built]], `${p.pkg}/README.md says the package has ${words[built]} skills, and no other number`)
+    if (p.host !== 'chatgpt') continue
+    const prompts: string[] = JSON.parse(p.files.get('plugin.json')!.toString('utf8')).extensions['com.openai'].interface.defaultPrompt
+    assert.match(readme, new RegExp(`\\b${words[prompts.length]} starter prompts\\b`), `${p.pkg}/README.md counts the starter prompts`)
+    for (const prompt of prompts) assert.ok(readme.includes(`"${prompt}"`), `${p.pkg}/README.md quotes the starter prompt "${prompt}"`)
+  }
+})
+
 test('an origin given to the generator replaces the one in profile.json', async () => {
   const packages = await gen.generatePlugins({ origin: 'https://plugins.example.test/' })
   assert.deepEqual(packages.map((p) => p.url), ['https://plugins.example.test/mcp/claude', 'https://plugins.example.test/mcp/chatgpt', 'https://plugins.example.test/mcp/grok'])

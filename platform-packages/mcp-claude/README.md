@@ -16,13 +16,13 @@ Claude calls the server from Anthropic's cloud, so the URL must be public HTTPS 
 
 ## Plugin package
 
-`plugin/` is the Claude plugin: the connector plus the five skills that tell Claude how to use it. It is generated, so do not edit it by hand. Nothing in it has been installed in a signed-in Claude account.
+`plugin/` is the Claude plugin: the connector plus the six skills that tell Claude how to use it. It is generated, so do not edit it by hand. Nothing in it has been installed in a signed-in Claude account.
 
 | Path | What it is |
 |---|---|
 | `plugin/.claude-plugin/plugin.json` | The manifest: name `bet365`, display name, version, description, author, homepage |
 | `plugin/.mcp.json` | The server entry: `"type": "http"` and the `/mcp/claude` URL. It has no auth fields; each person signs in through the server's own sign-in page |
-| `plugin/skills/<name>/SKILL.md` | The five skills, copied from `skills/` in mcp-core |
+| `plugin/skills/<name>/SKILL.md` | The six skills, copied from `skills/` in mcp-core |
 | `plugin/README.md` | The plugin's own README, which the directory requires |
 
 There is no `bin/` folder, because one would stop claude.ai installing the plugin.

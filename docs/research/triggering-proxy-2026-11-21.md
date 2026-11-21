@@ -14,6 +14,8 @@ What it does not show: how the hosts behave. A judge here reads the whole tool l
 
 Where the labs differed: only on a few direct and follow-up messages (which tool to start with for a price move, the allowance, a cancellation), listed under each lab below.
 
+**Changed after these runs.** One sentence in `stop_sports_cards`'s description was reworded later the same day (it said the choice is kept on the customer's bet365 account; it is kept against their bet365 sign-in), and the served files and judge messages in `test/triggering/` were regenerated to match. No other tool's description, and nothing about when a tool is used, changed. The runs were not repeated.
+
 ## Summary
 
 | Lab | Models | Runs | Right first call | Connector called where none expected | sports_lookup first, indirect questions |

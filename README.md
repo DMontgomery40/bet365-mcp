@@ -21,9 +21,10 @@ The development sandbox demonstrates these flows with synthetic accounts. There 
 | `src/canonical/` | The canonical data model, the field table bet365 engineers map against (`fields.ts`), and the mapping helper (`map.ts`) |
 | `src/providers/` | The seven seams bet365 wires: odds, account, betting, promotions, safer gambling, location, alerts. Includes the development stand-ins and the `internal` stubs |
 | `src/betting/` | Sandbox quoting, approval and placement logic, with checks to reproduce in an owned integration |
+| `src/prices.ts` | Who is shown bet365's prices: one rule for the sports card and every tool that returns a price. Prices are public information, shown to everyone signed in or not; they are withheld only where the law forbids showing odds through an assistant (a jurisdiction graded "no" for viewing odds), and then a tool still answers without them and says why |
 | `src/sportsCards.ts` | When the sports card carries bet365's markets and when they are left off, the customer's switch to stop the cards, and the quiet period after `gambling_harm_support` |
 | `src/suggestions.ts` | The rules for the occasional offers on hosts without cards: a betting review, and a team-news check (off unless bet365 allows it per customer) |
-| `src/jurisdiction/` | Research matrix and explicit reviewed overrides required for internal wagering, cash out and promotions |
+| `src/jurisdiction/` | Research matrix and explicit reviewed overrides required for internal wagering, cash out and promotions. Viewing odds is withheld only where graded "no" (three jurisdictions in the research); "unclear" shows prices, while betting, cash out, promotions and the account still need "yes" or "likely" |
 | `src/platforms/` | One profile per AI platform (Claude, ChatGPT, Grok, generic), each served at its own endpoint with its own server instructions, description form and card setting, with alternatives kept as commented-out options |
 | `src/auth/` | Development authorization server; external issuer verification is not implemented |
 | `widgets/` | MCP Apps cards with an embedded logo and no network asset requests |
@@ -66,6 +67,8 @@ npm test                     # end-to-end through a real MCP client
 ```
 
 For the integration backlog and source evidence, see [docs/wiring-guide.md](docs/wiring-guide.md) and [docs/research/search365-internal.md](docs/research/search365-internal.md). Do not treat the prototype as ready for live wagering.
+
+Production with real accounts needs a shared store (`KV_REST_API_URL`, `KV_REST_API_TOKEN`). Without one, money actions refuse, and the customer's own choices (stopping the cards or offers, the quiet period after `gambling_harm_support`) are not trusted to a store that forgets them: signed-in customers get no markets on sports answers and no offers, and the stop tools say the choice could not be saved (`docs/wiring-guide.md`, Storage).
 
 Production mode serves routes only on exact hosts in `CORPORATE_DEV_HOSTS`; public Vercel hosts fail closed. The corporate ingress must enforce private-network access. The internal page also requires `SITE_INVITES` in production. See [docs/deployment/corporate-dev.md](docs/deployment/corporate-dev.md).
 

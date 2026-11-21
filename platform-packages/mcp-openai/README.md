@@ -16,16 +16,16 @@ ChatGPT calls the server from OpenAI's cloud. Secure MCP Tunnel can reach a priv
 
 ## Plugin package
 
-`plugin/` is the ChatGPT plugin in the portable Agent Plugins layout: the connector plus the five skills that tell ChatGPT how to use it. It is generated, so do not edit it by hand. Nothing in it has been installed in a signed-in ChatGPT account.
+`plugin/` is the ChatGPT plugin in the portable Agent Plugins layout: the connector plus the six skills that tell ChatGPT how to use it. It is generated, so do not edit it by hand. Nothing in it has been installed in a signed-in ChatGPT account.
 
 | Path | What it is |
 |---|---|
 | `plugin/plugin.json` | The manifest: name `bet365`, version, description. OpenAI's own settings are under `extensions["com.openai"]`: the listing text, category, capabilities, three starter prompts, the logo, and the setup skill |
 | `plugin/mcp.json` | The server entry: `"type": "streamable-http"`, the `/mcp/chatgpt` URL, and auth type `"mixed"` (odds tools work signed out; account tools ask for sign-in) |
-| `plugin/skills/<name>/SKILL.md` | The five skills, copied from `skills/` in mcp-core. ChatGPT finds them in `skills/`, so the manifest has no `skills` field. `bet365-getting-started` is the setup skill |
+| `plugin/skills/<name>/SKILL.md` | The six skills, copied from `skills/` in mcp-core. ChatGPT finds them in `skills/`, so the manifest has no `skills` field. `bet365-getting-started` is the setup skill |
 | `plugin/assets/bet365-icon-512.png` | The logo the manifest references, copied from `assets/`. It is the provisional file |
 
-The three starter prompts are neutral questions (odds for tonight's games, how the customer's bets have gone, what they can do here). None of them invites a bet.
+The three starter prompts are neutral questions: "Who plays in the Premier League this weekend?", "How have my bets gone this year?" and "What can I do with bet365 here?". None of them invites a bet. They are written in `scripts/build-plugins.mjs` (`defaultPrompt`), and a test in mcp-core fails if this README stops quoting them.
 
 **Rebuild.** Edit the skills in mcp-core's `skills/` folder, run `npm run plugins` there and commit the result. `npm run plugins -- --check` fails when `plugin/` is out of date.
 
