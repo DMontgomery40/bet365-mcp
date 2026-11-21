@@ -208,9 +208,10 @@ export interface BettingProvider {
    * same key must return what the first one did and must not act again. The server relies on it
    * whenever an answer is lost: it repeats the same call rather than guess what happened.
    *
-   * The money moving (the stake debited, a cash out paid), the checks at the commit (PlaceBetInput)
-   * and the record of the key are one transaction in bet365's ledger: all of them happen or none
-   * does, so no key is recorded for a bet that wasn't placed and no bet is placed without its key.
+   * The key's record and the outcome it names are written in one transaction in bet365's ledger,
+   * with the checks at the commit (PlaceBetInput): the record says exactly what happened (placed,
+   * with the stake debited; cashed out, with the amount paid; or refused, with nothing moved), money
+   * never moves without that record, and the record never names an outcome that didn't happen.
    * The server's locks (src/store `withLock`) only put its own checks in order; they make nothing
    * atomic at bet365 and don't see bet365's other channels.
    *
