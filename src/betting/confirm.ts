@@ -56,7 +56,8 @@ export interface CashOutRequest {
   /**
    * Set just before bet365 is asked to cash out (or to change Auto Cash Out), with the offer it was
    * asked at and that offer's full value. From then on it may have happened even if we never heard
-   * back: the request is unresolved until bet365 answers the same call again.
+   * back: the request is unresolved until bet365 answers the same cash out again, or, for Auto Cash
+   * Out, until the bet can be read (`autoCashOutNow`).
    */
   attempt?: { offerId: string; value?: Money }
   result?: Bet
@@ -175,7 +176,7 @@ async function lookUpEdit(req: EditRequest, caller: Caller): Promise<{ bet: Bet 
 /** An earlier approval may have gone through without our hearing back: nobody can say "nothing happened". */
 const MAYBE_DONE = "An earlier approval of this may already have gone through: bet365 hasn't confirmed either way, so it can't be declined now. Check My Bets in bet365."
 export { EDIT_UNRESOLVED }
-export const CASH_OUT_UNRESOLVED = "bet365 hasn't confirmed whether this went through: it was approved and sent to bet365, and the answer was lost. Check My Bets in bet365. Approving it again repeats the same request, so it can't happen twice."
+export const CASH_OUT_UNRESOLVED = "bet365 hasn't confirmed whether this went through: it was approved and sent to bet365, and the answer was lost. Check My Bets in bet365. Approving it again can't make it happen twice."
 
 export async function decline(id: string, token: string) {
   const { pending, caller, claims } = await loadForConfirmation(id, token)
@@ -238,6 +239,23 @@ async function takeDecline<R extends { status: string }>(claim: string, what: st
   throw new Bet365Error('DUPLICATE_REQUEST', `This ${what} was already decided.`)
 }
 
+/**
+ * An Auto Cash Out change sent to bet365 with its answer lost, found out by reading the bet's rule
+ * (`Bet.autoCashOutAt`), never by sending the change again: the customer may have changed the rule
+ * since, approved here or in bet365's own app, and sending it again would undo that. The bet with
+ * the rule asked for is the change made; any other rule is a final refusal saying what the rule is
+ * now. A bet that can't be read leaves the change unresolved (UPSTREAM_UNAVAILABLE).
+ */
+async function autoCashOutNow(caller: Caller, req: CashOutRequest): Promise<Bet> {
+  const bet = await getProviders().betting.getBet(caller, req.betId).catch(() => null)
+  if (!bet) throw new Bet365Error('UPSTREAM_UNAVAILABLE', CASH_OUT_UNRESOLVED)
+  const asked = req.autoTarget ?? null
+  const now = bet.autoCashOutAt ?? null
+  if (asked && now ? asked.currency === now.currency && asked.minor === now.minor : asked === now) return bet
+  const rule = (m: Money | null) => (m ? `Auto Cash Out at ${m.display}` : 'no Auto Cash Out')
+  throw new Bet365Error('CASH_OUT_UNAVAILABLE', `The change asked for (${rule(asked)}) is not in effect on ${req.reference}: it has ${rule(now)} now. Ask again if it is still wanted.`)
+}
+
 export async function executeCashOut(req: CashOutRequest, caller: Caller): Promise<Bet> {
   // First decision wins (approve or decline), and is made from the request as it is now: another
   // approval may have finished it since this one read it.
@@ -253,19 +271,19 @@ export async function executeCashOut(req: CashOutRequest, caller: Caller): Promi
     throw new Bet365Error('CASH_OUT_UNAVAILABLE', 'The cash out offer expired. Ask for a new one.')
   }
   // A losing duplicate changes nothing, unless an earlier approval is unresolved: then this one
-  // repeats that same call, which is safe to repeat.
+  // finds out what that one did (below).
   if (!won && !req.attempt) throw new Bet365Error('DUPLICATE_REQUEST', 'This cash out was already decided.')
   const betting = getProviders().betting
   const idempotencyKey = `cashout:${req.id}`
   let bet: Bet
   try {
     if (req.attempt) {
-      // An earlier approval reached bet365 and we never heard back. The same call again, with the
-      // same key and the same offer: bet365 answers with what it did then, or acts now at that
-      // offer, or refuses because the offer has gone. No fresh offer is fetched and nothing is
-      // re-checked: against a bet that is already cashed out that would read as "unavailable" and
-      // hide the truth. Setting the same Auto Cash Out rule again is just as safe.
-      if (req.autoTarget !== undefined) bet = await betting.setAutoCashOut!(caller, req.betId, req.autoTarget)
+      // An earlier approval reached bet365 and we never heard back. A cash out is the same call
+      // again, with the same key and the same offer: bet365 answers with what it did then, or acts
+      // now at that offer, or refuses because the offer has gone. No fresh offer is fetched and
+      // nothing is re-checked: against a bet that is already cashed out that would read as
+      // "unavailable" and hide the truth. An Auto Cash Out change is read from the bet instead.
+      if (req.autoTarget !== undefined) bet = await autoCashOutNow(caller, req)
       else bet = await betting.cashOut(caller, { betId: req.betId, offerId: req.attempt.offerId, amount: req.amount, idempotencyKey })
     } else {
       // Whether this account may cash out here is checked as it is now, not as it was when the
@@ -295,7 +313,8 @@ export async function executeCashOut(req: CashOutRequest, caller: Caller): Promi
   } catch (e) {
     await bookkeeping('record a failed cash out', async () => {
       // A definite refusal finishes the request. When the outcome isn't known it stays open, so
-      // approving it again repeats the same call with the same idempotency key.
+      // approving it again repeats the same cash out with the same idempotency key, or reads an
+      // Auto Cash Out change from the bet.
       if (outcomeOf(e).final) await saveCashOutRequest({ ...req, status: 'failed', error: (e as Error).message })
       else await getStore().del(claim)
     })

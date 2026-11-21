@@ -214,7 +214,13 @@ export interface BettingProvider {
    */
   getCashOutOffer(c: Caller, betId: string): Promise<CashOutOffer>
   cashOut(c: Caller, input: { betId: string; offerId: string; amount?: Money; idempotencyKey: string }): Promise<Bet>
-  /** Proposed Auto Cash Out contract; service ownership and current support need confirmation. */
+  /**
+   * Proposed Auto Cash Out contract; service ownership and current support need confirmation. A
+   * provider with this method reports the rule a bet has now in `Bet.autoCashOutAt` (absent: no
+   * rule) wherever the bet is read, `getBet` included: a change whose answer was lost is found out
+   * by reading the bet, never by sending it again, which could undo a change the customer has made
+   * since (src/betting/confirm.ts, `autoCashOutNow`).
+   */
   setAutoCashOut?(c: Caller, betId: string, target: Money | null): Promise<Bet>
   /**
    * Optional: bet365's own Edit Bet (remove legs from an open bet), as one operation: the bet is

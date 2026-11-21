@@ -214,7 +214,7 @@ function quoteOf(legs: QuotedLeg[], stake: Money): Quote {
   }
 }
 
-type Need = keyof ContractHooks | 'customerWithHistory' | 'editBet' | 'parlay' | 'partialCashOut'
+type Need = keyof ContractHooks | 'customerWithHistory' | 'editBet' | 'autoCashOut' | 'parlay' | 'partialCashOut'
 
 // ── The clauses ──────────────────────────────────────────────────────────────────────────────
 
@@ -228,12 +228,14 @@ export function providerContract(name: string, subject: ContractSubject): void {
   const has = (n: Need) =>
     n === 'customerWithHistory' ? !!subject.customerWithHistory
     : n === 'editBet' ? typeof p.betting.editBet === 'function'
+    : n === 'autoCashOut' ? typeof p.betting.setAutoCashOut === 'function'
     : n === 'parlay' ? p.betting.capabilities.betTypes.includes('parlay')
     : n === 'partialCashOut' ? p.betting.capabilities.partialCashOut
     : typeof hooks[n] === 'function'
   const needName = (n: Need) =>
     n === 'customerWithHistory' ? 'subject.customerWithHistory'
     : n === 'editBet' ? 'BettingProvider.editBet (optional; without it edit_bet is unavailable)'
+    : n === 'autoCashOut' ? 'BettingProvider.setAutoCashOut (optional; without it set_auto_cash_out is unavailable)'
     : n === 'parlay' ? "'parlay' in betting.capabilities.betTypes"
     : n === 'partialCashOut' ? 'betting.capabilities.partialCashOut'
     : `the ${n} hook`
@@ -826,6 +828,20 @@ export function providerContract(name: string, subject: ContractSubject): void {
         assert.ok(out.stake.minor > 0 && out.stake.minor < bet.stake.minor, `the stake left running is ${out.stake.minor} of ${bet.stake.minor}`)
         assert.equal((await cash(c)) - before, amount.minor)
         assert.ok(ids(await everyBet(c, { status: 'open' })).includes(bet.betId), 'a partly cashed out bet is no longer listed as open')
+      })
+
+      // The server finds out what a change whose answer was lost did by reading the bet, never by sending it again.
+      clause('cashout.auto-read-back', 'the Auto Cash Out rule setAutoCashOut sets, and its removal, are what getBet reports in autoCashOutAt', ['autoCashOut'], async () => {
+        const c = await customer()
+        const bet = (await place(c, [(await pick()).a])).bet
+        const offer = await offerOn(c, bet.betId)
+        // Between the value now and the most the bet can return.
+        const target = money(offer.amount.minor + Math.floor((bet.potentialReturn.minor - offer.amount.minor) / 2), offer.amount.currency)
+        await p.betting.setAutoCashOut!(c, bet.betId, target)
+        const set = (await p.betting.getBet(c, bet.betId))?.autoCashOutAt
+        assert.deepEqual([set?.currency, set?.minor], [target.currency, target.minor], 'getBet after the rule was set')
+        await p.betting.setAutoCashOut!(c, bet.betId, null)
+        assert.equal((await p.betting.getBet(c, bet.betId))?.autoCashOutAt, undefined, 'getBet after the rule was removed')
       })
     })
 
