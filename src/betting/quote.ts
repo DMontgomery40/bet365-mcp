@@ -129,6 +129,13 @@ export const SYSTEMS: Record<string, { legs: number; sizes: number[] }> = {
   'lucky 63': { legs: 6, sizes: [1, 2, 3, 4, 5, 6] },
 }
 
+/** How many ways to choose k of n: the bets a round robin of that size makes, counted without making them. */
+const choose = (n: number, k: number) => {
+  let c = 1
+  for (let i = 1; i <= k; i++) c = (c * (n - k + i)) / i
+  return Math.round(c)
+}
+
 function combinations<T>(items: T[], k: number): T[][] {
   if (k === 0) return [[]]
   if (items.length < k) return []
@@ -294,12 +301,16 @@ export async function buildQuote(caller: Caller | null, req: QuoteRequest, p: Pr
     case 'round_robin': {
       if (legs.length < 3) throw new Bet365Error('INVALID_COMBINATION', 'A round robin needs at least 3 legs.')
       needDistinctEvents('round_robin')
-      const sizes = (req.roundRobinSizes?.length ? req.roundRobinSizes : [2]).filter((k) => k >= 2 && k < legs.length)
-      if (!sizes.length) throw new Bet365Error('INVALID_COMBINATION', `Round robin sizes must be between 2 and ${legs.length - 1}.`)
-      const r = priceCombos(legs, [...new Set(sizes)].sort(), unit)
+      // Every size asked for, or none: a slip without one of them is not the bet the customer asked for.
+      const sizes = [...new Set(req.roundRobinSizes?.length ? req.roundRobinSizes : [2])].sort((a, b) => a - b)
+      if (sizes.some((k) => k < 2 || k >= legs.length)) throw new Bet365Error('INVALID_COMBINATION', `Round robin sizes must be between 2 and ${legs.length - 1}.`)
+      // Counted before anything is priced: twenty legs by tens is 184,756 parlays, far over the ceiling.
+      const count = sizes.reduce((n, k) => n + choose(legs.length, k), 0)
+      if (unit.minor * count > config.maxStakeMinor) throw new Bet365Error('ASSISTANT_STAKE_CAP', `Through an assistant the most per slip is ${money(config.maxStakeMinor, currency).display}.`)
+      const r = priceCombos(legs, sizes, unit)
       betCount = r.count
       potentialReturn = r.potentialReturn
-      warnings.push(`${betCount} parlays (by ${[...new Set(sizes)].sort().join('s, ')}s) at ${unit.display} each.`)
+      warnings.push(`${betCount} parlays (by ${sizes.join('s, ')}s) at ${unit.display} each.`)
       break
     }
     case 'system': {
@@ -327,6 +338,11 @@ export async function buildQuote(caller: Caller | null, req: QuoteRequest, p: Pr
 
   let bonusBet: Quote['bonusBet']
   let totalStake = money(unit.minor * betCount, currency)
+  // A bonus bet or a boost is a promotion: not applied where promotions are off through an assistant.
+  if (caller && (req.bonusBetId || req.boostId)) {
+    const avail = await availabilityFor(caller, p)
+    if (!avail.can.promotions) throw new Bet365Error('JURISDICTION_BLOCKED', `Bonus bets and boosts are not available through an assistant here. ${avail.reasons.join(' ')}`.trim(), { appLink: avail.appLink })
+  }
   if (req.bonusBetId) {
     if (!caller) throw new Bet365Error('NOT_SIGNED_IN', 'Sign in to use a bonus bet.')
     const bb = (await p.promotions.listBonusBets(caller)).find((b) => b.id === req.bonusBetId)
@@ -382,8 +398,9 @@ export async function buildQuote(caller: Caller | null, req: QuoteRequest, p: Pr
     }
   }
   if (caller && p.betting.maxStake) {
+    // Held to what each bet stakes: a bonus bet's amount, not the stake argument beside it.
     const max = await p.betting.maxStake(caller, rs, req.betType)
-    if (max && unit.minor > max.minor) throw new Bet365Error('STAKE_TOO_HIGH', `bet365 will accept up to ${max.display} on this bet.`)
+    if (max && (bonusBet?.amount ?? unit).minor > max.minor) throw new Bet365Error('STAKE_TOO_HIGH', `bet365 will accept up to ${max.display} on this bet.`)
   }
 
   const inPlay = legs.some((l) => l.inPlay)
@@ -648,6 +665,8 @@ async function placeClaimed(quoteId: string, caller: Caller, p: Providers, held:
 
     const avail = await availabilityFor(caller, p)
     if (!avail.can[inPlay ? 'place_in_play' : 'place_pre_match']) throw new Bet365Error('JURISDICTION_BLOCKED', avail.reasons.join(' ') || undefined, { appLink: avail.appLink })
+    if ((rec.quote.bonusBet || rec.quote.boost) && !avail.can.promotions)
+      throw new Bet365Error('JURISDICTION_BLOCKED', `Bonus bets and boosts are not available through an assistant here. ${avail.reasons.join(' ')}`.trim(), { appLink: avail.appLink })
     if (!avail.locationVerified) throw new Bet365Error('LOCATION_REQUIRED')
     // The customer's own limits count cash only: a bonus bet stakes none (exclusion and time-outs still apply).
     const bonus = !!rec.quote.bonusBet

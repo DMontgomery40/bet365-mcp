@@ -448,3 +448,72 @@ test('an edit refused for a limit names the limit, not its figure, to a connecti
   assert.doesNotMatch(e.content[0].text, /£/, e.content[0].text)
   assert.match(e.content[0].text, /limit the customer set/)
 })
+
+// ── 12–15. Slips that can't be what was asked for ───────────────────────────────────────────
+
+test('a round robin asking for a size its legs cannot make is refused, not quoted as the sizes that fit', async () => {
+  await customer('q1')
+  const c = await connect({ token: tokenFor('q1') })
+  const r = await call(c, 'quote_bet_slip', { betType: 'round_robin', legs: ['E1|ml|away', 'E2|ml|away', 'E3|ml|home'].map((selectionId) => ({ selectionId })), stake: 1, roundRobinSizes: [2, 3] })
+  assert.equal(r.isError, true, r.content[0].text)
+  assert.match(r.content[0].text, /INVALID_COMBINATION/)
+})
+
+test('a round robin over the per-slip ceiling is refused before its combinations are priced', async () => {
+  await customer('q2')
+  const c = await connect({ token: tokenFor('q2') })
+  const added = Array.from({ length: 17 }, (_, i) => `R${i}`)
+  for (const [i, id] of added.entries()) {
+    odds.events.push({ ...odds.events[1], id, name: `Round robin game ${i}` })
+    odds.prices[`${id}|ml|away`] = 1.5 + i / 100
+  }
+  try {
+    const legs = ['E1|ml|away', 'E2|ml|away', 'E3|ml|home', ...added.map((id) => `${id}|ml|away`)].map((selectionId) => ({ selectionId }))
+    const started = performance.now()
+    const r = await call(c, 'quote_bet_slip', { betType: 'round_robin', legs, stake: 1, roundRobinSizes: [2, 3, 4, 5, 6, 7, 8, 9, 10] })
+    const took = performance.now() - started
+    assert.equal(r.isError, true, r.content[0].text)
+    assert.match(r.content[0].text, /ASSISTANT_STAKE_CAP/)
+    assert.ok(took < 1000, `answered in ${Math.round(took)}ms; 616,645 combinations were priced first`)
+  } finally {
+    odds.events = odds.events.filter((e) => !added.includes(e.id))
+    for (const id of added) delete odds.prices[`${id}|ml|away`]
+  }
+})
+
+test("bet365's maximum stake is held to the bonus bet's amount, not the stake argument beside it", async () => {
+  await customer('q3')
+  const c = await connect({ token: tokenFor('q3') })
+  const bonusBetId = (await getStore().get<any>('acct:q3'))!.bonusBets[0].id // £10
+  providers.betting.maxStake = async () => money(500, 'GBP')
+  const over = await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E1|ml|away' }], stake: 1, bonusBetId })
+  assert.equal(over.isError, true, over.content[0].text)
+  assert.match(over.content[0].text, /STAKE_TOO_HIGH/)
+  providers.betting.maxStake = async () => money(2_000, 'GBP')
+  const within = await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E1|ml|away' }], stake: 50, bonusBetId })
+  assert.equal(within.isError, undefined, within.content[0].text)
+  assert.equal(within.structuredContent!.quote.totalStake.minor, 1_000)
+})
+
+test('a bonus bet or boost is not applied where promotions are off through an assistant, at quote or at approval', async () => {
+  await customer('q4')
+  const c = await connect({ token: tokenFor('q4') })
+  const bonusBetId = (await getStore().get<any>('acct:q4'))!.bonusBets[0].id
+  const bonusSlip = { betType: 'single', legs: [{ selectionId: 'E1|ml|away' }], stake: 10, bonusBetId }
+  const ready = await call(c, 'quote_bet_slip', bonusSlip)
+  const url = (await call(c, 'place_bet', { quoteId: ready.structuredContent!.quote.quoteId })).structuredContent!.approveUrl
+  process.env.JURISDICTION_OVERRIDES = JSON.stringify({ GB: { promotions: 'no' } })
+  try {
+    for (const slip of [bonusSlip, { betType: 'single', legs: [{ selectionId: 'E1|ml|home' }], stake: 10, boostId: 'BOOST-E1|ml|home' }]) {
+      const r = await call(c, 'quote_bet_slip', slip)
+      assert.equal(r.isError, true, r.content[0].text)
+      assert.match(r.content[0].text, /JURISDICTION_BLOCKED/)
+    }
+    const plain = await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E1|ml|away' }], stake: 10 })
+    assert.equal(plain.isError, undefined, 'a slip with no incentive is still quoted')
+    assert.doesNotMatch((await approveOnPage('q4', url)).text, /Bet placed/)
+    assert.equal(await betsOf('q4'), 0)
+  } finally {
+    delete process.env.JURISDICTION_OVERRIDES
+  }
+})
