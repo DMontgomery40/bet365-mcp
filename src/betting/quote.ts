@@ -502,6 +502,8 @@ export const approvalTried = async (rec: QuoteRecord) => !!rec.attempted || !!re
  *    the terms the customer was shown are no longer the request's (CONFIRMATION_REQUIRED).
  */
 export function outcomeOf(e: unknown): { happened: 'no' | 'unknown' | 'decided'; final: boolean; retry?: true } {
+  // A fault in the checks before bet365 was asked (`beforeSending`): nothing happened, and the request still waits.
+  if (isBet365Error(e) && e.details?.notSent) return { happened: 'no', final: false }
   if (!isBet365Error(e) || e.code === 'UPSTREAM_UNAVAILABLE') return { happened: 'unknown', final: false }
   if (e.code === 'DUPLICATE_REQUEST') return { happened: 'decided', final: false }
   if (e.code === 'RATE_LIMITED' || e.code === 'CONFIRMATION_REQUIRED') return { happened: 'no', final: false, retry: true }
@@ -510,6 +512,18 @@ export function outcomeOf(e: unknown): { happened: 'no' | 'unknown' | 'decided';
   return { happened: 'no', final: true }
 }
 const AGAIN = 'This bet could not be placed when it was approved. Quote it again.'
+
+/**
+ * An error from an approval's checks, which only read (the legs, the account, the rules), before
+ * bet365 is asked to act. A fault there (UPSTREAM_UNAVAILABLE, such as the odds feed down while
+ * the legs are re-checked, or an error that isn't a Bet365Error) did nothing, so `outcomeOf` reads
+ * it as nothing happened rather than unknown: the request keeps waiting (not final) and the
+ * customer is told nothing was placed and to try again. Any other error is returned as it is.
+ */
+export function beforeSending(e: unknown): unknown {
+  if (outcomeOf(e).happened !== 'unknown') return e
+  return isBet365Error(e) ? new Bet365Error(e.code, e.message, { ...e.details, notSent: true }) : new Bet365Error('UPSTREAM_UNAVAILABLE', 'bet365 did not answer.', { notSent: true })
+}
 
 /**
  * A placement whose answer may have been lost: ask bet365 whether the bet exists before saying
@@ -677,7 +691,7 @@ async function placeClaimed(quoteId: string, caller: Caller, p: Providers, held:
     // An earlier approval reached bet365 and its answer was lost, so that bet may exist. A check
     // that fails now is about this try only: it must not settle the quote as "not placed".
     if (quoteState(rec) === 'unresolved') throw new Bet365Error('UPSTREAM_UNAVAILABLE', `${isBet365Error(e) ? `${e.message} ` : ''}${UNRESOLVED_BET}`)
-    throw e
+    throw beforeSending(e)
   }
 
   const key = rec.pending!.idempotencyKey

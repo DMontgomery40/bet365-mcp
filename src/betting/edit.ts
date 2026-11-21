@@ -9,7 +9,7 @@ import type { Bet, BetType, Money, QuotedLeg } from '../canonical/schemas'
 import { getProviders } from '../config'
 import { getStore, withLock } from '../store'
 import type { Caller, Providers, ResolvedSelection } from '../providers/types'
-import { APPROVAL_CLAIM_SECONDS, assertAllowance, audit, bookkeeping, outcomeOf, priceOneBet, withheldOf, type Withheld } from './quote'
+import { APPROVAL_CLAIM_SECONDS, assertAllowance, audit, beforeSending, bookkeeping, outcomeOf, priceOneBet, withheldOf, type Withheld } from './quote'
 import { availabilityFor } from '../tools/define'
 
 /** Said whenever an edit reached bet365 and its answer was lost, until bet365 says whether it was made. */
@@ -173,7 +173,7 @@ export async function executeEdit(req: EditRequest, caller: Caller): Promise<Bet
         // in flight. A check that fails now (on a bet that edit has already closed, say) is about this
         // try only: it must not settle the request as failed. It stays unresolved until bet365 says.
         if (req.attempted) throw new Bet365Error('UPSTREAM_UNAVAILABLE', `${isBet365Error(e) ? `${e.message} ` : ''}${EDIT_UNRESOLVED}`)
-        throw e
+        throw beforeSending(e)
       }
       // Written before bet365 is asked: if this can't be recorded, nothing is edited. Only the
       // approval holding the claim goes on: one that ran past it may find the edit declined since.

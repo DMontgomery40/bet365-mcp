@@ -10,7 +10,7 @@
 import { config, getProviders } from '../config'
 import { randomId, sign, verify } from '../auth/tokens'
 import { recordSandboxLocationCheck } from '../providers/sandbox'
-import { claimQuote, executeQuote, lastKnownOutcome, loadQuote, outcomeOf, quoteState, recoverPlacement, updateQuote, audit, bookkeeping, type QuoteRecord } from './quote'
+import { beforeSending, claimQuote, executeQuote, lastKnownOutcome, loadQuote, outcomeOf, quoteState, recoverPlacement, updateQuote, audit, bookkeeping, type QuoteRecord } from './quote'
 import { Bet365Error } from '../canonical/errors'
 import type { Bet, Money } from '../canonical/schemas'
 import type { Caller } from '../providers/types'
@@ -276,6 +276,8 @@ export async function executeCashOut(req: CashOutRequest, caller: Caller): Promi
   const betting = getProviders().betting
   const idempotencyKey = `cashout:${req.id}`
   let bet: Bet
+  /** Whether bet365 has been asked to act by now: until then every call here only reads. */
+  let asked = !!req.attempt
   try {
     if (req.attempt) {
       // An earlier approval reached bet365 and we never heard back. A cash out is the same call
@@ -296,6 +298,7 @@ export async function executeCashOut(req: CashOutRequest, caller: Caller): Promi
         // Written before bet365 is asked, like a cash out: from then on the rule may be set.
         req = { ...req, attempt: { offerId: req.offerId } }
         await saveCashOutRequest(req)
+        asked = true
         bet = await betting.setAutoCashOut(caller, req.betId, target)
       } else {
         // Offers last seconds and approval takes longer, so re-price now. offerAmount is the full value
@@ -307,10 +310,12 @@ export async function executeCashOut(req: CashOutRequest, caller: Caller): Promi
         // Written before bet365 is asked: if this can't be recorded, nothing is cashed out.
         req = { ...req, attempt: { offerId: fresh.offerId, value: fresh.amount } }
         await saveCashOutRequest(req)
+        asked = true
         bet = await betting.cashOut(caller, { betId: req.betId, offerId: fresh.offerId, amount: req.amount, idempotencyKey })
       }
     }
-  } catch (e) {
+  } catch (thrown) {
+    const e = asked ? thrown : beforeSending(thrown)
     await bookkeeping('record a failed cash out', async () => {
       // A definite refusal finishes the request. When the outcome isn't known it stays open, so
       // approving it again repeats the same cash out with the same idempotency key, or reads an

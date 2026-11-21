@@ -4,6 +4,7 @@
 // re-checks its legs leaves the bet waiting.
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
+import { Bet365Error } from '../src/canonical/errors'
 import { assertAllowance, loadQuote } from '../src/betting/quote'
 import { loadCashOutRequest } from '../src/betting/confirm'
 import { loadEditRequest } from '../src/betting/edit'
@@ -185,4 +186,58 @@ test('a Chilean peso account end to end: the slip ceiling is in pesos, and an ed
   } finally {
     delete process.env.JURISDICTION_OVERRIDES
   }
+})
+
+// ── An odds-feed outage while an approval re-checks ──────────────────────────────────────────
+
+/** The odds feed down while `fn` runs: every selection lookup fails as the dev feed's does. */
+async function feedDown<T>(fn: () => Promise<T>): Promise<T> {
+  ;(odds as { resolveSelections: unknown }).resolveSelections = async () => {
+    throw new Bet365Error('UPSTREAM_UNAVAILABLE', 'The odds feed did not answer (timeout).')
+  }
+  try {
+    return await fn()
+  } finally {
+    delete (odds as { resolveSelections?: unknown }).resolveSelections
+  }
+}
+
+test("an odds-feed outage while an approval re-checks a bet's legs leaves it waiting: nothing placed, told to try again, approvable once the feed is back", async () => {
+  await customer('o1')
+  const c = await connect({ token: tokenFor('o1') })
+  const { q, p } = await quoteAndRequest(c, ['E1|prop:nix:td|over'], 5)
+  const url = p.structuredContent!.approveUrl
+  const page = await feedDown(() => approveOnPage('o1', url))
+  assert.match(page.text, /odds feed did not answer.*Nothing was placed or changed\. Ask your assistant to try again/, page.text)
+  assert.doesNotMatch(page.text, /couldn't confirm what happened|Already answered/)
+  assert.equal((await call(c, 'list_bets')).structuredContent!.bets.length, 0)
+  const status = await call(c, 'get_bet_status', { quoteId: q.quoteId })
+  assert.equal(status.structuredContent!.status, 'pending_approval', status.content[0].text)
+  assert.match(status.content[0].text, /Waiting for the customer.*last attempt didn't go through: The odds feed did not answer/)
+  const again = await call(c, 'place_bet', { quoteId: q.quoteId })
+  assert.match((await approveOnPage('o1', again.structuredContent!.approveUrl)).text, /Bet placed/)
+})
+
+test('an odds-feed outage while an approval checks an edit or a cash out leaves it waiting, told nothing was changed and to try again', async () => {
+  await customer('o2')
+  const c = await connect({ token: tokenFor('o2') })
+  const parlay = await placed(c, ['E1|ml|away', 'E2|ml|away', 'E3|ml|home'], 10)
+  const edit = await call(c, 'edit_bet', { betId: parlay.betId, removeSelectionIds: ['E3|ml|home'] })
+  const single = await placed(c, ['E2|ml|home'], 5)
+  odds.prices['E2|ml|home'] = 2.5
+  const offer = (await call(c, 'get_cash_out_offer', { betId: single.betId })).structuredContent!.offer
+  const cashOut = await call(c, 'cash_out', { betId: single.betId, offerId: offer.offerId })
+  for (const [what, url] of [['edit', edit.structuredContent!.approveUrl], ['cash out', cashOut.structuredContent!.approveUrl]] as const) {
+    const page = await feedDown(() => approveOnPage('o2', url))
+    assert.match(page.text, /odds feed did not answer.*Nothing was placed or changed\. Ask your assistant to try again/, `${what}: ${page.text}`)
+  }
+  assert.equal((await loadEditRequestFor(edit.structuredContent!.approveUrl)).status, 'pending_approval')
+  assert.equal((await requestOf(cashOut.structuredContent!.approveUrl)).status, 'pending_approval')
+  const statuses = (await call(c, 'list_bets', { status: 'all' })).structuredContent!.bets.map((b: { status: string }) => b.status)
+  assert.deepEqual(statuses, ['open', 'open'], 'nothing was edited or cashed out')
+
+  const editAgain = await call(c, 'edit_bet', { betId: parlay.betId, removeSelectionIds: ['E3|ml|home'] })
+  assert.match((await approveOnPage('o2', editAgain.structuredContent!.approveUrl)).text, /Bet edited/)
+  const cashAgain = await call(c, 'cash_out', { betId: single.betId, offerId: offer.offerId })
+  assert.match((await approveOnPage('o2', cashAgain.structuredContent!.approveUrl)).text, /Cashed out/)
 })
