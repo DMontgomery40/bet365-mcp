@@ -516,13 +516,30 @@ export function providerContract(name: string, subject: ContractSubject): void {
         }
       })
 
-      clause('betting.return', "a placed bet's potential return is the stake times its legs' exact prices, rounded down once", [], async () => {
+      clause('betting.return', "a placed bet's potential return is the approved quote's: here the stake times its legs' exact prices, rounded down once", [], async () => {
         const c = await customer()
         const { a, b } = await pick()
         for (const rs of [[a], ...(has('parlay') ? [[a, b]] : [])]) {
           const { bet, input } = await place(c, rs)
           assert.equal(bet.potentialReturn.minor, parlayReturn(input.quote.totalStake, input.legs.map((l) => l.price)).minor)
         }
+      })
+
+      clause('betting.approved-return', "placeBet never records a lower return than the approved quote's: it places at that return or better, or refuses and places nothing", [], async () => {
+        const c = await customer()
+        const { a } = await pick()
+        const input = placeInput(c, [legOf(a)], await currencyOf(c))
+        // As if bet365's slip service had priced the slip a little above its legs.
+        input.quote = { ...input.quote, potentialReturn: money(input.quote.potentialReturn.minor + 1, input.quote.potentialReturn.currency) }
+        const before = await snapshot(c)
+        let bet: Bet
+        try {
+          bet = await p.betting.placeBet(c, input)
+        } catch (e) {
+          assert.ok(isBet365Error(e), `placeBet threw ${String(e)}, not a Bet365Error`)
+          return nothingPlaced(c, before, input.idempotencyKey)
+        }
+        assert.ok(bet.potentialReturn.minor >= input.quote.potentialReturn.minor, `placed returning ${bet.potentialReturn.minor}, less than the ${input.quote.potentialReturn.minor} approved`)
       })
 
       clause('betting.same-key', 'placeBet with the same idempotency key returns the same bet and stakes once', [], async () => {

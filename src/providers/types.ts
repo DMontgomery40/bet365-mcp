@@ -153,6 +153,11 @@ export interface BetHistoryQuery {
  * where the provider holds the assistant allowance, ASSISTANT_STAKE_CAP.
  */
 export interface PlaceBetInput {
+  /**
+   * The quote the customer approved. Place the bet at its potential return or better, or refuse
+   * (PRICE_CHANGED): never record a lower return than was approved, including when bet365's slip
+   * service priced the slip apart from its legs (BettingProvider.priceSlip).
+   */
   quote: Quote
   /**
    * Legs with prices re-checked just now; a provider places at these or rejects. Check them again

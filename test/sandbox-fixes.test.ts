@@ -3,16 +3,18 @@
 // contract (src/providers/types.ts) says the ledger refuses as a bet or an edit commits.
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { money } from '../src/canonical/price'
+import { money, price } from '../src/canonical/price'
 import type { Caller, PlaceBetInput } from '../src/providers/types'
 import { approveLink, call, connect, customer, odds, providers, quoteAndRequest, reset, sandbox, tokenFor } from './helpers'
 
 const realResolve = odds.resolveSelections.bind(odds)
 const events = structuredClone(odds.events)
+const prices = { ...odds.prices }
 beforeEach(() => {
   reset()
   odds.resolveSelections = realResolve
   odds.events = structuredClone(events)
+  odds.prices = { ...prices }
 })
 
 const caller = (userId: string): Caller => ({ userId, scopes: [] })
@@ -114,4 +116,31 @@ test('an edit approved on a leg already in play goes ahead in play', async () =>
   const keptLegs = bet.legs.filter((l) => l.selectionId === 'E1|ml|away').map((l) => ({ ...l, inPlay: true }))
   const edited = await providers.betting.editBet!(caller('p4'), { betId: bet.betId, removeSelectionIds: ['E2|ml|home'], keptLegs, minValue: offer.amount!, minReturn: gbp(0), maxValue: gbp(1_000_000), idempotencyKey: 'edit-p4' })
   assert.equal(edited.legs[0].inPlay, true)
+})
+
+// ── 3. The bet records the return the customer approved ────────────────────────────────────────
+
+/** bet365's bet slip service, for the test: it prices a £10 single on the Broncos (1.16 on the feed) at 2.20, returning £22. */
+const slipService = () => ((providers.betting as any).priceSlip = async () => ({ combinedPrice: price(2.2), potentialReturn: gbp(2_200) }))
+
+test('a bet placed as quoted records the price and return the customer approved, though the slip service priced it apart from its legs', async () => {
+  slipService()
+  await customer('q1')
+  const c = await connect({ token: tokenFor('q1') })
+  const { q, p } = await quoteAndRequest(c, ['E1|ml|home'], 10)
+  assert.equal(q.potentialReturn.minor, 2_200)
+  const bet = (await approveLink(p.structuredContent!.approveUrl)).bet
+  assert.equal(bet.potentialReturn.minor, 2_200)
+  assert.equal(bet.price!.decimal, 2.2)
+})
+
+test('a longer price that would return less than the approved return is refused, not placed for less', async () => {
+  slipService()
+  await customer('q2')
+  const c = await connect({ token: tokenFor('q2') })
+  const quoted = await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E1|ml|home' }], stake: 10 })
+  const p = await call(c, 'place_bet', { quoteId: quoted.structuredContent!.quote.quoteId, priceChange: 'accept_better' })
+  odds.prices['E1|ml|home'] = 1.2
+  await assert.rejects(approveLink(p.structuredContent!.approveUrl), { code: 'PRICE_CHANGED' })
+  assert.deepEqual(await providers.betting.listBets(caller('q2'), { status: 'all', limit: 10 }), [])
 })

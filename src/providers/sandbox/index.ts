@@ -6,7 +6,7 @@
 // It is deliberately strict where production is strict: funds, limits, time-outs, idempotency,
 // price checks and cash-out offers all behave like the real thing would. It does not settle bets.
 import { Bet365Error } from '../../canonical/errors'
-import { addMoney, decimalOf, money, parlayDecimal, parlayPrice, parlayReturn, returnFor, shorterThan, showPrice } from '../../canonical/price'
+import { addMoney, decimalOf, money, parlayDecimal, parlayPrice, parlayReturn, returnFor, samePrice, shorterThan, showPrice } from '../../canonical/price'
 import type { Account, ActivitySummary, AssistantAllowance, Balance, Bet, BetType, Boost, BonusBet, CashOutOffer, Money, OddsFormat, Price, Promotion, Quote, SaferGambling, Transaction } from '../../canonical/schemas'
 import { getStore, withLock, type StoreWrite } from '../../store'
 import { currencyFor, helplineFor } from '../../jurisdiction'
@@ -374,11 +374,17 @@ export class SandboxBetting implements BettingProvider {
       await assertStillAllowed(c, { stake, cash: bonusBetUsed ? money(0, stake.currency) : stake, inPlay: input.legs.some((l) => l.inPlay), newMoney: !bonusBetUsed, assistant: !!input.channel?.startsWith('assistant') })
       const prices = input.legs.map((l) => l.price)
       const single = q.betType === 'single' && input.legs.length === 1
-      const combined = q.betType === 'parlay' ? parlayPrice(prices) : single ? prices[0] : q.combinedPrice
-      // Returns come from the legs' true prices; the combined price is rounded for showing.
+      // At the prices quoted, the bet is the one approved: its price and return as quoted, which
+      // bet365's slip service may have priced apart from the legs. A single's or parlay's legs at a
+      // longer price (accept_better) give its return from their true prices, never less than approved.
+      const quotedAt = new Map(q.legs.map((l) => [l.selectionId, l.price]))
+      const moved = (single || q.betType === 'parlay') && input.legs.some((l) => !quotedAt.has(l.selectionId) || !samePrice(l.price, quotedAt.get(l.selectionId)!))
+      const fromLegs = q.betType === 'parlay' ? parlayPrice(prices) : single ? prices[0] : q.combinedPrice
+      const combined = moved ? fromLegs : (q.combinedPrice ?? fromLegs)
       const potentialReturn =
-        q.betCount !== 1 || !combined ? q.potentialReturn
+        q.betCount !== 1 || !combined || !moved ? q.potentialReturn
         : betReturn({ betType: q.betType, prices, combined: single ? prices[0] : q.combinedPrice, stake, boost: q.boost, stakeReturned: q.bonusBet ? q.bonusBet.stakeReturned : true })
+      if (potentialReturn.minor < q.potentialReturn.minor) throw new Bet365Error('PRICE_CHANGED', `At today's prices this bet would return ${potentialReturn.display}, less than the ${q.potentialReturn.display} approved.`)
       const bet: LedgerBet = {
         betId: rid('B'),
         reference: rid('').slice(0, 10),
