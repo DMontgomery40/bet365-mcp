@@ -9,6 +9,10 @@ import { audit } from '../betting/quote'
 import { availabilityFor, defineTool, ok, requireCaller } from './define'
 import { sign, verify } from '../auth/tokens'
 
+
+const PERIODLY = { day: 'daily', week: 'weekly', month: 'monthly' } as const
+const titleCase = (s: string) => s[0].toUpperCase() + s.slice(1)
+
 export const getBalance = defineTool({
   name: 'get_balance',
   title: 'Balance and account',
@@ -115,7 +119,7 @@ export const getSaferGambling = defineTool({
   async run(_args, ctx) {
     const caller = requireCaller(ctx, 'safer_gambling:read')
     const status = await ctx.providers.saferGambling.getStatus(caller)
-    const limits = status.limits.map((l) => `${l.period}ly ${l.type} limit ${l.amount?.display ?? `${l.minutes} min`}${l.remaining ? ` (${l.remaining.display} left)` : ''}`)
+    const limits = status.limits.map((l) => `${PERIODLY[l.period]} ${l.type} limit ${l.amount?.display ?? `${l.minutes} min`}${l.remaining ? ` (${l.remaining.display} left)` : ''}`)
     const h = status.helpline
     return ok({ status }, [limits.length ? `Limits: ${limits.join('; ')}.` : 'No limits set.', status.timeOutUntil ? `On a time-out until ${status.timeOutUntil}.` : '', `Help: ${h.name}${h.phone ? ` ${h.phone}` : ''}${h.url ? ` ${h.url}` : ''}.`].filter(Boolean).join(' '))
   },
@@ -162,7 +166,7 @@ export const setSaferGamblingLimit = defineTool({
       status = await ctx.providers.saferGambling.restrict(caller, { kind: 'limit', type: args.limitType, period: args.period, amount: moneyFromMajor(args.amount, account.currency) })
     }
     await audit(caller, 'safer_gambling_restrict', args)
-    const message = args.action === 'time_out' ? `Time-out started until ${status.timeOutUntil}.` : `${args.period}ly ${args.limitType} limit set to ${moneyFromMajor(args.amount!, account.currency).display}.`
+    const message = args.action === 'time_out' ? `Time-out started until ${status.timeOutUntil}.` : `${titleCase(PERIODLY[args.period!])} ${args.limitType} limit set to ${moneyFromMajor(args.amount!, account.currency).display}.`
     return ok({ status, message }, message)
   },
 })

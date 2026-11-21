@@ -44,12 +44,27 @@ Transforms cover the usual differences: major units versus cents (`money`, `mino
 fractional, American or decimal odds (`fractionalToPrice` and friends), epoch versus ISO times,
 flag values (`toBool`) and code tables (`enumMap`).
 
+**Prices are exact in one format.** Each price transform records which format is the true price
+(`Price.exact`), and `src/canonical/price.ts` works out returns from that format with integer
+arithmetic: £100 at 1/3 returns £133.33, not the £133.00 that the rounded 1.33 would give. The
+decimal, American and fractional values shown are for display. A parlay's return is the stake
+times every leg's true price, rounded down once (`parlayReturn`); its combined price is rounded and
+is never used for money. Where bet365's bet slip service is wired (`priceSlip`) its figures replace
+all of this. Map bet365 prices from their fractions (`fractionalToPrice`). A decimal price is
+taken as given to four places, so only use `decimalToPrice` where the decimal is the price the
+customer is quoted, not a rounding of something else.
+
 ## 3. Rules that are bet365's call
 
 - **Approval surface.** The sandbox confirmation page is only for synthetic accounts. Obtain an approved bet365 customer approval contract and enforce identity, step-up, device location, consent and idempotency there. `requestApproval` is a stub; setting `CONFIRM_URL_TEMPLATE` alone does not create such a contract.
 - **Assistant allowance.** This is a proposed feature modeled in the sandbox. No bet365 customer setting, storage owner or API for it has been verified. Decide whether to build it with product and regulatory owners before using it as a control.
-- **Ceilings.** `ASSISTANT_MAX_STAKE` and `ASSISTANT_DAILY_STAKE` cap the whole channel.
+- **Ceilings.** `ASSISTANT_MAX_STAKE` and `ASSISTANT_DAILY_STAKE` cap the whole channel. They must be plain amounts (`1000`, not `1,000` or `£1000`): a value that doesn't read as one stops betting through the server and is reported by `/api/health`, so a typo can never remove a cap.
+- **Edit Bet.** `edit_bet` needs `BettingProvider.editBet`, and that method must be one operation: close the bet at its value and stake that value on the remaining legs, or do nothing. The server does not cash out and re-stake in two steps, because the first can succeed and the second fail. bet365 values the bet as it edits, so honour both bounds the server sends: `minValue` (what the customer approved) and `maxValue` (the most the assistant may stake on one slip). An edit is treated as a slip of the bet's current value: the assistant allowance must be on, and the per-slip allowance, the per-slip ceiling, the in-play and bet-type rules and the customer's own limits apply. It does not need or use the day's allowance, because no new money is staked. That last rule is a product decision for bet365 to confirm.
+- **At approval.** `executeQuote` re-reads the event, market, line and price for every leg. A game that has kicked off since the quote (by the feed's status or by the clock), a suspended market or a moved line stops the bet even at an unchanged price. A slip of several bets is only placed at the quoted prices.
+- **Idempotency and lost answers.** `placeBet`, `cashOut` and `editBet` must be idempotent on the key they are given: a second call with the same key returns what the first did and does not act again. The server depends on it. Before it asks bet365 to act it records that it is about to; if the answer is then lost it never guesses. For a bet or an edit it looks the result up (`findByIdempotencyKey`, which must find bets made by `placeBet` and by `editBet`); for a cash out it repeats the same call with the same key and offer. Until the outcome is known, the customer is told to check My Bets, never that nothing happened. Once bet365 has acted, nothing afterwards (saving the request, the audit entry) can turn the result into a failure.
+- **Bet history.** `listBets` takes dates, a sport, a result, a settled-since time and an `after` cursor (`BetHistoryQuery`). Bets can share a `placedAt`, so order ties by bet id and page on both. `get_betting_review` reads settled bets through it a page at a time and does the adding up itself, so there is nothing else to wire for the review. For it to be useful, settled bets need each leg's `sport`, `league`, `marketType` and `line`, the bet's `originalStake` after a partial cash out, and `closingPrice` where bet365 keeps one. The sandbox gives development accounts a synthetic season (`src/providers/sandbox/history.ts`) so this can be seen working.
 - **Jurisdictions.** `src/jurisdiction/data.ts` is public research, not an approval. Internal wagering, cash out and promotions require an explicit reviewed `yes` override for each capability. Have the appropriate owners review the jurisdiction and product flow.
+- **Tokens and endpoints.** A token is for exactly one endpoint (`/mcp`, `/mcp/claude`, `/mcp/chatgpt` or `/mcp/grok`), named by the client's `resource` parameter. A client that sends none gets a token for the platform endpoint whose callback it registered (`defaultResourceFor`), or `/mcp` for any other callback. That is a stopgap: such a client pointed at a different endpoint from the one its callback implies gets 401. The clean fix is an issuer path per endpoint, which is a structural change for the owning team to decide.
 - **Auth.** The current customer sign-in estate is session and cookie based; there is no verified OAuth issuer for this MCP. Design a scoped token exchange with the authentication owner and implement verification in `src/auth/verify.ts` before setting `AUTH_ISSUER`. Keep deposits, withdrawals and raising limits out of tool scopes.
 
 ## 4. Check it

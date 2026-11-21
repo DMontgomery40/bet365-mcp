@@ -228,7 +228,7 @@ export async function authorizeDecision(request: Request) {
   // store is reset. Picking a different location makes a different account.
   const sub = cookie && cookie.split('.')[1] === jurisdiction ? cookie : `dev.${jurisdiction}.${randomId(9).replace(/[^\w]/g, '')}`
   const existing = await getStore().get<{ jurisdiction: string }>(`acct:${sub}`)
-  if (!existing) await createSandboxAccount(sub, jurisdiction)
+  if (!existing) await createSandboxAccount(sub, jurisdiction, undefined, { history: true })
   // The assistant allowance: off unless the customer ticks it (bet365's app does this in production).
   if (r.params.scope.includes('bets:place'))
     await setSandboxAllowance(sub, {

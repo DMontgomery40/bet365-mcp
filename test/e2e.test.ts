@@ -70,13 +70,13 @@ async function quoteAndRequest(c: Client, legs: string[], stake: number, betType
 
 test('platforms: each endpoint lists its own tools, with each platform\'s metadata', async () => {
   const tools = (await (await connect()).listTools()).tools
-  assert.equal(tools.length, 40)
+  assert.equal(tools.length, 41)
   for (const t of tools) {
     assert.ok(t.annotations?.title && typeof t.annotations.readOnlyHint === 'boolean' && typeof t.annotations.destructiveHint === 'boolean', `${t.name} has annotations`)
     assert.ok(t.name.length <= 64)
   }
   const gpt = (await (await connect({ platform: PLATFORMS.chatgpt })).listTools()).tools
-  assert.equal(gpt.length, 40)
+  assert.equal(gpt.length, 41)
   assert.deepEqual((gpt.find((t) => t.name === 'get_balance')!._meta as any).securitySchemes, [{ type: 'oauth2', scopes: ['account:read'] }])
   assert.equal((gpt.find((t) => t.name === 'get_event_markets')!._meta as any)['openai/outputTemplate'], 'ui://bet365/event.html')
   await assert.rejects(connect({ platform: PLATFORMS.grok }).then((c) => c.listTools()), 'Grok needs sign-in for everything')
@@ -114,8 +114,8 @@ test('request, approve on bet365, placed exactly once; the page never acts on GE
   const c = await connect({ token: tokenFor('u1') })
   const bal0 = (await call(c, 'get_balance')).structuredContent!.balance.total.minor
   const { q, p } = await quoteAndRequest(c, ['E1|ml|home', 'E2|ml|away'], 10)
-  assert.equal(q.combinedPrice.decimal, 1.71) // 1.16 × 1.47
-  assert.equal(q.potentialReturn.minor, 1710)
+  assert.equal(q.combinedPrice.decimal, 1.71) // 1.16 × 1.47 = 1.7052, shown rounded
+  assert.equal(q.potentialReturn.minor, 1705) // paid on the true product, not on the rounded price
   assert.equal(p.structuredContent!.status, 'pending_approval')
   const url = p.structuredContent!.approveUrl
   // A host or link scanner prefetching the link must not place anything, and a browser that

@@ -32,12 +32,12 @@ export const SAMPLES: Record<string, unknown> = {
     quote: {
       betType: 'parlay', betCount: 1,
       legs: [{ label: 'Denver Broncos to win', eventName: ev.name, price: price(1.16) }, { label: 'Pittsburgh Steelers to win', eventName: 'Pittsburgh Steelers @ Philadelphia Eagles', price: price(1.47) }],
-      combinedPrice: price(1.71), totalStake: usd(1000), potentialReturn: usd(1745), boost: { description: 'Parlay Boost +5% on winnings', extraReturn: usd(35) }, warnings: [],
+      combinedPrice: price(1.71), totalStake: usd(1000), potentialReturn: usd(1740), boost: { description: 'Parlay Boost +5% on winnings', extraReturn: usd(35) }, warnings: [],
     },
     availability: { reasons: [] },
   },
   receipt: { status: 'pending_approval', demo: true, quote: { legs: [{ label: 'Denver Broncos -10.5' }], totalStake: usd(2000), potentialReturn: usd(3820) } },
-  bets: { bets: [{ betType: 'parlay', reference: 'A1B2C3D4E5', status: 'open', legs: [{ label: 'Denver Broncos to win' }, { label: 'Pittsburgh Steelers to win' }], stake: usd(1000), potentialReturn: usd(1710) }] },
+  bets: { bets: [{ betType: 'parlay', reference: 'A1B2C3D4E5', status: 'open', legs: [{ label: 'Denver Broncos to win' }, { label: 'Pittsburgh Steelers to win' }], stake: usd(1000), potentialReturn: usd(1705) }] },
   balance: { account: {}, balance: { total: usd(48_250), withdrawable: usd(45_000), bonusBets: usd(1_000) }, assistantAllowance: { enabled: true, paused: false, remainingToday: usd(7_500) }, availability: { reasons: [] } },
   promos: {
     promotions: [

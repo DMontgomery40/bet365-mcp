@@ -31,6 +31,7 @@ export const Price = z
     decimal: z.number().gt(1).describe('Decimal odds, stake included: 2.50 returns 2.50 per 1 staked'),
     american: z.string().describe('American odds as shown in the US, e.g. "+150" or "-120"'),
     fractional: z.string().optional().describe('Fractional odds as shown in the UK, e.g. "6/4"'),
+    exact: z.enum(['decimal', 'american', 'fractional']).optional().describe('The format payouts are calculated from; the other two are rounded for display. Decimal when absent.'),
   })
   .describe('A price in all three formats')
 export type Price = z.infer<typeof Price>
@@ -154,6 +155,10 @@ export const QuotedLeg = z.object({
   price: Price,
   inPlay: z.boolean(),
   startsAt: IsoTime.optional(),
+  sport: Sport.optional(),
+  league: z.string().optional().describe('Competition name, e.g. "Premier League"'),
+  marketType: MarketType.optional(),
+  line: z.number().optional().describe('Handicap or total line the leg was taken at'),
 })
 export type QuotedLeg = z.infer<typeof QuotedLeg>
 
@@ -194,8 +199,9 @@ export const Bet = z
     reference: z.string().describe('Bet reference the customer sees on their receipt'),
     betType: BetType,
     status: BetStatus,
-    legs: z.array(QuotedLeg.extend({ result: LegResult.optional() })),
-    stake: Money,
+    legs: z.array(QuotedLeg.extend({ result: LegResult.optional(), closingPrice: Price.optional().describe('The last price offered before the event started, where bet365 keeps it') })),
+    stake: Money.describe('Stake still running. After a partial cash out this is what is left; see originalStake'),
+    originalStake: Money.optional().describe('Stake when the bet was placed, when a partial cash out has reduced it'),
     price: Price.optional(),
     potentialReturn: Money,
     returned: Money.optional().describe('Paid out on settlement or cash out'),

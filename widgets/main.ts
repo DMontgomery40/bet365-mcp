@@ -75,19 +75,36 @@ const VIEWS: Record<string, (d: Any) => string> = {
   },
 
   bets: (d) => {
+    if (d.review) {
+      const r = d.review
+      const date = (iso: string) => new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })
+      const rows = (by: string) => (r.breakdown ?? []).filter((g: Any) => g.by === by).map((g: Any) => `<div class="line"><span>${esc(g.label)} · ${esc(g.bets)} bets</span><b>${money(g.net)}</b></div>`).join('')
+      if (!r.bets) return header('Betting review', `${esc(date(r.from))} to ${esc(date(r.to))}`) + '<p>No settled bets in this period.</p>'
+      return (
+        header('Betting review', `${esc(date(r.from))} to ${esc(date(r.to))}`) +
+        `<div class="tiles"><div><span>Staked</span><b>${money(r.staked)}</b></div><div><span>Returned</span><b>${money(r.returned)}</b></div><div><span>Net result</span><b>${money(r.net)}</b></div></div>` +
+        `<div class="line"><span>${esc(r.bets)} settled bets</span><b>Won ${esc(r.won)} · Lost ${esc(r.lost)}</b></div>` +
+        `<section class="market"><h3>By sport</h3>${rows('sport')}</section><section class="market"><h3>By bet type</h3>${rows('bet_type')}</section>` +
+        `<div class="links"><button data-open="${esc(r.saferGamblingUrl)}">Safer gambling tools</button></div>` +
+        `<footer>Past bets only. Net result is returned minus staked.</footer>`
+      )
+    }
     if (d.offer) return header('Cash out', '') + (d.offer.available ? `<div class="line big"><span>Cash out now</span><b>${money(d.offer.amount)}</b></div><p class="sub">Offers change with the game.</p>` : `<p>${esc(d.offer.reason)}</p>`)
     if (d.status === 'pending_approval') return header('Approve cash out') + `<p>${esc(d.message)}</p>${d.approveUrl ? `<button class="go" data-open="${esc(d.approveUrl)}">Open approval page</button>` : ''}`
     if (d.bet) return header(d.status === 'cashed_out' ? 'Cashed out' : 'Cash out', `Ref ${esc(d.bet.reference)}`) + `<p>${esc(d.message)}</p>`
     return (
       header('My bets', `${d.bets?.length ?? 0}`) +
-      ((d.bets ?? []).map((b: Any) => `<article class="event"><div class="row"><div><div class="teams">${b.legs.map((l: Any) => esc(l.label)).join(' + ')}</div><div class="sub">${esc(String(b.betType).replace(/_/g, ' '))} · Ref ${esc(b.reference)} · ${esc(String(b.status).replace(/_/g, ' '))}</div></div><b>${money(b.stake)}</b></div><div class="line"><span>Potential return</span><b>${money(b.potentialReturn)}</b></div></article>`).join('') || '<p>No bets.</p>')
+      ((d.bets ?? []).map((b: Any) => `<article class="event"><div class="row"><div><div class="teams">${b.legs.map((l: Any) => esc(l.label)).join(' + ')}</div><div class="sub">${esc(String(b.betType).replace(/_/g, ' '))} · Ref ${esc(b.reference)} · ${esc(String(b.status).replace(/_/g, ' '))}</div></div><b>${money(b.stake)}</b></div><div class="line"><span>${b.returned ? 'Returned' : 'Potential return'}</span><b>${money(b.returned ?? b.potentialReturn)}</b></div></article>`).join('') || '<p>No bets.</p>') +
+      // Always there and never pushed: the customer presses it if they want it. It puts the
+      // request in their message box; nothing is sent or looked up until they send it.
+      `<div class="links"><button data-ask="Review how my bets have gone this season">Review my season</button></div>`
     )
   },
 
   balance: (d) => {
     if (d.status && !d.balance) {
       const s = d.status
-      return header('Safer gambling') + (s.limits.length ? s.limits.map((l: Any) => `<div class="line"><span>${esc(l.period)}ly ${esc(l.type)} limit</span><b>${money(l.amount)}</b></div>`).join('') : '<p>No limits set.</p>') + (s.timeOutUntil ? `<p class="notice">Time-out until ${esc(new Date(s.timeOutUntil).toLocaleString())}</p>` : '') + `<footer>${esc(s.helpline?.name)} ${esc(s.helpline?.phone ?? '')}</footer>`
+      return header('Safer gambling') + (s.limits.length ? s.limits.map((l: Any) => `<div class="line"><span>${esc(({ day: 'Daily', week: 'Weekly', month: 'Monthly' } as Any)[l.period] ?? l.period)} ${esc(l.type)} limit</span><b>${money(l.amount)}</b></div>`).join('') : '<p>No limits set.</p>') + (s.timeOutUntil ? `<p class="notice">Time-out until ${esc(new Date(s.timeOutUntil).toLocaleString())}</p>` : '') + `<footer>${esc(s.helpline?.name)} ${esc(s.helpline?.phone ?? '')}</footer>`
     }
     const b = d.balance ?? {}
     return (
@@ -114,12 +131,37 @@ function render(data: Any | undefined, isError?: boolean) {
     return
   }
   root.innerHTML = (VIEWS[kind] ?? VIEWS.event)(data ?? {})
+  if (kind === 'receipt' && data?.status === 'pending_approval' && data.quote?.quoteId && !data.demo) watchApproval(data.quote.quoteId)
+}
+
+// A bet waiting for approval is approved somewhere else (the bet365 app or page). The card checks
+// now and then and turns into the receipt, or the reason it wasn't placed, without being asked.
+let approvalTimer: ReturnType<typeof setInterval> | undefined
+function watchApproval(quoteId: string) {
+  if (window.parent === window) return
+  clearInterval(approvalTimer)
+  let checks = 0
+  approvalTimer = setInterval(async () => {
+    if (++checks > 36) return clearInterval(approvalTimer) // three minutes; quotes last two
+    try {
+      const r = await callTool('get_bet_status', { quoteId })
+      const s = (r.structuredContent ?? {}) as Any
+      if (s.status && s.status !== 'pending_approval') {
+        clearInterval(approvalTimer)
+        render(s)
+      }
+    } catch {
+      // A check that fails just means we try again at the next one.
+    }
+  }, 5000)
 }
 
 root.addEventListener('click', (e) => {
-  const t = (e.target as HTMLElement).closest('[data-open],[data-say],[data-event]') as HTMLElement | null
+  const t = (e.target as HTMLElement).closest('[data-open],[data-say],[data-ask],[data-event]') as HTMLElement | null
   if (!t) return
   if (t.dataset.open) void openLink(t.dataset.open)
+  // A request in the customer's own words, for them to send: the card never acts on it itself.
+  else if (t.dataset.ask) void sendMessage(t.dataset.ask)
   // Tapping a price asks the assistant about it, in the customer's own words; it never bets.
   else if (t.dataset.say) void sendMessage(`Add ${t.dataset.say} to a bet slip`)
   else if (t.dataset.event && kind === 'events')

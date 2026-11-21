@@ -11,7 +11,7 @@ import { Bet365Error } from '../../canonical/errors'
 import type { ActivitySummary, Boost, Meeting, OddsFormat, PricePoint, Race, Transaction } from '../../canonical/schemas'
 import type { Account, AssistantAllowance, Balance, Bet, BonusBet, CashOutOffer, Event, Market, Money, Promotion, SaferGambling } from '../../canonical/schemas'
 import type {
-  AccountLinks, AccountProvider, AllowanceChange, BettingProvider, Caller, EventQuery, LocationProvider, OddsProvider, PlaceBetInput,
+  AccountLinks, AccountProvider, AllowanceChange, BetHistoryQuery, BettingProvider, Caller, EventQuery, LocationProvider, OddsProvider, PlaceBetInput,
   PlayerPropsMatch, PromotionsProvider, ResolvedSelection, Restriction, SaferGamblingProvider, VerifiedLocation,
 } from '../types'
 import { bet365Links } from '../../config'
@@ -81,7 +81,7 @@ export class InternalBetting implements BettingProvider {
   // bet365: single bet from My Bets.
   async getBet(_c: Caller, _id: string): Promise<Bet | null> { return notWired('Bet lookup') }
   // bet365: My Bets (open / settled). Map with BET_MAPPING.
-  async listBets(_c: Caller, _q: { status: 'open' | 'settled' | 'all'; limit: number }): Promise<Bet[]> { return notWired('My Bets') }
+  async listBets(_c: Caller, _q: BetHistoryQuery): Promise<Bet[]> { return notWired('My Bets') }
   // bet365: cash out value for a bet. Map with CASHOUT_MAPPING.
   async getCashOutOffer(_c: Caller, _id: string): Promise<CashOutOffer> { return notWired('Cash out') }
   // bet365: Auto Cash Out rule on a bet.

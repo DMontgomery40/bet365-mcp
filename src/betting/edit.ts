@@ -1,13 +1,14 @@
-// Edit Bet: take legs out of an open bet. bet365 does this natively (BettingProvider.editBet).
-// Without it the server does what Edit Bet does: cash the bet out at its current value and stake
-// that whole value on the remaining legs, at today's prices. Approved on bet365 like any bet.
-import { Bet365Error } from '../canonical/errors'
-import { parlayPrice, returnFor } from '../canonical/price'
-import type { Bet, Money, Quote, QuotedLeg } from '../canonical/schemas'
+// Edit Bet: take legs out of an open bet. bet365 does this as one operation
+// (BettingProvider.editBet): the bet is closed at its cash-out value and that whole value is staked
+// on the legs that remain, at today's prices. The server never does it in two steps itself, because
+// a cash out that succeeds followed by a re-stake that fails would leave the customer with neither.
+// Approved on bet365 like any bet, and held to the same limits as one.
+import { Bet365Error, isBet365Error } from '../canonical/errors'
+import type { Bet, Money, QuotedLeg } from '../canonical/schemas'
 import { getProviders } from '../config'
 import { getStore, withLock } from '../store'
-import type { Caller } from '../providers/types'
-import { audit } from './quote'
+import type { Caller, Providers } from '../providers/types'
+import { assertAllowance, audit, bookkeeping, outcomeOf } from './quote'
 import { availabilityFor } from '../tools/define'
 
 export interface EditRequest {
@@ -22,6 +23,8 @@ export interface EditRequest {
   expectedReturn: Money
   expiresAt: string
   status: 'pending_approval' | 'edited' | 'declined' | 'expired' | 'failed'
+  /** Set just before bet365 is asked to edit. From then on the edit may exist even if we never heard back. */
+  attempted?: boolean
   result?: Bet
   error?: string
 }
@@ -31,45 +34,101 @@ export const loadEditRequest = (id: string) => getStore().get<EditRequest>(ekey(
 export const saveEditRequest = (r: EditRequest) => getStore().set(ekey(r.id), r, 86400)
 export const newEditId = () => `E${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`
 
+export const editSupported = (p: Providers) => typeof p.betting.editBet === 'function'
+const NOT_SUPPORTED = 'Edit Bet is not available from the connected betting service. The customer can edit the bet in bet365.'
+
+/**
+ * The kept legs as they are now: an edit re-stakes at today's prices, whichever way they moved.
+ * A suspended selection, a closed market, a finished event or a moved line stops the edit.
+ */
+async function currentLegs(kept: QuotedLeg[], p: Providers): Promise<QuotedLeg[]> {
+  const current = await p.odds.resolveSelections(kept.map((l) => l.selectionId))
+  return kept.map((l) => {
+    const c = current.get(l.selectionId)
+    if (!c || c.selection.status !== 'open' || c.market.status !== 'open') throw new Bet365Error('SELECTION_SUSPENDED', `Suspended: ${l.label}.`)
+    if (c.event.status !== 'pre_match' && c.event.status !== 'in_play') throw new Bet365Error('SELECTION_SUSPENDED', `${l.eventName} is ${c.event.status.replace(/_/g, ' ')}.`)
+    if (l.line !== undefined && c.selection.line !== undefined && c.selection.line !== l.line)
+      throw new Bet365Error('SELECTION_SUSPENDED', `The line on ${l.label} has moved, so this bet can't be edited here. The customer can edit it in bet365.`)
+    return { ...l, price: c.selection.price, inPlay: c.event.status === 'in_play' }
+  })
+}
+
+/**
+ * Everything that must hold before an edit re-stakes a bet's value: the same checks as a new bet
+ * of that size. Run when the edit is requested (so the customer isn't sent to approve something
+ * that will be refused) and again at approval. Returns the kept legs at today's prices.
+ */
+export async function checkEdit(caller: Caller, kept: QuotedLeg[], value: Money, p: Providers) {
+  if (!editSupported(p)) throw new Bet365Error('BET_TYPE_NOT_SUPPORTED', NOT_SUPPORTED)
+  const legs = await currentLegs(kept, p)
+  const inPlay = legs.some((l) => l.inPlay)
+  const availability = await availabilityFor(caller, p)
+  if (!availability.can.cash_out || !availability.can[inPlay ? 'place_in_play' : 'place_pre_match'])
+    throw new Bet365Error('JURISDICTION_BLOCKED', availability.reasons.join(' ') || undefined, { appLink: availability.appLink })
+  await p.saferGambling.assertCanBet(caller, value)
+  // The same money staked again: the per-slip ceilings and the rules apply, the day's budget doesn't.
+  const { maxStake } = await assertAllowance(caller, { stake: value, inPlay, betType: legs.length > 1 ? 'parlay' : 'single', newMoney: false }, p)
+  return { legs, inPlay, availability, maxStake }
+}
+
+const editKey = (req: EditRequest) => `edit:${req.id}`
+
+/** An edit whose answer may have been lost: ask bet365 whether the edited bet exists. */
+export async function recoverEdit(req: EditRequest, caller: Caller, p: Providers = getProviders()): Promise<Bet | null> {
+  if (req.result) return req.result
+  if (!req.attempted) return null
+  const found = await p.betting.findByIdempotencyKey(caller, editKey(req)).catch(() => null)
+  if (found) await bookkeeping('record a recovered edit', () => saveEditRequest({ ...req, status: 'edited', result: found }))
+  return found
+}
+
 export async function executeEdit(req: EditRequest, caller: Caller): Promise<Bet> {
+  const p = getProviders()
+  // An earlier approval may have reached bet365 without our hearing back: look before anything else,
+  // because every check below would now fail against a bet that has already been edited.
+  const recovered = await recoverEdit(req, caller, p)
+  if (recovered) return recovered
   if (req.status !== 'pending_approval') throw new Bet365Error('CASH_OUT_UNAVAILABLE', `This edit is ${req.status.replace(/_/g, ' ')}.`)
   if (Date.parse(req.expiresAt) < Date.now()) {
     await saveEditRequest({ ...req, status: 'expired' })
     throw new Bet365Error('QUOTE_EXPIRED', 'The edit expired. Ask for it again.')
   }
-  if (!(await getStore().setIfAbsent(`edit-claim:${req.id}`, 'approve', 86400))) throw new Bet365Error('DUPLICATE_REQUEST', 'This edit was already decided.')
-  const p = getProviders()
+  const claim = `edit-claim:${req.id}`
+  if (!(await getStore().setIfAbsent(claim, 'approve', 86400))) throw new Bet365Error('DUPLICATE_REQUEST', 'This edit was already decided.')
+  let bet: Bet
   try {
-    const avail = await availabilityFor(caller, p)
-    if (!avail.can.place_pre_match && !avail.can.place_in_play) throw new Bet365Error('JURISDICTION_BLOCKED', avail.reasons.join(' '))
-    if (!avail.locationVerified) throw new Bet365Error('LOCATION_REQUIRED')
-    const bet = await withLock(`place:${caller.userId}`, async () => {
-      if (p.betting.editBet) return p.betting.editBet(caller, { betId: req.betId, removeSelectionIds: req.removeSelectionIds, idempotencyKey: `edit:${req.id}` })
+    bet = await withLock(`place:${caller.userId}`, async () => {
       const offer = await p.betting.getCashOutOffer(caller, req.betId)
       if (!offer.available || !offer.amount) throw new Bet365Error('CASH_OUT_UNAVAILABLE', offer.reason ?? 'Cash out is suspended, so the bet can’t be edited right now.')
       if (offer.amount.minor < req.offerAmount.minor) throw new Bet365Error('PRICE_CHANGED', `The bet's value dropped to ${offer.amount.display} (you approved ${req.offerAmount.display}). Ask again.`)
-      const current = await p.odds.resolveSelections(req.keptLegs.map((l) => l.selectionId))
-      const legs = req.keptLegs.map((l) => {
-        const c = current.get(l.selectionId)
-        if (!c || c.selection.status !== 'open') throw new Bet365Error('SELECTION_SUSPENDED', `Suspended: ${l.label}.`)
-        return { ...l, price: c.selection.price }
-      })
-      await p.saferGambling.assertCanBet(caller, offer.amount)
-      const cashed = await p.betting.cashOut(caller, { betId: req.betId, offerId: offer.offerId, idempotencyKey: `edit-cashout:${req.id}` })
-      const stake = cashed.returned!
-      const combined = parlayPrice(legs.map((l) => l.price))
-      const quote: Quote = {
-        quoteId: req.id, status: 'placed', betType: legs.length > 1 ? 'parlay' : 'single', legs, betCount: 1,
-        stakePerBet: stake, totalStake: stake, combinedPrice: combined, potentialReturn: returnFor(stake, combined),
-        createdAt: new Date().toISOString(), expiresAt: req.expiresAt, warnings: [`Edited from bet ${req.reference}`],
+      const { availability, maxStake } = await checkEdit(caller, req.keptLegs, offer.amount, p)
+      if (!availability.locationVerified) throw new Bet365Error('LOCATION_REQUIRED')
+      // Written before bet365 is asked: if this can't be recorded, nothing is edited.
+      await saveEditRequest({ ...req, attempted: true })
+      try {
+        // bet365 values the bet again as it edits, so the bounds go with the call: not below what
+        // the customer approved, and not above what the assistant may stake on one slip.
+        return await p.betting.editBet!(caller, { betId: req.betId, removeSelectionIds: req.removeSelectionIds, minValue: req.offerAmount, maxValue: maxStake, idempotencyKey: editKey(req) })
+      } catch (e) {
+        const found = await p.betting.findByIdempotencyKey(caller, editKey(req)).catch(() => null)
+        if (!found) throw e
+        return found
       }
-      return p.betting.placeBet(caller, { quote, legs, idempotencyKey: `edit:${req.id}`, channel: 'assistant:edit_bet' })
     })
-    await saveEditRequest({ ...req, status: 'edited', result: bet })
-    await audit(caller, 'bet_edited', { requestId: req.id, from: req.betId, to: bet.betId, removed: req.removeSelectionIds })
-    return bet
   } catch (e) {
-    await saveEditRequest({ ...req, status: 'failed', error: (e as Error).message })
+    await bookkeeping('record a failed edit', async () => {
+      // A definite refusal finishes the request. Otherwise it stays open: approving it again looks
+      // for the edited bet first, then repeats the same call with the same idempotency key.
+      const { final } = outcomeOf(e)
+      const latest = (await loadEditRequest(req.id)) ?? req
+      if (final) await saveEditRequest({ ...latest, status: 'failed', error: (e as Error).message })
+      else await getStore().del(claim)
+      await audit(caller, 'bet_edit_failed', { requestId: req.id, betId: req.betId, final })
+    })
     throw e
   }
+  // The edit happened from here on. Nothing below may turn that into "nothing was changed".
+  await bookkeeping('record an edited bet', () => saveEditRequest({ ...req, attempted: true, status: 'edited', result: bet }))
+  await audit(caller, 'bet_edited', { requestId: req.id, from: req.betId, to: bet.betId, removed: req.removeSelectionIds, stake: bet.stake })
+  return bet
 }

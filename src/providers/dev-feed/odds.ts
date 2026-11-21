@@ -58,7 +58,9 @@ interface Game {
 function toPrice(p: FeedPrice): Price | null {
   if (!p || !Number.isFinite(p.decimal) || (p.decimal as number) <= 1) return null
   const d = p.decimal as number
-  // Keep the feed's fractional only when it agrees with the decimal price.
+  // The feed's decimal is the price, always: one rule, so the same price can't read as a move
+  // because one snapshot carried a fraction and the next didn't. The fraction is kept for showing
+  // when it agrees with the decimal.
   let frac: string | undefined
   try {
     if (p.fractional && Math.abs(decimalFromFractional(p.fractional) - d) < 0.02) frac = p.fractional

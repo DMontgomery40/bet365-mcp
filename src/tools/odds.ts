@@ -15,6 +15,14 @@ const EventRow = Event.extend({
   headline: z.array(Market).describe('Money line (or full time result) and main total'),
 })
 
+/** A selection as text: the name, the price and the id quote_bet_slip takes. Text-only hosts bet from this. */
+export const selectionText = (s: { name: string; price: { american: string }; id: string; status?: string }) => `${s.name} ${s.price.american}${s.status && s.status !== 'open' ? ' (suspended)' : ''} [${s.id}]`
+/** One market as a line of text. */
+export const marketLine = (m: z.infer<typeof Market>, name = m.name) => `${name}${m.status !== 'open' ? ' (suspended)' : ''}: ` + m.selections.map(selectionText).join(', ')
+/** What a signed-in customer can't do here, said in the text as well as in the availability block. */
+const availabilityNote = (ctx: ToolContext, a: z.infer<typeof Availability>) => (ctx.caller && a.reasons.length ? `\n${a.reasons.join(' ')}` : '')
+const TEXT_MARKETS = 20
+
 const HEADLINE: MarketType[] = ['moneyline', 'result_1x2', 'total']
 const MAIN: MarketType[] = ['moneyline', 'result_1x2', 'spread', 'total']
 
@@ -65,12 +73,14 @@ export const searchEvents = defineTool({
       ? rows
           .map((e) => {
             const ml = e.headline.find((m) => m.type === 'moneyline' || m.type === 'result_1x2')
-            const prices = ml ? ' ' + ml.selections.map((s) => `${s.name} ${s.price.american}`).join(', ') : ''
+            const prices = ml ? ' ' + ml.selections.map(selectionText).join(', ') : ''
             return `${e.name} (${e.league.name}, ${e.status === 'in_play' ? 'LIVE' : e.kickoff}) [${e.id}]${prices}`
           })
           .join('\n')
       : 'No matching events on bet365 right now.'
-    return ok({ events: rows, priceRegion: odds.priceRegion, inPlayPrices: odds.capabilities.inPlayPrices, availability }, `${text}\nPrices: ${odds.priceRegion}.`)
+    // A full page usually means there is more: say so, so nobody takes the list for everything.
+    const more = rows.length === (args.limit ?? 12) ? `\nShowing the first ${rows.length}. There may be more: raise limit (up to 30) or narrow by team, sport or league.` : ''
+    return ok({ events: rows, priceRegion: odds.priceRegion, inPlayPrices: odds.capabilities.inPlayPrices, availability }, `${text}${more}\nPrices: ${odds.priceRegion}. Ids in [brackets]: an event id for get_event_markets, a selection id for quote_bet_slip.${availabilityNote(ctx, availability)}`)
   },
 })
 
@@ -104,10 +114,10 @@ export const getEventMarkets = defineTool({
     const markets = await odds.getMarkets(event.id, { types: args.marketTypes?.length ? args.marketTypes : MAIN, includeAlternates: args.includeAlternates })
     const availability = await availabilityFor(ctx.caller, ctx.providers)
     const tz = timeZoneFor(availability.jurisdiction)
-    const lines = markets
-      .filter((m) => m.isMainLine !== false)
-      .slice(0, 12)
-      .map((m) => `${m.name}${m.status !== 'open' ? ' (suspended)' : ''}: ` + m.selections.map((s) => `${s.name} ${s.price.american}`).join(', '))
+    // Main lines unless alternates were asked for; the text says when it leaves markets out.
+    const shown = markets.filter((m) => args.includeAlternates || m.isMainLine !== false)
+    const lines = shown.slice(0, TEXT_MARKETS).map((m) => marketLine(m))
+    if (shown.length > TEXT_MARKETS) lines.push(`…and ${shown.length - TEXT_MARKETS} more markets. Ask for specific marketTypes, or use search_markets or get_player_props.`)
     const live = event.status === 'in_play' ? `LIVE${event.inPlay?.score ? ` ${event.away.name} ${event.inPlay.score.away}-${event.inPlay.score.home} ${event.home.name}` : ''}` : kickoff(event.startsAt, tz)
     const stale = event.status === 'in_play' && !odds.capabilities.inPlayPrices ? ' In-play prices are not available from the connected odds service, so these markets are suspended.' : ''
     return ok(
@@ -120,7 +130,7 @@ export const getEventMarkets = defineTool({
         inPlayPrices: odds.capabilities.inPlayPrices,
         availability,
       },
-      `${event.name} (${event.league.name}, ${live}) [${event.id}]\n${lines.join('\n')}\nPrices: ${odds.priceRegion}.${stale}`,
+      `${event.name} (${event.league.name}, ${live}) [${event.id}]\n${lines.join('\n')}\nPrices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id for quote_bet_slip.${stale}${availabilityNote(ctx, availability)}`,
     )
   },
 })
@@ -157,11 +167,11 @@ export const getPlayerProps = defineTool({
         { player: null, event: null, markets: [], didYouMean, priceRegion: odds.priceRegion, note: 'bet365 lists no props for that player in upcoming games right now.' },
         didYouMean.length ? `No exact match. Did you mean: ${didYouMean.join(', ')}?` : 'bet365 lists no props for that player in upcoming games right now.',
       )
-    const lines = hit.markets.map((m) => `${m.name}: ` + m.selections.map((s) => `${s.name} ${s.price.american}`).join(', '))
+    const lines = hit.markets.map((m) => marketLine(m))
     const tz = timeZoneFor((await availabilityFor(ctx.caller, ctx.providers)).jurisdiction)
     return ok(
       { player: hit.player, event: { ...hit.event, kickoff: kickoff(hit.event.startsAt, tz) }, markets: hit.markets, didYouMean: [], priceRegion: odds.priceRegion },
-      `${hit.player}, ${hit.event.name} (${kickoff(hit.event.startsAt, tz)})\n${lines.join('\n')}\nPrices: ${odds.priceRegion}.`,
+      `${hit.player}, ${hit.event.name} (${kickoff(hit.event.startsAt, tz)}) [${hit.event.id}]\n${lines.join('\n')}\nPrices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id for quote_bet_slip.`,
     )
   },
 })

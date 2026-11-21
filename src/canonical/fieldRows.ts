@@ -2041,5 +2041,30 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
   },
   "Runner.status": {
     "note": "No public source found: bet365 to map."
+  },
+  "Price.exact": {
+    "note": "Which of the three formats is the true price. Payouts are calculated from it with integer arithmetic; the other two are rounded for display. bet365's feed and slip carry fractions (see Price.fractional), so prices mapped with fractionalToPrice are 'fractional'. Set by the transform, not read from a bet365 field.",
+    "transform": "set by fractionalToPrice / americanToPrice / decimalToPrice"
+  },
+  "QuotedLeg.sport": {
+    "note": "Copied from the event when the leg is quoted (see Event.sport) and kept on the bet, so settled bets can be grouped by sport. On bet history from bet365, map from the same classification as Event.sport.",
+    "transform": "classification ID lookup to canonical sport"
+  },
+  "QuotedLeg.league": {
+    "note": "Competition name, copied from Event.league.name when the leg is quoted. No separate bet365 field identified for settled bets: bet365 to map."
+  },
+  "QuotedLeg.marketType": {
+    "note": "Copied from Market.type when the leg is quoted, so settled bets can be grouped by market. On bet history from bet365, map from the same market type code as Market.type.",
+    "transform": "enumMap: bet365 codes to the canonical values"
+  },
+  "QuotedLeg.line": {
+    "note": "The handicap or total line the leg was quoted at (see Selection.line). Approval is refused if the live line differs, even when the price is unchanged.",
+    "transform": "parse and format handicap per market"
+  },
+  "Bet.legs[].closingPrice": {
+    "note": "The last price offered before the event started, used only to compare the price taken with the closing price in get_betting_review. No public source found: bet365 to map, or leave absent."
+  },
+  "Bet.originalStake": {
+    "note": "The stake at placement, present once a partial cash out has reduced Bet.stake. Totals in get_betting_review use it. No public source found: bet365 to map."
   }
 }

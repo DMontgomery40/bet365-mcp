@@ -115,6 +115,27 @@ export interface BettingCapabilities {
   minStake: Money
 }
 
+export interface BetHistoryQuery {
+  status: 'open' | 'settled' | 'all'
+  /** Most bets to return, newest first. */
+  limit: number
+  /**
+   * For the next page: the last bet of the previous one. Return only bets that come after it in
+   * newest-first order. Bets can share a placedAt (several singles from one slip), so order ties by
+   * betId and never page on the time alone.
+   */
+  after?: { placedAt: string; betId: string }
+  /** Only bets placed at or after / before these instants. */
+  from?: string
+  to?: string
+  /** Only bets settled at or after this instant, whenever they were placed. */
+  settledFrom?: string
+  /** Only bets with a leg in this sport. */
+  sport?: Sport
+  /** Only settled bets that ended this way. */
+  result?: 'won' | 'lost' | 'void' | 'cashed_out'
+}
+
 export interface PlaceBetInput {
   quote: Quote
   /** Legs with prices re-checked just now; a provider places at these or rejects. */
@@ -139,20 +160,33 @@ export interface BettingProvider {
    * The development confirmation page serves synthetic accounts only.
    */
   requestApproval?(c: Caller, quote: Quote): Promise<{ approvalId: string; expiresAt: string }>
+  /**
+   * Idempotency is part of the contract for placeBet, cashOut and editBet: a second call with the
+   * same key must return what the first one did and must not act again. The server relies on it
+   * whenever an answer is lost: it repeats the same call rather than guess what happened.
+   */
   placeBet(c: Caller, input: PlaceBetInput): Promise<Bet>
-  /** Look up a bet by the idempotency key it was placed with, to recover from timeouts. */
+  /** The bet that placeBet or editBet created with this idempotency key, to recover from timeouts. */
   findByIdempotencyKey(c: Caller, key: string): Promise<Bet | null>
   getBet(c: Caller, betId: string): Promise<Bet | null>
-  listBets(c: Caller, q: { status: 'open' | 'settled' | 'all'; limit: number }): Promise<Bet[]>
+  /**
+   * Open or settled bets, newest first. For settled bets, fill each leg's sport, league, market
+   * type and line (and closing price where kept): get_betting_review groups by them.
+   */
+  listBets(c: Caller, q: BetHistoryQuery): Promise<Bet[]>
   getCashOutOffer(c: Caller, betId: string): Promise<CashOutOffer>
   cashOut(c: Caller, input: { betId: string; offerId: string; amount?: Money; idempotencyKey: string }): Promise<Bet>
   /** Proposed Auto Cash Out contract; service ownership and current support need confirmation. */
   setAutoCashOut?(c: Caller, betId: string, target: Money | null): Promise<Bet>
   /**
-   * Optional: bet365's own Edit Bet (remove legs from an open bet). Without it the server does what
-   * Edit Bet does: cash the bet out and stake the full cash-out value on the remaining legs.
+   * Optional: bet365's own Edit Bet (remove legs from an open bet), as one operation: the bet is
+   * closed at its current value and that value is staked on the remaining legs at today's prices,
+   * or nothing happens. The value is the one at that moment, so bound it: refuse with
+   * PRICE_CHANGED if it is below `minValue` (what the customer approved) and with STAKE_TOO_HIGH if
+   * it is above `maxValue` (the most the assistant may stake on one slip). Without this method
+   * edit_bet is unavailable: the server never cashes out and re-stakes in two steps itself.
    */
-  editBet?(c: Caller, input: { betId: string; removeSelectionIds: string[]; idempotencyKey: string }): Promise<Bet>
+  editBet?(c: Caller, input: { betId: string; removeSelectionIds: string[]; minValue?: Money; maxValue?: Money; idempotencyKey: string }): Promise<Bet>
 }
 
 export interface PromotionsProvider {

@@ -1,23 +1,34 @@
-// Price and money arithmetic. Decimal odds are the source of truth; American and fractional
-// are derived for display. Money is integer minor units, so payouts never drift by a cent.
+// Price and money arithmetic. A price is exact in one of its three formats (`Price.exact`): payouts
+// are calculated from that format with integer arithmetic, and the other two are rounded for
+// display. Money is integer minor units, so payouts never drift by a cent.
 import type { Money, Price } from './schemas'
 
-const round2 = (n: number) => Math.round(n * 100) / 100
+const round = (n: number, dp: number) => Math.round(n * 10 ** dp) / 10 ** dp
+
+/** Decimal odds as shown: two places, more for prices so short that two would hide them (1.005). */
+function tidyDecimal(x: number): number {
+  if (!(x > 1) || !Number.isFinite(x)) throw new RangeError(`decimal odds must be above 1, got ${x}`)
+  const r = round(x, x >= 1.1 ? 2 : x >= 1.01 ? 3 : x >= 1.001 ? 4 : 6)
+  return r > 1 ? r : round(x, 8)
+}
 
 export function americanFromDecimal(decimal: number): string {
   if (!(decimal > 1)) throw new RangeError(`decimal odds must be above 1, got ${decimal}`)
   return decimal >= 2 ? `+${Math.round((decimal - 1) * 100)}` : `${Math.round(-100 / (decimal - 1))}`
 }
 
+/** American odds as decimal, rounded for display. For money, build a Price with priceFromAmerican. */
 export function decimalFromAmerican(american: string | number): number {
   const n = Number(String(american).replace(/^\+/, ''))
   if (!Number.isFinite(n) || Math.abs(n) < 100) throw new RangeError(`not American odds: ${american}`)
-  return round2(n > 0 ? 1 + n / 100 : 1 + 100 / -n)
+  return tidyDecimal(n > 0 ? 1 + n / 100 : 1 + 100 / -n)
 }
 
+const FRACTION = /^(\d+)\/(\d+)$/
+
 export function decimalFromFractional(fractional: string): number {
-  const m = /^(\d+)\/(\d+)$/.exec(fractional.trim())
-  if (!m) throw new RangeError(`not fractional odds: ${fractional}`)
+  const m = FRACTION.exec(fractional.trim())
+  if (!m || Number(m[2]) === 0) throw new RangeError(`not fractional odds: ${fractional}`)
   return 1 + Number(m[1]) / Number(m[2])
 }
 
@@ -43,18 +54,110 @@ export function fractionalFromDecimal(decimal: number): string {
 
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
 
-export function price(decimal: number, fractional?: string): Price {
-  const d = round2(decimal)
-  return { decimal: d, american: americanFromDecimal(d), fractional: fractional ?? fractionalFromDecimal(d) }
+// ── Building prices ──────────────────────────────────────────────────────────
+
+/**
+ * A price whose true value is decimal odds, kept as given to four places (1.925 stays 1.925; it is
+ * never rounded to a shorter price and then paid at that). `displayFractional` only changes how it
+ * is shown.
+ */
+export function price(decimal: number, displayFractional?: string): Price {
+  if (!(decimal > 1) || !Number.isFinite(decimal)) throw new RangeError(`decimal odds must be above 1, got ${decimal}`)
+  const d = round(decimal, 4) > 1 ? round(decimal, 4) : round(decimal, 8)
+  return { decimal: d, american: americanFromDecimal(d), fractional: displayFractional ?? fractionalFromDecimal(d), exact: 'decimal' }
 }
 
-export const priceFromAmerican = (american: string | number) => price(decimalFromAmerican(american))
-export const priceFromFractional = (fractional: string) => price(decimalFromFractional(fractional), fractional)
+/** A price whose true value is American odds: -110 pays 100/110 of the stake, not 0.91 of it. */
+export function priceFromAmerican(american: string | number): Price {
+  const n = Number(String(american).trim().replace(/^\+/, ''))
+  if (!Number.isFinite(n) || Math.abs(n) < 100) throw new RangeError(`not American odds: ${american}`)
+  const exact = n > 0 ? 1 + n / 100 : 1 + 100 / -n
+  if (!Number.isInteger(n)) return price(exact)
+  return { decimal: tidyDecimal(exact), american: n > 0 ? `+${n}` : `${n}`, fractional: fractionalFromDecimal(exact), exact: 'american' }
+}
 
-/** Parlay price: the product of the legs. Only valid for independent legs (not same game parlays). */
-export const parlayPrice = (legs: Price[]) => price(legs.reduce((p, l) => p * l.decimal, 1))
+/** A price whose true value is a fraction, as bet365's own feed carries it: 1/3 pays a third. */
+export function priceFromFractional(fractional: string): Price {
+  const f = fractional.trim()
+  const exact = decimalFromFractional(f)
+  return { decimal: tidyDecimal(exact), american: americanFromDecimal(exact), fractional: f, exact: 'fractional' }
+}
 
-export const impliedProbability = (p: Price) => 1 / p.decimal
+/** Read odds as a person writes them: "+150", "-110", "2.5" or "6/4". Null when it isn't odds. */
+export function parsePrice(text: string): Price | null {
+  const t = text.trim()
+  try {
+    if (FRACTION.test(t)) return priceFromFractional(t)
+    if (/^[+-]\d+$/.test(t)) return priceFromAmerican(t)
+    const d = Number(t)
+    return d > 1 ? price(d) : null
+  } catch {
+    return null
+  }
+}
+
+// ── Exact arithmetic ─────────────────────────────────────────────────────────
+
+/** Decimal odds as a fraction of integers: `n / d` comes back per 1 staked. */
+type Ratio = { n: bigint; d: bigint }
+
+function ratioOf(p: Price): Ratio {
+  if (p.exact === 'fractional' && p.fractional) {
+    const m = FRACTION.exec(p.fractional.trim())
+    if (m && BigInt(m[1]) > 0n && BigInt(m[2]) > 0n) return { n: BigInt(m[1]) + BigInt(m[2]), d: BigInt(m[2]) }
+  }
+  if (p.exact === 'american') {
+    const a = Number(p.american)
+    if (Number.isInteger(a) && Math.abs(a) >= 100) return a > 0 ? { n: BigInt(a + 100), d: 100n } : { n: BigInt(100 - a), d: BigInt(-a) }
+  }
+  // Decimal is the true price (or the only one we have).
+  return { n: BigInt(Math.round(p.decimal * 1e8)), d: 100_000_000n }
+}
+
+const product = (legs: Price[]): Ratio => legs.map(ratioOf).reduce((a, b) => ({ n: a.n * b.n, d: a.d * b.d }), { n: 1n, d: 1n })
+const toNumber = (r: Ratio) => Number((r.n * 1_000_000_000_000n) / r.d) / 1e12
+
+/** The true decimal value of a price, for comparing and estimating; never for paying out. */
+export const decimalOf = (p: Price) => toNumber(ratioOf(p))
+
+const payout = (stake: Money, r: Ratio) => {
+  if (!Number.isInteger(stake.minor) || stake.minor < 0) throw new RangeError(`stake must be whole minor units, got ${stake.minor}`)
+  return money(Number((BigInt(stake.minor) * r.n) / r.d), stake.currency)
+}
+
+/** What a stake returns at a price, stake included, rounded down to the cent as books do. */
+export const returnFor = (stake: Money, p: Price) => payout(stake, ratioOf(p))
+
+/**
+ * What a stake returns on a parlay of independent legs: the stake times every leg's true price,
+ * rounded down once at the end. Always use this for money; `parlayPrice` is rounded for display.
+ */
+export const parlayReturn = (stake: Money, legs: Price[]) => payout(stake, product(legs))
+
+/**
+ * A parlay's combined price, for showing. Only valid for independent legs (not same game parlays).
+ * It is rounded, so pay out with `parlayReturn`, not with this.
+ */
+export function parlayPrice(legs: Price[]): Price {
+  const d = toNumber(product(legs))
+  return { decimal: tidyDecimal(d), american: americanFromDecimal(d), fractional: fractionalFromDecimal(d) }
+}
+
+const compare = (a: Price, b: Price) => {
+  const x = ratioOf(a)
+  const y = ratioOf(b)
+  const l = x.n * y.d
+  const r = y.n * x.d
+  return l === r ? 0 : l < r ? -1 : 1
+}
+export const samePrice = (a: Price, b: Price) => compare(a, b) === 0
+/** True when `now` pays less than `then`: the move went against the customer. */
+export const shorterThan = (now: Price, then: Price) => compare(now, then) < 0
+
+export const impliedProbability = (p: Price) => 1 / decimalOf(p)
+
+/** The true combined decimal of independent legs, for comparing and estimating; never for paying out. */
+export const parlayDecimal = (legs: Price[]) => toNumber(product(legs))
 
 // ── Money ────────────────────────────────────────────────────────────────────
 
@@ -69,9 +172,6 @@ export function money(minor: number, currency: string): Money {
 }
 
 export const moneyFromMajor = (major: number, currency: string) => money(Math.round(major * 100), currency)
-
-/** What a stake returns at a price, stake included, rounded down to the cent as books do. */
-export const returnFor = (stake: Money, p: Price) => money(Math.floor(stake.minor * p.decimal + 1e-6), stake.currency)
 
 export const addMoney = (a: Money, b: Money) => {
   if (a.currency !== b.currency) throw new Error(`currency mismatch: ${a.currency} vs ${b.currency}`)

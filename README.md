@@ -7,6 +7,7 @@ Prototype [Model Context Protocol](https://modelcontextprotocol.io/specification
 - cash out;
 - promotions, boosts and bonus bets;
 - balance, statement, activity summary and the customer's assistant allowance;
+- bet history by date, sport and result, and a betting review that adds a period up (net result, then the same by sport, market, bet type, odds, stake, month and timing);
 - safer gambling tools, and a gambling-harm support tool that tells the assistant what to ask and what to do for each need.
 
 The development sandbox demonstrates these flows with synthetic accounts. There is no live bet365 customer, wagering or approval integration. Customer data and wagering methods in the `internal` providers return `NOT_WIRED`; setting `AUTH_ISSUER` also rejects every token until verifier code is implemented. The allowance and customer approval flow are proposed designs, not existing bet365 features.
@@ -15,7 +16,7 @@ The development sandbox demonstrates these flows with synthetic accounts. There 
 
 | | |
 |---|---|
-| `src/tools/` | 40 MCP tools (sports and odds, betting, account, promotions, safer gambling and gambling-harm support) with schemas, annotations, scopes and cards |
+| `src/tools/` | 41 MCP tools (sports and odds, betting, account, promotions, safer gambling and gambling-harm support) with schemas, annotations, scopes and cards |
 | `src/canonical/` | The canonical data model, the field table bet365 engineers map against (`fields.ts`), and the mapping helper (`map.ts`) |
 | `src/providers/` | The six seams bet365 wires: odds, account, betting, promotions, safer gambling, location. Includes the development stand-ins and the `internal` stubs |
 | `src/betting/` | Sandbox quoting, approval and placement logic, with checks to reproduce in an owned integration |
@@ -40,7 +41,7 @@ The development sandbox demonstrates these flows with synthetic accounts. There 
 1. `quote_bet_slip` prices the slip and pins it on the server.
 2. `place_bet(quoteId)` asks to place it. The assistant can't change it.
 3. A development account approves on the prototype confirmation page. An owned bet365 approval surface and verified device location are integration work.
-4. The sandbox re-checks its modeled account, limit, allowance and price state. Internal service equivalents must be implemented and validated.
+4. The sandbox re-checks its modeled account, limit and allowance state, and each leg's event, market, line and price as they are at that moment. Internal service equivalents must be implemented and validated.
 5. The prototype uses idempotency and audit records; production persistence and reconciliation need review.
 
 ## Run it

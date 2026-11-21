@@ -22,6 +22,17 @@ import type { AccountLinks, Providers } from './providers/types'
 
 const env = (name: string, fallback?: string) => process.env[name]?.trim() || fallback
 
+/**
+ * A stake cap from the environment, in minor units. A value that doesn't read as a plain amount
+ * ("1,000", "£1000") stops betting with an error; it must never quietly remove the cap.
+ */
+function stakeCap(name: string, fallback: string): number {
+  const raw = env(name, fallback)!
+  if (!/^\d+(\.\d{1,2})?$/.test(raw) || !(Number(raw) > 0))
+    throw new Error(`${name} must be a plain positive amount such as 1000, with no commas or currency signs (got "${raw}")`)
+  return Math.round(Number(raw) * 100)
+}
+
 export const config = {
   get oddsProvider() {
     return oddsProviderMode(process.env.BET365_ODDS_PROVIDER)
@@ -55,13 +66,25 @@ export const config = {
     return env('CONFIRMATION_MODE', 'url') as 'url' | 'form' | 'app'
   },
   get maxStakeMinor() {
-    return Math.round(Number(env('ASSISTANT_MAX_STAKE', '1000')) * 100)
+    return stakeCap('ASSISTANT_MAX_STAKE', '1000')
   },
   get dailyStakeMinor() {
-    return Math.round(Number(env('ASSISTANT_DAILY_STAKE', '2500')) * 100)
+    return stakeCap('ASSISTANT_DAILY_STAKE', '2500')
   },
   /** Quotes are short-lived: prices move. In-play quotes are shorter still. */
   quoteTtlSeconds: { preMatch: 120, inPlay: 20 },
+}
+
+/** Settings that would stop the server working properly, for the health check. */
+export function configProblems(): string[] {
+  const problems: string[] = []
+  for (const read of [() => config.maxStakeMinor, () => config.dailyStakeMinor])
+    try {
+      read()
+    } catch (e) {
+      problems.push((e as Error).message)
+    }
+  return problems
 }
 
 export function bet365Links(): AccountLinks {

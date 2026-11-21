@@ -4,6 +4,7 @@ import {
   getAccountProfile, getActivitySummary, getAssistantAllowance, getBalance, getLocationStatus, getPromotionTerms, getSaferGambling,
   getSelfExclusionOptions, getTransactions, listBonusBets, listPromotions, optInPromotion, setOddsFormat, setRealityCheck, setSaferGamblingLimit,
 } from './account'
+import { getBettingReview } from './review'
 import {
   calculateReturns, convertOdds, getAlternateLines, getBetBoosts, getFutures, getLiveScores, getPriceHistory, getRacecard, listRaceMeetings, listSports, searchMarkets,
 } from './sports'
@@ -34,6 +35,7 @@ export const TOOLS: ToolDef[] = [
   listPendingApprovals,
   getBetStatus,
   listBets,
+  getBettingReview,
   getCashOutOffer,
   cashOut,
   setAutoCashOut,

@@ -27,6 +27,9 @@ export const chatgpt: PlatformProfile = {
       'openai/toolInvocation/invoking': INVOKING[t.name] ?? 'Checking bet365…',
       'openai/toolInvocation/invoked': 'Done',
       ...(t.widget ? { 'openai/outputTemplate': `ui://bet365/${t.widget}.html` } : {}), // compatibility alias for _meta.ui.resourceUri
+      // The cards call these two themselves: the events card opens an event, and the receipt card
+      // checks whether a pending bet has been approved.
+      ...(CARD_CALLS.has(t.name) ? { 'openai/widgetAccessible': true } : {}),
     }
   },
   authChallengeInResult: (error) => ({
@@ -41,6 +44,8 @@ export const chatgpt: PlatformProfile = {
     sources: ['https://developers.openai.com/plugins', 'https://openai.com/policies/usage-policies'],
   },
 }
+
+const CARD_CALLS = new Set(['get_event_markets', 'get_bet_status'])
 
 const INVOKING: Record<string, string> = {
   search_events: 'Finding events…',

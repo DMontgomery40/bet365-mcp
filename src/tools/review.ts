@@ -1,0 +1,216 @@
+// A review of the customer's own settled bets: totals, then the same figures split several ways.
+// It reports what happened and nothing else: no tips, no selections, no suggested stakes. The net
+// result is stated plainly, losses included, the way an activity statement would.
+import * as z from 'zod'
+import { Bet365Error } from '../canonical/errors'
+import { decimalOf, money, shorterThan } from '../canonical/price'
+import { IsoTime, Money, type Bet, type MarketType } from '../canonical/schemas'
+import { sportFromText, sportName } from '../canonical/sports'
+import { timeZoneFor } from '../jurisdiction'
+import { defineTool, ok, requireCaller } from './define'
+
+const PAGE = 100
+/** The most bets one review reads. Beyond it the review covers the most recent and says so. */
+const MAX_BETS = 2000
+const DAY = 864e5
+
+const DIMENSIONS = ['sport', 'market', 'bet_type', 'odds', 'stake', 'month', 'timing'] as const
+type Dimension = (typeof DIMENSIONS)[number]
+const DIMENSION_LABEL: Record<Dimension, string> = { sport: 'By sport', market: 'By market', bet_type: 'By bet type', odds: 'By odds', stake: 'By stake', month: 'By month', timing: 'By timing' }
+
+const Group = z.object({
+  by: z.enum(DIMENSIONS),
+  label: z.string(),
+  bets: z.number().int(),
+  staked: Money,
+  returned: Money,
+  net: Money.describe('Returned minus staked: negative means a loss'),
+  won: z.number().int(),
+  lost: z.number().int(),
+})
+
+const Standout = z.object({ reference: z.string(), description: z.string(), net: Money, placedAt: IsoTime })
+
+export const BettingReview = z
+  .object({
+    from: IsoTime,
+    to: IsoTime,
+    bets: z.number().int().describe('Settled bets in the period'),
+    staked: Money,
+    returned: Money,
+    net: Money.describe('Returned minus staked: negative means the customer is down over the period'),
+    won: z.number().int(),
+    lost: z.number().int(),
+    void: z.number().int(),
+    cashedOut: z.number().int(),
+    averageStake: Money.optional(),
+    breakdown: z.array(Group).describe('The same figures split by sport, market, bet type, odds, stake size, month and pre-match or in-play'),
+    closingPrice: z
+      .object({ legs: z.number().int(), better: z.number().int(), worse: z.number().int() })
+      .optional()
+      .describe('Where bet365 keeps closing prices: on how many legs the price taken was better or worse than the last price before the start'),
+    biggestWin: Standout.optional(),
+    biggestLoss: Standout.optional(),
+    longestLosingRun: z.number().int(),
+    openBets: z.number().int().describe('Open bets, which the figures leave out'),
+    truncated: z.boolean().describe('True when the period held more bets than one review reads; the figures then cover the most recent'),
+    saferGamblingUrl: z.string(),
+  })
+  .describe("A review of the customer's settled bets over a period")
+
+const MARKET_LABEL: Partial<Record<MarketType, string>> = {
+  moneyline: 'Money line', result_1x2: 'Match result', spread: 'Spread / handicap', total: 'Totals', team_total: 'Team totals', player_prop: 'Player props',
+  both_teams_to_score: 'Both teams to score', race_winner: 'Race winner', each_way: 'Each way', futures: 'Futures',
+}
+const titled = (s: string) => s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
+
+const ODDS_BANDS: [number, string][] = [[1.5, 'Shorter than 1.50'], [2, '1.50 to 1.99'], [3, '2.00 to 2.99'], [5, '3.00 to 4.99'], [10, '5.00 to 9.99'], [Infinity, '10.00 or longer']]
+const STAKE_BANDS: [number, string][] = [[500, 'Under 5'], [1000, '5 to 9.99'], [2500, '10 to 24.99'], [5000, '25 to 49.99'], [Infinity, '50 or more']]
+const band = (value: number, bands: [number, string][]) => bands.find(([top]) => value < top)![1]
+
+/** Real money staked: the stake at placement, and nothing for a bonus bet. */
+const stakedOn = (b: Bet) => (b.bonusBetUsed ? 0 : (b.originalStake ?? b.stake).minor)
+const netOf = (b: Bet) => (b.returned?.minor ?? 0) - stakedOn(b)
+
+function labelsFor(b: Bet, timeZone: string): Record<Dimension, string> {
+  const one = <T,>(values: (T | undefined)[]) => (values.every((v) => v !== undefined && v === values[0]) ? values[0] : undefined)
+  const sport = one(b.legs.map((l) => l.sport))
+  const market = one(b.legs.map((l) => l.marketType))
+  return {
+    sport: sport ? sportName(sport) : b.legs.some((l) => !l.sport) ? 'Not recorded' : 'Several sports',
+    market: b.legs.length > 1 ? 'Several legs' : market ? (MARKET_LABEL[market] ?? titled(market)) : 'Not recorded',
+    bet_type: titled(b.betType),
+    odds: b.price ? band(decimalOf(b.price), ODDS_BANDS) : 'Not recorded',
+    stake: band((b.originalStake ?? b.stake).minor, STAKE_BANDS),
+    month: new Date(b.placedAt).toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone }),
+    timing: b.legs.some((l) => l.inPlay) ? 'In-play' : 'Pre-match',
+  }
+}
+
+const day = (iso: string, timeZone: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone })
+
+function parseDate(text: string | undefined, name: string): number | undefined {
+  if (!text) return undefined
+  const t = Date.parse(text)
+  if (!Number.isFinite(t)) throw new Bet365Error('NOT_FOUND', `Couldn't read "${text}" as a date for ${name}. Use YYYY-MM-DD.`)
+  return t
+}
+
+export const getBettingReview = defineTool({
+  name: 'get_betting_review',
+  title: 'Betting review',
+  description:
+    "A review of the customer's settled bets over a period (the last 12 months unless dates are given): how much was staked and returned and the net result, then the same figures by sport, market, bet type, odds, stake size, month and pre-match or in-play. It also gives the biggest win and loss, the longest run of losing bets, and how often the price taken beat the closing price where bet365 keeps it. It reports past bets only and does not suggest bets. For when the customer asks how their betting has gone or wants their history looked at.",
+  input: z.object({
+    from: z.string().max(30).optional().describe('Start date, YYYY-MM-DD. Default: 12 months ago'),
+    to: z.string().max(30).optional().describe('End date, YYYY-MM-DD. Default: now'),
+    sport: z.string().max(40).optional().describe('Only bets on this sport, as the customer said it'),
+  }),
+  output: z.object({ review: BettingReview }),
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  scope: 'bets:read',
+  widget: 'bets',
+  async run(args, ctx) {
+    const caller = requireCaller(ctx, 'bets:read')
+    const { account: accounts, betting } = ctx.providers
+    const account = await accounts.getAccount(caller)
+    const tz = timeZoneFor(account.jurisdiction)
+    const to = parseDate(args.to, 'to') ?? Date.now()
+    const from = parseDate(args.from, 'from') ?? to - 365 * DAY
+    if (from >= to) throw new Bet365Error('NOT_FOUND', 'The start date has to be before the end date.')
+    const sport = sportFromText(args.sport)
+
+    // Read the period a page at a time, newest first.
+    const bets: Bet[] = []
+    const seen = new Set<string>()
+    let after: { placedAt: string; betId: string } | undefined
+    let truncated = false
+    for (;;) {
+      const page = await betting.listBets(caller, { status: 'settled', limit: PAGE, from: new Date(from).toISOString(), to: new Date(to).toISOString(), sport, after })
+      // Counted once each, even if a bet365 page overlaps the one before it.
+      const fresh = page.filter((b) => !seen.has(b.betId))
+      for (const b of fresh) seen.add(b.betId)
+      bets.push(...fresh)
+      const last = page.at(-1)
+      if (page.length < PAGE || !last || !fresh.length) break
+      if (bets.length >= MAX_BETS) {
+        truncated = true
+        break
+      }
+      after = { placedAt: last.placedAt, betId: last.betId }
+    }
+    const openBets = (await betting.listBets(caller, { status: 'open', limit: 50 })).length
+
+    const m = (minor: number) => money(minor, account.currency)
+    const sum = (list: Bet[], f: (b: Bet) => number) => list.reduce((s, b) => s + f(b), 0)
+    const figures = (list: Bet[]) => {
+      const staked = sum(list, stakedOn)
+      const returned = sum(list, (b) => b.returned?.minor ?? 0)
+      return { bets: list.length, staked: m(staked), returned: m(returned), net: m(returned - staked), won: list.filter((b) => b.status === 'won').length, lost: list.filter((b) => b.status === 'lost').length }
+    }
+
+    const labelled = bets.map((b) => ({ bet: b, labels: labelsFor(b, tz) }))
+    const breakdown: z.infer<typeof Group>[] = []
+    for (const by of DIMENSIONS) {
+      const groups = new Map<string, Bet[]>()
+      for (const { bet, labels } of labelled) groups.set(labels[by], [...(groups.get(labels[by]) ?? []), bet])
+      const rows = [...groups].map(([label, list]) => ({ by, label, ...figures(list), first: Math.min(...list.map((b) => Date.parse(b.placedAt))) }))
+      // Months run in order; bands keep their natural order; everything else, most bets first.
+      const order = by === 'odds' ? ODDS_BANDS.map((b) => b[1]) : by === 'stake' ? STAKE_BANDS.map((b) => b[1]) : null
+      rows.sort((a, b) => (by === 'month' ? a.first - b.first : order ? order.indexOf(a.label) - order.indexOf(b.label) : b.bets - a.bets))
+      breakdown.push(...rows.map(({ first: _first, ...row }) => row))
+    }
+
+    const closingLegs = bets.flatMap((b) => b.legs).filter((l) => l.closingPrice)
+    const closingPrice = closingLegs.length
+      ? { legs: closingLegs.length, better: closingLegs.filter((l) => shorterThan(l.closingPrice!, l.price)).length, worse: closingLegs.filter((l) => shorterThan(l.price, l.closingPrice!)).length }
+      : undefined
+
+    const standout = (b: Bet | undefined) => (b ? { reference: b.reference, description: `${titled(b.betType)}: ${b.legs.map((l) => l.label).join(' + ')}${b.legs.length === 1 ? `, ${b.legs[0].eventName}` : ''}`, net: m(netOf(b)), placedAt: b.placedAt } : undefined)
+    const byNet = [...bets].sort((a, b) => netOf(b) - netOf(a))
+    const biggestWin = byNet[0] && netOf(byNet[0]) > 0 ? standout(byNet[0]) : undefined
+    const biggestLoss = byNet.at(-1) && netOf(byNet.at(-1)!) < 0 ? standout(byNet.at(-1)) : undefined
+    let run = 0
+    let longestLosingRun = 0
+    for (const b of [...bets].sort((a, b) => Date.parse(a.settledAt ?? a.placedAt) - Date.parse(b.settledAt ?? b.placedAt))) {
+      run = b.status === 'lost' ? run + 1 : 0
+      longestLosingRun = Math.max(longestLosingRun, run)
+    }
+
+    const totals = figures(bets)
+    const realStakes = bets.filter((b) => !b.bonusBetUsed)
+    const saferGamblingUrl = accounts.links(caller).saferGambling
+    const review: z.infer<typeof BettingReview> = {
+      from: new Date(from).toISOString(),
+      to: new Date(to).toISOString(),
+      ...totals,
+      void: bets.filter((b) => b.status === 'void').length,
+      cashedOut: bets.filter((b) => b.status === 'cashed_out').length,
+      averageStake: realStakes.length ? m(Math.round(totals.staked.minor / realStakes.length)) : undefined,
+      breakdown,
+      closingPrice,
+      biggestWin,
+      biggestLoss,
+      longestLosingRun,
+      openBets,
+      truncated,
+      saferGamblingUrl,
+    }
+
+    const period = `${day(review.from, tz)} to ${day(review.to, tz)}${sport ? `, ${sportName(sport)}` : ''}`
+    if (!bets.length) return ok({ review }, `No settled bets from ${period}.${openBets ? ` ${openBets} open bet${openBets === 1 ? '' : 's'}.` : ''}`)
+    const signed = (x: z.infer<typeof Money>) => (x.minor > 0 ? `+${x.display}` : x.display)
+    const lines = [
+      `Betting review, ${period}: ${review.bets} settled bets. Staked ${review.staked.display}, returned ${review.returned.display}, net result ${signed(review.net)}. Won ${review.won}, lost ${review.lost}, void ${review.void}, cashed out ${review.cashedOut}.${review.averageStake ? ` Average stake ${review.averageStake.display}.` : ''}`,
+      ...DIMENSIONS.map((by) => `${DIMENSION_LABEL[by]}: ` + breakdown.filter((g) => g.by === by).map((g) => `${g.label} ${g.bets} bets, net ${signed(g.net)} (won ${g.won}, lost ${g.lost})`).join('; ')),
+      closingPrice ? `Price taken against the closing price, ${closingPrice.legs} legs: better on ${closingPrice.better}, worse on ${closingPrice.worse}.` : '',
+      biggestWin ? `Biggest win: ${signed(biggestWin.net)} on ${biggestWin.reference} (${biggestWin.description}, ${day(biggestWin.placedAt, tz)}).` : '',
+      biggestLoss ? `Biggest loss: ${signed(biggestLoss.net)} on ${biggestLoss.reference} (${biggestLoss.description}, ${day(biggestLoss.placedAt, tz)}).` : '',
+      `Longest run of losing bets: ${longestLosingRun}.`,
+      openBets ? `${openBets} open bet${openBets === 1 ? ' is' : 's are'} not included.` : '',
+      truncated ? `The period holds more than ${MAX_BETS} bets; these figures cover the most recent ${bets.length}. Ask for a shorter period for exact totals.` : '',
+      `Limits, time-outs and other safer gambling tools: ${saferGamblingUrl}`,
+    ]
+    return ok({ review }, lines.filter(Boolean).join('\n'))
+  },
+})

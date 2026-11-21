@@ -23,6 +23,7 @@ export const ERROR_CODES = {
   BET_TYPE_NOT_SUPPORTED: 'That bet type is not available for these selections.',
   NOT_PRICED_BY_PROVIDER: 'This bet type is not priced by the connected odds service.',
   INVALID_COMBINATION: 'These selections cannot be combined in one bet.',
+  BET_REJECTED: 'bet365 did not accept this bet. Nothing was placed.',
   CONFIRMATION_REQUIRED: 'The customer has to confirm this before it happens.',
   CONFIRMATION_DECLINED: 'The customer did not confirm, so nothing was placed.',
   DUPLICATE_REQUEST: 'This request was already processed.',

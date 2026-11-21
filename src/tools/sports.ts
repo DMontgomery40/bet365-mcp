@@ -3,11 +3,12 @@
 // depends on the connected odds service.
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'
-import { decimalFromAmerican, decimalFromFractional, money, moneyFromMajor, parlayPrice, price, returnFor } from '../canonical/price'
+import { decimalOf, money, moneyFromMajor, parlayPrice, parlayReturn, parsePrice, returnFor } from '../canonical/price'
 import { Boost, Event, Market, Meeting, PricePoint, Race, SportSummary } from '../canonical/schemas'
 import { SPORT_CATALOG, sportFromText, sportName } from '../canonical/sports'
 import { norm } from '../lib/names'
 import { availabilityFor, defineTool, ok, type ToolContext } from './define'
+import { marketLine, selectionText } from './odds'
 
 const SportText = z.string().max(40).optional().describe('Any sport, as the customer said it: "soccer", "NFL", "horse racing", "the dogs", "darts", "F1"…')
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const
@@ -82,7 +83,7 @@ export const searchMarkets = defineTool({
       if (results.length >= (args.limit ?? 20)) break
     }
     const list = results.slice(0, args.limit ?? 20)
-    const text = list.length ? list.map((r) => `${r.event.name}: ${r.market.name}: ${r.market.selections.map((s) => `${s.name} ${s.price.american}`).join(', ')}`).join('\n') : `No markets matching "${args.query}" in the next events.`
+    const text = list.length ? list.map((r) => `${r.event.name} [${r.event.id}]: ${marketLine(r.market)}`).join('\n') : `No markets matching "${args.query}" in the next events.`
     return ok({ results: list }, text)
   },
 })
@@ -100,7 +101,7 @@ export const getFutures = defineTool({
     if (!odds.capabilities.futures || !odds.getFutures) throw new Bet365Error('NOT_PRICED_BY_PROVIDER', 'Futures are not available from the connected odds service.')
     const markets = await odds.getFutures({ sport: sportFromText(args.sport), text: args.query })
     const text = markets.length
-      ? markets.map((m) => `${m.name}${m.status !== 'open' ? ' (suspended)' : ''}: ${m.selections.slice(0, 8).map((s) => `${s.name} ${s.price.american}`).join(', ')}`).join('\n')
+      ? markets.map((m) => `${m.name}${m.status !== 'open' ? ' (suspended)' : ''}: ${m.selections.slice(0, 8).map(selectionText).join(', ')}${m.selections.length > 8 ? `, and ${m.selections.length - 8} more` : ''}`).join('\n')
       : 'No futures found.'
     return ok({ markets, priceRegion: odds.priceRegion }, text)
   },
@@ -139,7 +140,7 @@ export const getAlternateLines = defineTool({
   async run(args, ctx) {
     const markets = await ctx.providers.odds.getMarkets(args.eventId, { types: [args.type], includeAlternates: true })
     if (!markets.length) throw new Bet365Error('NOT_FOUND', 'No alternate lines for that event.')
-    return ok({ markets }, markets.map((m) => `${m.name} ${m.line}${m.isMainLine ? ' (main)' : ''}: ${m.selections.map((s) => `${s.name} ${s.price.american}`).join(', ')}`).join('\n'))
+    return ok({ markets }, markets.map((m) => marketLine(m, `${m.name} ${m.line}${m.isMainLine ? ' (main)' : ''}`)).join('\n'))
   },
 })
 
@@ -157,7 +158,7 @@ export const getBetBoosts = defineTool({
     const availability = await availabilityFor(ctx.caller, ctx.providers)
     if (ctx.caller && !availability.can.promotions) return ok({ boosts: [] }, `Boosts are not available through an assistant here. ${availability.reasons.join(' ')}`)
     const boosts = (await ctx.providers.promotions.listBoosts?.(ctx.caller, { sport: sportFromText(args.sport), eventId: args.eventId })) ?? []
-    return ok({ boosts }, boosts.length ? boosts.map((b) => `${b.label} (${b.eventName}): ${b.price.american} boosted to ${b.boostedPrice.american} [${b.id}]`).join('\n') : 'No boosts right now.')
+    return ok({ boosts }, boosts.length ? boosts.map((b) => `${b.label} (${b.eventName}): ${b.price.american} boosted to ${b.boostedPrice.american}. Boost [${b.id}], selection [${b.selectionId}]`).join('\n') : 'No boosts right now.')
   },
 })
 
@@ -192,7 +193,7 @@ export const getRacecard = defineTool({
   async run(args, ctx) {
     const race = await racing(ctx).getRace(args.raceId)
     if (!race) throw new Bet365Error('NOT_FOUND', 'No race with that id.')
-    return ok({ race }, `${race.startsAt.slice(11, 16)} ${race.course} ${race.name}${race.eachWay ? ` (each way ${race.eachWay.fraction} ${race.eachWay.places} places)` : ''}\n` + race.runners.map((r) => `${r.number}. ${r.name}${r.status === 'non_runner' ? ' (NR)' : ''} ${r.price?.fractional ?? 'SP'}${r.jockey ? `, ${r.jockey}` : ''}`).join('\n'))
+    return ok({ race }, `${race.startsAt.slice(11, 16)} ${race.course} ${race.name}${race.eachWay ? ` (each way ${race.eachWay.fraction} ${race.eachWay.places} places)` : ''}\n` + race.runners.map((r) => `${r.number}. ${r.name}${r.status === 'non_runner' ? ' (NR)' : ''} ${r.price?.fractional ?? 'SP'}${r.jockey ? `, ${r.jockey}` : ''} [${r.id}]`).join('\n'))
   },
 })
 
@@ -205,11 +206,9 @@ export const convertOdds = defineTool({
   annotations: { ...READ, openWorldHint: false },
   scope: null,
   async run(args) {
-    const t = args.odds.trim()
-    const d = /^\d+\/\d+$/.test(t) ? decimalFromFractional(t) : /^[+-]\d+$/.test(t) ? decimalFromAmerican(t) : Number(t)
-    if (!(d > 1)) throw new Bet365Error('NOT_FOUND', `Couldn't read "${args.odds}" as odds.`)
-    const p = price(d, /^\d+\/\d+$/.test(t) ? t : undefined)
-    const implied = Math.round((1 / p.decimal) * 1000) / 10
+    const p = parsePrice(args.odds)
+    if (!p) throw new Bet365Error('NOT_FOUND', `Couldn't read "${args.odds}" as odds.`)
+    const implied = Math.round((1 / decimalOf(p)) * 1000) / 10
     return ok({ american: p.american, decimal: p.decimal, fractional: p.fractional!, impliedProbability: implied }, `${p.american} = ${p.decimal} decimal = ${p.fractional} fractional, implied ${implied}%.`)
   },
 })
@@ -228,14 +227,14 @@ export const calculateReturns = defineTool({
   scope: null,
   async run(args) {
     const prices = args.odds.map((o) => {
-      const t = o.trim()
-      const d = /^\d+\/\d+$/.test(t) ? decimalFromFractional(t) : /^[+-]\d+$/.test(t) ? decimalFromAmerican(t) : Number(t)
-      if (!(d > 1)) throw new Bet365Error('NOT_FOUND', `Couldn't read "${o}" as odds.`)
-      return price(d)
+      const p = parsePrice(o)
+      if (!p) throw new Bet365Error('NOT_FOUND', `Couldn't read "${o}" as odds.`)
+      return p
     })
     const combined = prices.length === 1 ? prices[0] : parlayPrice(prices)
     const stake = moneyFromMajor(args.stake, args.currency ?? 'USD')
-    const ret = returnFor(stake, combined)
+    // Worked out from each leg's true price; the combined odds shown are rounded.
+    const ret = prices.length === 1 ? returnFor(stake, prices[0]) : parlayReturn(stake, prices)
     const profit = money(ret.minor - stake.minor, stake.currency)
     return ok({ combinedOdds: combined.american, decimal: combined.decimal, returns: ret.display!, profit: profit.display! }, `${stake.display} at ${combined.american}${prices.length > 1 ? ` (${prices.length}-leg parlay)` : ''} returns ${ret.display} (${profit.display} profit).`)
   },

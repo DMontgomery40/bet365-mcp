@@ -18,8 +18,11 @@ export const grok: PlatformProfile = {
   auth: 'required',
   // auth: 'http-401-per-tool',     // once grok.com is confirmed to handle per-tool 401s
 
-  // Grok renders no tool UI: text and markdown only.
+  // Text only for now. grok.com's release notes (2026-10-03) say connector apps now render in
+  // answers, which has not been tested with this server in a signed-in account: switch to
+  // 'mcp-apps' once it has.
   widgets: 'none',
+  // widgets: 'mcp-apps',
 
   // The xAI API has no approval step for MCP calls; the development page models one.
 

@@ -3,8 +3,9 @@
 // It never acts on GET: hosts and link scanners prefetch URLs. Only the Approve button's POST does.
 import { isBet365Error } from '../canonical/errors'
 import { PAGE_CSS } from '../auth/devServer'
-import { approve, decline, loadForConfirmation, type Pending } from './confirm'
-import { quoteState } from './quote'
+import { approve, decline, loadForConfirmation, type ApprovedKind, type Pending } from './confirm'
+import { outcomeOf, quoteState } from './quote'
+import { samePrice } from '../canonical/price'
 import { helplineFor } from '../jurisdiction'
 import { config, getProviders } from '../config'
 import { readDevBrowserId } from '../auth/devBrowser'
@@ -36,7 +37,8 @@ async function describe(p: Pending) {
   if (p.kind === 'bet') {
     // Prices as they are now, next to the quoted ones, so the customer approves what will be placed.
     const now = await getProviders().odds.resolveSelections(p.rec.quote.legs.map((l) => l.selectionId)).catch(() => new Map())
-    const moved = p.rec.quote.legs.filter((l) => now.get(l.selectionId) && now.get(l.selectionId)!.selection.price.decimal !== l.price.decimal)
+    // The same test approval uses, so the page never shows "unmoved" for a price that will be refused.
+    const moved = p.rec.quote.legs.filter((l) => now.get(l.selectionId) && !samePrice(now.get(l.selectionId)!.selection.price, l.price))
     const policy = p.rec.pending?.priceChange === 'accept_better' ? 'If a price has moved in your favour it is placed at the new price; if it has moved against you, nothing is placed.' : 'If any price has moved, nothing is placed.'
     const movedText = moved.length ? `<p class="bad">Prices have moved: ${moved.map((l) => `${esc(l.label)} now ${esc(now.get(l.selectionId)!.selection.price.american)} (quoted ${esc(l.price.american)})`).join('; ')}.</p>` : ''
     return { title: 'Approve your bet', body: slip(p.rec.quote) + movedText + `<p style="font-size:13px">${policy}</p>`, jurisdiction: p.rec.jurisdiction }
@@ -63,9 +65,11 @@ async function describe(p: Pending) {
   }
 }
 
-const done = (kind: Pending['kind'], bet: Bet) =>
+const done = (kind: ApprovedKind, bet: Bet) =>
   kind === 'edit'
     ? `<h1 class="ok">Bet edited</h1><p>New bet reference <strong>${esc(bet.reference)}</strong>, stake ${esc(bet.stake.display ?? '')}. You can go back to your assistant.</p>`
+    : kind === 'auto_cash_out'
+    ? `<h1 class="ok">${bet.autoCashOutAt ? 'Auto Cash Out set' : 'Auto Cash Out removed'}</h1><p>${bet.autoCashOutAt ? `bet365 cashes out bet <strong>${esc(bet.reference)}</strong> if its value reaches ${esc(bet.autoCashOutAt.display ?? '')}. Nothing has been cashed out now.` : `Bet <strong>${esc(bet.reference)}</strong> runs to the end unless you cash out.`}</p>`
     : kind === 'bet'
     ? `<h1 class="ok">Bet placed</h1><p>Reference <strong>${esc(bet.reference)}</strong>. You can go back to your assistant.</p>`
     : `<h1 class="ok">Cashed out</h1><p>${esc(bet.returned?.display ?? '')} to your balance. Reference <strong>${esc(bet.reference)}</strong>.</p>`
@@ -102,6 +106,7 @@ export async function confirmGet(id: string, token: string, request: Request) {
     if (pending.kind === 'bet') {
       const state = quoteState(pending.rec)
       if (state === 'placed') return page(`<h1 class="ok">Bet placed</h1>${d.body}<p>You can go back to your assistant.</p>`)
+      if (state === 'failed') return page(`<h1>Nothing to approve</h1><p>This bet could not be placed: ${esc(pending.rec.failure?.message ?? '')} Nothing was placed.</p>`)
       if (state !== 'pending_approval') return page(`<h1>Nothing to approve</h1><p>This bet is ${esc(state.replace(/_/g, ' '))}. Nothing was placed.</p>`)
     } else if (pending.req.status !== 'pending_approval') {
       return page(`<h1>Nothing to approve</h1><p>This ${pending.kind === 'edit' ? 'edit' : 'cash out'} is ${esc(pending.req.status.replace(/_/g, ' '))}.</p>`)
@@ -129,6 +134,11 @@ export async function confirmPost(id: string, request: Request) {
     return page(done(kind, bet))
   } catch (e) {
     const msg = isBet365Error(e) ? e.message : 'Something went wrong.'
-    return page(`<h1 class="bad">Not done</h1><p>${esc(msg)}</p><p>Nothing was placed. Ask your assistant to try again.</p>`, 400)
+    // Only a definite refusal lets us say nothing happened. After a timeout or a fault we don't
+    // know; and "already decided" (a second press of the button) says nothing about what the first did.
+    const { happened } = outcomeOf(e)
+    if (happened === 'decided') return page(`<h1>Already answered</h1><p>${esc(msg)}</p><p>Go back to your assistant, or check My Bets in bet365, to see what happened.</p>`, 409)
+    const after = happened === 'no' ? 'Nothing was placed or changed. Ask your assistant to try again.' : "We couldn't confirm what happened. Check My Bets in bet365 before trying again."
+    return page(`<h1 class="bad">Not done</h1><p>${esc(msg)}</p><p>${after}</p>`, 400)
   }
 }

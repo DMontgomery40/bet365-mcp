@@ -5,7 +5,7 @@ export const ODDS_TOOLS = [
 ] as const
 export const ACCOUNT_READ_TOOLS = [
   'get_balance', 'get_account_profile', 'get_assistant_allowance', 'get_transactions', 'get_activity_summary', 'get_location_status', 'set_odds_format',
-  'list_bets', 'list_pending_approvals', 'get_bet_status', 'get_cash_out_offer',
+  'list_bets', 'list_pending_approvals', 'get_bet_status', 'get_cash_out_offer', 'get_betting_review',
 ] as const
 export const SAFER_GAMBLING_TOOLS = ['get_safer_gambling_status', 'set_safer_gambling_limit', 'set_reality_check', 'get_self_exclusion_options', 'gambling_harm_support'] as const
 export const PROMOTION_TOOLS = ['get_bet_boosts', 'list_promotions', 'get_promotion_terms', 'list_bonus_bets', 'opt_in_promotion'] as const
