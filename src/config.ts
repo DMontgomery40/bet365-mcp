@@ -156,6 +156,9 @@ export function configProblems(): string[] {
   // everything but odds (src/jurisdiction) and fails the health check, never just goes missing.
   const overrides = overridesProblem()
   if (overrides) problems.push(overrides)
+  // Only when the dev feed is what serves odds here (tests swap their own provider in).
+  if (config.oddsProvider === 'dev-feed' && !env('ODDS_FEED_URL') && getProviders().odds instanceof DevFeedOdds)
+    problems.push('ODDS_FEED_URL is not set and BET365_ODDS_PROVIDER is dev-feed: every tool that needs odds answers that the odds feed is unavailable. See .env.example.')
   if (config.usingDevAuth && config.accountProvider === 'internal')
     problems.push('AUTH_ISSUER is not set and BET365_ACCOUNT_PROVIDER is internal: the development sign-in is switched off in front of real accounts, so nobody can sign in. Set AUTH_ISSUER to bet365\'s issuer.')
   return problems
@@ -208,7 +211,9 @@ let providers: Providers | null = null
 
 export function getProviders(): Providers {
   if (providers) return providers
-  const odds = config.oddsProvider === 'internal' ? new InternalOdds() : new DevFeedOdds(env('ODDS_FEED_URL') ?? missing('ODDS_FEED_URL'))
+  // Without ODDS_FEED_URL the dev feed is still built, and says it is unavailable when asked for
+  // odds, so the tools that need none (the calculators, harm support) keep working; health lists it.
+  const odds = config.oddsProvider === 'internal' ? new InternalOdds() : new DevFeedOdds(env('ODDS_FEED_URL') ?? '')
   providers =
     config.accountProvider === 'internal'
       ? { odds, account: new InternalAccounts(), betting: new InternalBetting(), promotions: new InternalPromotions(), saferGambling: new InternalSaferGambling(), location: new InternalLocation(), alerts: new InternalAlerts() }
@@ -219,8 +224,4 @@ export function getProviders(): Providers {
 /** Tests swap in their own providers. */
 export function setProviders(p: Providers | null) {
   providers = p
-}
-
-function missing(name: string): never {
-  throw new Error(`${name} is not set. See .env.example.`)
 }

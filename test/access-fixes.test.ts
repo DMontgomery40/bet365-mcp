@@ -2,7 +2,7 @@
 // the MCP client, and holds one rule from the access review.
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { EVERYTHING, FixtureOdds, PLATFORMS, call, connect, customer, install, providers, reset, sandbox, tokenFor } from './helpers'
+import { EVERYTHING, FixtureOdds, PLATFORMS, call, configProblems, connect, customer, install, providers, reset, sandbox, setProviders, tokenFor } from './helpers'
 import { price } from '../src/canonical/price'
 import type { Race } from '../src/canonical/schemas'
 
@@ -131,5 +131,28 @@ test('a rate-limit setting that does not read is a fault in the settings, and do
     }
   } finally {
     for (const [k, v] of [['RATE_LIMIT_READS_PER_MINUTE', before.reads], ['RATE_LIMIT_WRITES_PER_MINUTE', before.writes]] as const) v === undefined ? delete process.env[k] : (process.env[k] = v)
+  }
+})
+
+test('with no odds feed configured, health says so and tools that need no odds still answer', async () => {
+  const before = process.env.ODDS_FEED_URL
+  delete process.env.ODDS_FEED_URL
+  setProviders(null)
+  try {
+    assert.ok(configProblems().some((p) => p.includes('ODDS_FEED_URL')), 'the health check names the missing setting')
+    const c = await connect()
+    for (const [name, args] of [
+      ['calculate_returns', { stake: 10, odds: ['2.5'] }],
+      ['convert_odds', { odds: '6/4' }],
+      ['gambling_harm_support', {}],
+    ] as const) {
+      const r = await call(c, name, args)
+      assert.equal(r.isError, undefined, `${name}: ${r.content[0].text}`)
+    }
+    // A tool that needs prices says the odds service is unavailable, not that something unknown went wrong.
+    assert.match((await call(c, 'search_events', { query: 'Broncos' })).content[0].text, /^UPSTREAM_UNAVAILABLE: The odds feed/)
+  } finally {
+    if (before !== undefined) process.env.ODDS_FEED_URL = before
+    reset()
   }
 })

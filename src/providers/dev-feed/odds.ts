@@ -89,6 +89,7 @@ export class DevFeedOdds implements OddsProvider {
   constructor(private base: string, private fetcher: typeof fetch = fetch) {}
 
   private async get<T>(path: string): Promise<T> {
+    if (!this.base) throw new Bet365Error('UPSTREAM_UNAVAILABLE', 'The odds feed is not set up on this server (ODDS_FEED_URL).')
     const hit = this.cache.get(path)
     if (hit && Date.now() - hit.at < TTL_MS) return hit.data as T
     let res: Response
