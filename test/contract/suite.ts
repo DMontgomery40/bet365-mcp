@@ -802,8 +802,21 @@ export function providerContract(name: string, subject: ContractSubject): void {
         const bet = (await place(c, [a, b])).bet
         return { c, a, b, bet }
       }
-      const edit = (c: Caller, bet: Bet, remove: string, extra: { minValue?: Money; maxValue?: Money; idempotencyKey?: string } = {}) =>
-        p.betting.editBet!(c, { betId: bet.betId, removeSelectionIds: [remove], idempotencyKey: newKey(), ...extra })
+      /**
+       * What the server sends with an edit: the legs the customer approved keeping (at the prices
+       * and lines on the bet), and bounds wide enough not to matter unless a clause narrows one.
+       */
+      const editInput = (bet: Bet, remove: string, extra: { minValue?: Money; minReturn?: Money; maxValue?: Money; idempotencyKey?: string } = {}) => ({
+        betId: bet.betId,
+        removeSelectionIds: [remove],
+        keptLegs: bet.legs.filter((l) => l.selectionId !== remove).map((l) => ({ selectionId: l.selectionId, price: l.price, line: l.line })),
+        minValue: money(1, bet.stake.currency),
+        minReturn: money(1, bet.stake.currency),
+        maxValue: money(1_000_000_00, bet.stake.currency),
+        idempotencyKey: newKey(),
+        ...extra,
+      })
+      const edit = (c: Caller, bet: Bet, remove: string, extra: { minValue?: Money; minReturn?: Money; maxValue?: Money; idempotencyKey?: string } = {}) => p.betting.editBet!(c, editInput(bet, remove, extra))
 
       clause('edit.one-operation', 'editBet closes the bet at its value and stakes exactly that value on the kept legs, with no money in or out', ['editBet', 'parlay'], async () => {
         const { c, a, b, bet } = await parlay()
@@ -1285,7 +1298,7 @@ export function providerContract(name: string, subject: ContractSubject): void {
           assert.ok(isBet365Error(e), `getCashOutOffer threw ${String(e)}`)
         }
         await refused(() => p.betting.cashOut(d, { betId: bet.betId, offerId: offer.offerId, idempotencyKey: newKey() }), ['CASH_OUT_UNAVAILABLE', 'NOT_FOUND'], "cashing out another customer's bet")
-        if (p.betting.editBet) await refused(() => p.betting.editBet!(d, { betId: bet.betId, removeSelectionIds: [bet.legs[0].selectionId], idempotencyKey: newKey() }), ['NOT_FOUND', 'CASH_OUT_UNAVAILABLE', 'INVALID_COMBINATION'], "editing another customer's bet")
+        if (p.betting.editBet) await refused(() => p.betting.editBet!(d, { betId: bet.betId, removeSelectionIds: [bet.legs[0].selectionId], keptLegs: bet.legs.slice(1).map((l) => ({ selectionId: l.selectionId, price: l.price, line: l.line })), minValue: money(1, bet.stake.currency), minReturn: money(1, bet.stake.currency), maxValue: money(1_000_000_00, bet.stake.currency), idempotencyKey: newKey() }), ['NOT_FOUND', 'CASH_OUT_UNAVAILABLE', 'INVALID_COMBINATION'], "editing another customer's bet")
         assert.deepEqual([await cash(c), await cash(d), await stateOf(c, bet.betId)], [before.c, before.d, before.bet])
       })
 
