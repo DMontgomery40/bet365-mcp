@@ -12,18 +12,25 @@ function formatPrice(p: Price, fmt: OddsFormat): string {
 }
 
 function calcReturn(stake: number, p: Price): { ret: number; profit: number } {
-  let dec = p.decimal
+  const stakeMinor = BigInt(Math.round(stake * 100))
+  let n = BigInt(Math.round(p.decimal * 1e8))
+  let d = 100_000_000n
   if (p.exact === 'american') {
     const a = Number(p.american)
-    if (Number.isFinite(a) && Math.abs(a) >= 100) {
-      dec = a > 0 ? 1 + a / 100 : 1 + 100 / -a
+    if (Number.isInteger(a) && Math.abs(a) >= 100) {
+      n = a > 0 ? BigInt(a + 100) : BigInt(100 - a)
+      d = a > 0 ? 100n : BigInt(-a)
     }
   } else if (p.exact === 'fractional' && p.fractional) {
     const m = /^(\d+)\/(\d+)$/.exec(p.fractional)
-    if (m && Number(m[2]) > 0) dec = 1 + Number(m[1]) / Number(m[2])
+    if (m && BigInt(m[1]) > 0n && BigInt(m[2]) > 0n) {
+      n = BigInt(m[1]) + BigInt(m[2])
+      d = BigInt(m[2])
+    }
   }
-  const ret = Math.floor(stake * dec * 100) / 100
-  return { ret, profit: Math.max(0, Math.round((ret - stake) * 100) / 100) }
+  const retMinor = (stakeMinor * n) / d
+  const profitMinor = retMinor > stakeMinor ? retMinor - stakeMinor : 0n
+  return { ret: Number(retMinor) / 100, profit: Number(profitMinor) / 100 }
 }
 
 function currencySymbol(code: string): string {
@@ -366,16 +373,16 @@ export function CardClient({ initial, logoDataUri }: { initial: SiriResponse; lo
           margin-top: 10px;
           display: flex;
           align-items: center;
-          gap: 8px;
+          gap: 6px;
           flex-wrap: wrap;
         }
         .siri-stake-input {
-          width: 96px;
+          width: 74px;
           background: #0b1410;
           border: 1px solid #305546;
           border-radius: 9px;
           color: #fff;
-          padding: 7px 10px;
+          padding: 7px 9px;
           font-size: 15px;
           font-weight: 700;
         }
@@ -384,8 +391,8 @@ export function CardClient({ initial, logoDataUri }: { initial: SiriResponse; lo
           border: 1px solid #2d5948;
           border-radius: 999px;
           color: #d9f5ea;
-          padding: 6px 10px;
-          font-size: 12.5px;
+          padding: 6px 8px;
+          font-size: 12px;
           font-weight: 700;
           cursor: pointer;
         }
