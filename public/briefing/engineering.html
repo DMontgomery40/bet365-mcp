@@ -1586,6 +1586,10 @@ WWW-Authenticate: Bearer resource_metadata="https://&lt;host&gt;/.well-known/oau
   </table></div>
   <p class="small">The first two columns follow <code class="path">docs/wiring-guide.md</code>. <code>BET365_ODDS_PROVIDER</code> and <code>BET365_ACCOUNT_PROVIDER</code> select the implementation; <code>internal</code> before wiring gives <code>NOT_WIRED</code>.</p>
 
+  <h3 id="wiring-same-game-parlay-demo">Same-game parlay demo setup</h3>
+  <p>The default <code>dev-feed</code> can show the individual props and mark them <code>sameGameParlayEligible</code>. That flag applies to the individual market. A Bet Builder quote needs a combined price for the selected legs. With the default feed and sandbox betting provider, <code>quote_bet_slip</code> returns <code>BET_TYPE_NOT_SUPPORTED</code> before producing a quote for the slip widget. This is expected in the default demo setup.</p>
+  <p>For a demo that includes the slip, use a synthetic sandbox account and supply a test-only combined pricer through <code>OddsProvider.priceSameGameParlay</code>. The examples in <code class="path">test/pricing.test.ts</code> show how to inject that pricer or use a signed-in <code>BettingProvider.priceSlip</code> implementation whose provider advertises <code>same_game_parlay</code>. Check for a combined price and <code>quoteId</code>, then verify the slip card in the target host. The live integration needs an authoritative combined price from bet365.</p>
+
   <h3 id="wiring-order">An order to wire them in, from the code's dependencies</h3>
   <ol>
     <li><b>Token verification</b> (<code class="path">src/auth/verify.ts</code>). With <code>AUTH_ISSUER</code> set nothing signed-in works until it exists, and with real accounts the development sign-in is off.</li>
