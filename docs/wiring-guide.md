@@ -24,6 +24,12 @@ bet365 service:
 `BET365_ODDS_PROVIDER` and `BET365_ACCOUNT_PROVIDER` select implementations; selecting `internal`
 before wiring them produces `NOT_WIRED` errors.
 
+### Same-game parlay demo setup
+
+The default `dev-feed` can show the individual props and mark them `sameGameParlayEligible`. That flag applies to the individual market. A Bet Builder quote needs a combined price for the selected legs. With the default feed and sandbox betting provider, `quote_bet_slip` returns `BET_TYPE_NOT_SUPPORTED` before producing a quote for the slip widget. This is expected in the default demo setup.
+
+For a demo that includes the slip, use a synthetic sandbox account and supply a test-only combined pricer through `OddsProvider.priceSameGameParlay`. [The pricing test](../test/pricing.test.ts) shows how to inject the pricer and check that the combined price is used again at approval. The signed-in slip-service path also works with a test `BettingProvider.priceSlip` when that provider advertises `same_game_parlay`. In either setup, check that `quote_bet_slip` returns a combined price and a `quoteId`, then verify that the target host renders the slip card. The live integration needs an authoritative combined price from bet365.
+
 ## 2. Map responses with the canonical table
 
 Every canonical field is listed in the field table: the website's Canonical fields section, generated from
