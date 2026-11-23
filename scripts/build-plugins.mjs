@@ -5,7 +5,7 @@
 // so the workflow rules ship as skills, in each host's own package format, next to the connector.
 // docs/plugins.md explains the formats and how to install a package privately.
 //
-//   node scripts/build-plugins.mjs                  write platform-packages/<pkg>/plugin/
+//   node scripts/build-plugins.mjs                  write platform-packages/<pkg>/{plugin,extension}/
 //   node scripts/build-plugins.mjs --check          write nothing; exit 1 if those folders are out of date
 //   node scripts/build-plugins.mjs --origin https://host --out scratch/plugins --zip
 //                                                   build against another deployment, somewhere else,
@@ -29,19 +29,27 @@ export const AUTHOR = 'bet365'
 /** The team's status wording. Every manifest description starts with it. */
 export const STATUS = 'Internal prototype with synthetic accounts, not registered with any directory.'
 export const SUMMARY = `${STATUS} Connects an AI assistant to bet365: fixtures and live scores with bet365's card beside the answer, odds, bet slips, bets the customer approves on bet365, cash out, a betting review, alerts, the account and safer gambling tools.`
+const CLI_SUMMARY = `${STATUS} Connects Gemini CLI to bet365: fixtures, live scores and main lines, odds, bet slips, bets the customer approves on bet365, cash out, a betting review, alerts, the account and safer gambling tools.`
 
 /** The skill ChatGPT runs when someone chooses setup after installing. */
 const ONBOARDING_SKILL = 'bet365-getting-started'
 const ICON = 'bet365-icon-512.png'
+/** Neutral starter prompts shared by ChatGPT (`defaultPrompt`) and Antigravity (`suggestedPrompts`). */
+const STARTER_PROMPTS = ['Who plays in the Premier League this weekend?', 'How have my bets gone this year?', 'What can I do with bet365 here?']
+/** Core sports tools marked eager in Antigravity's `mcp_config.json`, matching Claude Code's `anthropic/alwaysLoad`. */
+const CORE_SPORTS_TOOLS = ['sports_lookup', 'search_events', 'get_live_scores', 'get_event_markets', 'get_player_props']
 
 export const AGENT_PLUGIN_SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json'
 export const AGENT_MCP_SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json'
+export const ANTIGRAVITY_PLUGIN_SCHEMA = 'https://antigravity.google/schemas/v1/plugin.json'
 
-/** One entry per host: which platform package it belongs to and which builder writes its files. */
+/** One entry per generated package: which platform package it belongs to, its subfolder, and its builder. */
 export const HOSTS = [
   { id: 'claude', pkg: 'mcp-claude', build: claudeFiles },
   { id: 'chatgpt', pkg: 'mcp-openai', build: chatgptFiles },
   { id: 'grok', pkg: 'mcp-grok', build: grokFiles },
+  { id: 'gemini', pkg: 'mcp-gemini', build: geminiFiles },
+  { id: 'gemini-cli', pkg: 'mcp-gemini', subdir: 'extension', build: geminiCliFiles },
 ]
 
 // ── Skills ───────────────────────────────────────────────────────────────────────────────────
@@ -234,7 +242,7 @@ function chatgptFiles({ url, origin, version, skills, icon }) {
               "Turn off bet365's cards on sports answers when the customer asks",
             ],
             websiteURL: `${origin}/`,
-            defaultPrompt: ['Who plays in the Premier League this weekend?', 'How have my bets gone this year?', 'What can I do with bet365 here?'],
+            defaultPrompt: STARTER_PROMPTS,
             logo: `./assets/${ICON}`,
           },
         },
@@ -260,6 +268,79 @@ function grokFiles({ url, version, skills }) {
   return files
 }
 
+/**
+ * Google Antigravity (App, IDE, IDE extensions and `agy` CLI): `plugin.json` using Antigravity's
+ * own schema, `mcp_config.json` with Streamable HTTP `url` and eager loading on the core sports
+ * tools (Antigravity lazy-loads MCP tools by default), `assets/`, `README.md` and `skills/`.
+ * Kept free of `gemini-extension.json` and `mcp.json` so `agy plugin validate --strict` emits no
+ * multi-tool warnings.
+ */
+function geminiFiles({ url, origin, version, skills, icon }) {
+  const files = new Map()
+  files.set(
+    'plugin.json',
+    json({
+      $schema: ANTIGRAVITY_PLUGIN_SCHEMA,
+      name: PLUGIN_NAME,
+      displayName: DISPLAY_NAME,
+      version,
+      description: SUMMARY,
+      logo: `assets/${ICON}`,
+      suggestedPrompts: STARTER_PROMPTS,
+      author: { name: AUTHOR },
+      homepage: `${origin}/`,
+      keywords: ['sports', 'scores', 'odds', 'bet365'],
+    }),
+  )
+  const tools = Object.fromEntries(CORE_SPORTS_TOOLS.map((name) => [name, { eager: true }]))
+  files.set('mcp_config.json', json({ mcpServers: { [PLUGIN_NAME]: { url, tools } } }))
+  addSkills(files, skills)
+  files.set(`assets/${ICON}`, icon)
+  const readme = [
+    `# ${DISPLAY_NAME}`,
+    '',
+    STATUS,
+    '',
+    `This plugin pairs the bet365 connector with ${skills.length} skills for Google Antigravity. The connector gives the agent the bet365 tools (with the core sports tools loaded eagerly and the rest loaded on demand). The skills tell the agent how to use them: how a bet goes from a priced slip to the customer's approval on bet365, what each refusal means, and what the agent must never do, such as suggesting a bet or saying one is likely to win.`,
+    '',
+    '## Skills',
+    '',
+    ...skills.map((s) => `- \`${s.name}\`: ${firstSentence(s.description)}`),
+    '',
+    '## Connector',
+    '',
+    `\`mcp_config.json\` points at \`${url}\` over Streamable HTTP. Sign-in uses standard OAuth 2.1 discovery (CIMD or DCR) on the server's own sign-in page. The package holds no keys or tokens.`,
+    '',
+    '## Source',
+    '',
+    'Generated by `npm run plugins` from `skills/` in the core repository. Edit the skills there, not here.',
+    '',
+  ]
+  files.set('README.md', Buffer.from(readme.join('\n')))
+  return files
+}
+
+/**
+ * Gemini CLI extension (`gemini-extension.json` + `skills/`): uses `url` + `type: 'http'` for
+ * Streamable HTTP (replacing deprecated `httpUrl`) with `oauth: { enabled: true }` so Gemini CLI
+ * lists the server under `/mcp auth` while still connecting anonymously for sports and odds tools.
+ * Validated locally with `gemini extensions validate`.
+ */
+function geminiCliFiles({ url, version, skills }) {
+  const files = new Map()
+  files.set(
+    'gemini-extension.json',
+    json({
+      name: PLUGIN_NAME,
+      version,
+      description: CLI_SUMMARY,
+      mcpServers: { [PLUGIN_NAME]: { url, type: 'http', oauth: { enabled: true } } },
+    }),
+  )
+  addSkills(files, skills)
+  return files
+}
+
 // ── Generate, write, compare ─────────────────────────────────────────────────────────────────
 
 /**
@@ -281,7 +362,8 @@ export async function generatePlugins({ root = REPO_ROOT, origin, hosts } = {}) 
     const url = hostOrigin + profile.route
     const icon = await readFile(path.join(pkgDir, 'assets', ICON))
     const files = host.build({ url, origin: hostOrigin, version, skills, icon })
-    packages.push({ host: host.id, pkg: host.pkg, dir: `${host.pkg}/plugin`, url, zipName: `${PLUGIN_NAME}-${host.id}.zip`, files: new Map([...files].sort(([a], [b]) => (a < b ? -1 : 1))) })
+    const dir = `${host.pkg}/${host.subdir ?? 'plugin'}`
+    packages.push({ host: host.id, pkg: host.pkg, dir, url, zipName: `${PLUGIN_NAME}-${host.id}.zip`, files: new Map([...files].sort(([a], [b]) => (a < b ? -1 : 1))) })
   }
   return packages
 }

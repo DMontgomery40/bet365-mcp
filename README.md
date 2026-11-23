@@ -1,6 +1,6 @@
 # bet365 MCP
 
-Prototype [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28) server for Claude, ChatGPT and Grok. Its tools and canonical models cover:
+Prototype [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28) server for Claude, ChatGPT, Grok and Gemini. Its tools and canonical models cover:
 
 - every bet365 sport (soccer, racing, greyhounds, tennis, cricket, darts, esports...), pre-match and in-play odds, live scores, player props, alternate lines, futures, price history, market search and racecards;
 - bet slips: singles, parlays, same game parlays, round robins, teasers and system bets, with pending approvals, Edit Bet and Auto Cash Out;
@@ -25,10 +25,10 @@ The development sandbox demonstrates these flows with synthetic accounts. There 
 | `src/sportsCards.ts` | When the sports card carries bet365's markets and when they are left off, the customer's switch to stop the cards, and the quiet period after `gambling_harm_support` |
 | `src/suggestions.ts` | The rules for the occasional offers on hosts without cards: a betting review, and a team-news check (off unless bet365 allows it per customer) |
 | `src/jurisdiction/` | Research matrix and explicit reviewed overrides required for internal wagering, cash out and promotions. Viewing odds is withheld only where graded "no" (three jurisdictions in the research); "unclear" shows prices, while betting, cash out, promotions and the account still need "yes" or "likely" |
-| `src/platforms/` | One profile per AI platform (Claude, ChatGPT, Grok, generic), each served at its own endpoint with its own server instructions, description form and card setting, with alternatives kept as commented-out options |
+| `src/platforms/` | One profile per AI platform (Claude, ChatGPT, Grok, Gemini, generic), each served at its own endpoint with its own auth style, vendor metadata and card setting, with alternatives kept as commented-out options |
 | `src/auth/` | Development authorization server; external issuer verification is not implemented |
 | `widgets/` | MCP Apps cards with an embedded logo and no network asset requests |
-| `app/` | Prototype website and HTTP routes (`/mcp`, `/mcp/{claude,chatgpt,grok}`, OAuth, development approval pages) |
+| `app/` | Prototype website and HTTP routes (`/mcp`, `/mcp/{claude,chatgpt,grok,gemini}`, OAuth, development approval pages) |
 | `docs/` | The wiring guide and the research behind every decision |
 
 ## Two guides
@@ -42,10 +42,11 @@ Both are single self-contained HTML files (no network requests), served by the s
 
 | Path | For | Cards | Tools listed | Notes |
 |---|---|---|---|---|
-| `/mcp` | Any MCP host | Follows the client: cards when it declares MCP Apps or sends no capabilities | 46 with cards, 47 without | Development sign-in prompted per tool (HTTP 401) |
-| `/mcp/claude` | Claude | Follows the client: the hosted apps get cards; Claude Code, which declares no MCP Apps, gets text | 46 with cards, 47 without | Directory acceptance is unverified |
-| `/mcp/chatgpt` | ChatGPT | Always | 46 | Current OpenAI policies prohibit real-money gambling without an explicit exception |
-| `/mcp/grok` | Grok | Text unless the client declares MCP Apps (Grok Bot may); grok.com card rendering is not documented | 47 without cards, 46 with | Sign-in first |
+| `/mcp` | Any MCP host | Follows the client: cards when it declares MCP Apps or sends no capabilities | 41 with cards, 42 without | Development sign-in prompted per tool (HTTP 401) |
+| `/mcp/claude` | Claude | Follows the client: the hosted apps get cards; Claude Code, which declares no MCP Apps, gets text | 41 with cards, 42 without | Directory acceptance is unverified |
+| `/mcp/chatgpt` | ChatGPT | Always | 41 | Current OpenAI policies prohibit real-money gambling without an explicit exception |
+| `/mcp/grok` | Grok | Text unless the client declares MCP Apps (Grok Bot may); grok.com card rendering is not documented | 42 without cards, 41 with | Sign-in first |
+| `/mcp/gemini` | Gemini & Antigravity | Follows the client: cards on Connected Apps (Gemini/Search), Antigravity App, and 2025-era clients (including Gemini CLI `0.67.0`, which gets main lines in text via `cardsByDefault`); pure text only for 2026-07-28 clients omitting MCP Apps | 41 with cards, 42 without | HTTP 401 per tool; Connected Apps Policy requires age-gating/verification for gambling and `data:` in widget CSP |
 
 How each lab is served a sports question, and what is not known about each, is in `docs/per-lab.md`, section 17.
 
@@ -78,11 +79,11 @@ Logo sizes and the approved-asset access gap are recorded in [docs/brand-assets.
 
 All of it is in `docs/research/`, with sources, checked 20 November 2026:
 
-- `openai.md`, `anthropic.md`, `xai.md`: platform rules, widget runtimes and auth.
+- `openai.md`, `anthropic.md`, `xai.md` (20 November 2026) and `google.md` (23 November 2026): platform rules, widget runtimes and auth.
 - `mcp-protocol.md` (checked 21 November 2026): the parts of the MCP specification, its extensions and the SDK that this server uses, each with the exact quote and link. The code comments point at the same pages. Start here if MCP is new to you.
 - `plugin-formats.md` (checked 21 November 2026): the plugin and skill package format of each host.
 - `tool-descriptions.md` and `tool-selection-evidence.md` (21 November 2026): what each lab says about tool names, descriptions and server instructions, what their directories refuse, and what published tests show actually changes whether a model picks a tool. `test/triggering/` turns their evaluation design into an offline, per-lab proxy test.
-- `../per-lab.md`: Claude, ChatGPT and Grok side by side, with what this server does about each difference. Keep it current when a lab changes something.
+- `../per-lab.md`: Claude, ChatGPT, Grok and Gemini side by side, with what this server does about each difference. Keep it current when a lab changes something.
 - `legal.md` and `jurisdictions.json`: where an assistant may do what. This is not legal advice.
 - `bet365-public.md` and `bet365-fields.json`: public field research; the curated table in `src/canonical/fieldRows.ts` supersedes guesses where internal evidence exists.
 - `operators-and-agent-wallets.md`: other operators' AI connectors, and agent-wallet designs such as Robinhood's.

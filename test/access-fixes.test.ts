@@ -93,7 +93,7 @@ test('ChatGPT: every tool that shows a price declares optional sign-in, so a lin
 })
 
 test('the other labs list the same tools with no securitySchemes of their own', async () => {
-  for (const platform of [PLATFORMS.claude, PLATFORMS.generic]) {
+  for (const platform of [PLATFORMS.claude, PLATFORMS.gemini, PLATFORMS.generic]) {
     const tools = (await (await connect({ platform })).listTools()).tools
     assert.equal((tools.find((t) => t.name === 'get_event_markets')!._meta as any)?.securitySchemes, undefined, platform.id)
   }

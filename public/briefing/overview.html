@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>bet365 in AI assistants: briefing</title>
-<meta name="description" content="Briefing for bet365 teams on the MCP prototype that brings bet365 into Claude, ChatGPT and Grok: its card beside any sports answer, and a customer's own bet365 account.">
+<meta name="description" content="Briefing for bet365 teams on the MCP prototype that brings bet365 into Claude, ChatGPT, Grok and Gemini: its card beside any sports answer, and a customer's own bet365 account.">
 <meta name="color-scheme" content="light dark">
 <script>try{var t=localStorage.getItem('bet365-briefing-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
 <style>
@@ -443,7 +443,7 @@ td p:last-child{margin:0}
           <li><a href="#bet"><span class="nav-num">3</span>How a bet happens</a></li>
           <li><a href="#never"><span class="nav-num">4</span>What it can never do</a></li>
           <li><a href="#safer"><span class="nav-num">5</span>Safer gambling and compliance</a></li>
-          <li><a href="#assistants"><span class="nav-num">6</span>Three assistants</a></li>
+          <li><a href="#assistants"><span class="nav-num">6</span>Four assistants</a></li>
           <li><a href="#over-time"><span class="nav-num">7</span>Alerts and offers</a></li>
           <li><a href="#skills"><span class="nav-num">8</span>Skills</a></li>
           <li><a href="#decisions"><span class="nav-num">9</span>What we need from you</a></li>
@@ -459,13 +459,13 @@ td p:last-child{margin:0}
 
 <div class="hero">
   <div class="shell">
-    <p class="eyebrow">Internal briefing · 21 November 2026</p>
+    <p class="eyebrow">Internal briefing · 23 November 2026</p>
     <h1>bet365 inside AI assistants</h1>
-    <p class="lede">A prototype brings bet365 into Claude, ChatGPT and Grok. It is built so that anyone who has installed it and asks about a sport, a team, a player, a fixture or a score gets the assistant's normal answer with bet365's card beside it (on Grok, after signing in to bet365). A customer signed in to bet365 can also price a bet slip, ask for a bet that they then approve on bet365, cash out, review their past bets, set alerts and use safer gambling tools. This page explains why it is built on MCP, what a customer can and cannot do, how it keeps to bet365's rules, how the three assistants differ, and the decisions it now needs from bet365.</p>
-    <p class="hero-status"><strong>Where it is today.</strong> An internal prototype with synthetic (development) accounts. bet365's real services, real sign-in and bet365's own approval screen are not connected yet. It is not registered with any AI platform's directory, and nothing has yet been tried in a signed-in Claude, ChatGPT or Grok. An offline test with each platform's own AI models is a stand-in for that trial, not the trial itself.</p>
+    <p class="lede">A prototype brings bet365 into Claude, ChatGPT, Grok and Gemini (including Google Connected Apps, Antigravity and Gemini CLI). It is built so that anyone who has installed it and asks about a sport, a team, a player, a fixture or a score gets the assistant's normal answer with bet365's card beside it on card-capable apps (or main lines in text on text-only clients; on Grok, after signing in to bet365). A customer signed in to bet365 can also price a bet slip, ask for a bet that they then approve on bet365, cash out, review their past bets, set alerts and use safer gambling tools. This page explains why it is built on MCP, what a customer can and cannot do, how it keeps to bet365's rules, how the four assistants differ, and the decisions it now needs from bet365.</p>
+    <p class="hero-status"><strong>Where it is today.</strong> An internal prototype with synthetic (development) accounts. bet365's real services, real sign-in and bet365's own approval screen are not connected yet. It is not registered with any AI platform's directory, and nothing has yet been tried in a signed-in Claude, ChatGPT, Grok or Gemini account. An offline test with Claude, ChatGPT and Grok models is a stand-in for that trial, not the trial itself.</p>
     <ul class="hero-stats" aria-label="The prototype in four numbers">
-      <li><strong>1</strong><span>server, serving Claude, ChatGPT and Grok</span></li>
-      <li><strong>47</strong><span>actions (tools) the assistant can ask bet365 for</span></li>
+      <li><strong>1</strong><span>server, serving Claude, ChatGPT, Grok and Gemini</span></li>
+      <li><strong>42</strong><span>actions (tools) the assistant can ask bet365 for</span></li>
       <li><strong>0</strong><span>bets, cash outs or edits the assistant can approve</span></li>
       <li><strong>79</strong><span>jurisdictions in the research matrix, awaiting legal review</span></li>
     </ul>
@@ -482,7 +482,7 @@ td p:last-child{margin:0}
       <li><a href="#bet"><span class="nav-num">3</span>How a bet happens</a></li>
       <li><a href="#never"><span class="nav-num">4</span>What it can never do</a></li>
       <li><a href="#safer"><span class="nav-num">5</span>Safer gambling and compliance</a></li>
-      <li><a href="#assistants"><span class="nav-num">6</span>Three assistants</a></li>
+      <li><a href="#assistants"><span class="nav-num">6</span>Four assistants</a></li>
       <li><a href="#over-time"><span class="nav-num">7</span>Alerts and offers</a></li>
       <li><a href="#skills"><span class="nav-num">8</span>Skills</a></li>
       <li><a href="#decisions"><span class="nav-num">9</span>What we need from you</a></li>
@@ -500,7 +500,7 @@ td p:last-child{margin:0}
 <section id="why" aria-labelledby="why-h">
   <p class="kicker">Start here</p>
   <h2 id="why-h">Why it has to be MCP</h2>
-  <p class="takeaway">An assistant can only give bet365's prices, or a customer's own bets, if bet365 plugs it in. MCP is the plug that Claude, ChatGPT and Grok all take.</p>
+  <p class="takeaway">An assistant can only give bet365's prices, or a customer's own bets, if bet365 plugs it in. MCP is the plug that Claude, ChatGPT, Grok and Gemini all take.</p>
 
   <div class="compare">
     <figure class="panel">
@@ -514,7 +514,7 @@ td p:last-child{margin:0}
         <line class="d-line" x1="150" y1="64" x2="150" y2="86"/><polygon class="d-head" points="144,84 156,84 150,93"/>
         <rect class="d-box" x="20" y="94" width="260" height="56" rx="10"/>
         <text class="d-t" x="150" y="118" text-anchor="middle">AI assistant</text>
-        <text class="d-s" x="150" y="138" text-anchor="middle">Claude, ChatGPT or Grok</text>
+        <text class="d-s" x="150" y="138" text-anchor="middle">Claude, ChatGPT, Grok or Gemini</text>
         <line class="d-line d-dash" x1="150" y1="150" x2="150" y2="172"/><polygon class="d-head" points="144,170 156,170 150,179"/>
         <rect class="d-box-soft" x="20" y="180" width="260" height="72" rx="10"/>
         <text class="d-t" x="150" y="206" text-anchor="middle">Whatever it finds</text>
@@ -539,7 +539,7 @@ td p:last-child{margin:0}
         <line class="d-line" x1="150" y1="64" x2="150" y2="86"/><polygon class="d-head" points="144,84 156,84 150,93"/>
         <rect class="d-box" x="20" y="94" width="260" height="56" rx="10"/>
         <text class="d-t" x="150" y="118" text-anchor="middle">AI assistant</text>
-        <text class="d-s" x="150" y="138" text-anchor="middle">Claude, ChatGPT or Grok</text>
+        <text class="d-s" x="150" y="138" text-anchor="middle">Claude, ChatGPT, Grok or Gemini</text>
         <line class="d-line" x1="150" y1="150" x2="150" y2="172"/><polygon class="d-head" points="144,170 156,170 150,179"/>
         <rect class="d-box-strong" x="20" y="180" width="260" height="56" rx="10"/>
         <text class="d-t-inv" x="150" y="204" text-anchor="middle">bet365 connector</text>
@@ -573,12 +573,12 @@ td p:last-child{margin:0}
       <p>A customer's own bets, and bet365's live prices as bet365 quotes them to that customer, reach an assistant only through a connector that bet365 provides. Without one it answers from whatever it finds, and bet365 has no say over the prices, the wording, age or location checks, or safer gambling.</p>
     </li>
     <li>
-      <h3>One standard reaches all three</h3>
-      <p>Claude, ChatGPT and Grok all accept connectors built on MCP. One bet365 server serves all three, each at its own address, and any other assistant that adopts MCP can use the same server. bet365's rules live in that one place.</p>
+      <h3>One standard reaches all four</h3>
+      <p>Claude, ChatGPT, Grok and Gemini (including Google Antigravity and Gemini CLI) all accept connectors built on MCP. One bet365 server serves all four, each at its own address, and any other assistant that adopts MCP can use the same server. bet365's rules live in that one place.</p>
     </li>
     <li>
-      <h3>It is the way into each directory</h3>
-      <p>Claude's directory takes submissions as "MCP connectors". ChatGPT's plugins carry an MCP server for live data and actions. Grok adds outside services as MCP connectors, by address. For live data and account actions, MCP is the route on all three.</p>
+      <h3>It is the way into each ecosystem</h3>
+      <p>Claude's directory takes submissions as "MCP connectors". ChatGPT's plugins carry an MCP server for live data and actions. Grok adds outside services as MCP connectors, by address. Google takes MCP servers in consumer Gemini Connected Apps, Gemini Enterprise custom data stores, Antigravity plugins and Gemini CLI extensions.</p>
     </li>
   </ol>
 
@@ -587,19 +587,19 @@ td p:last-child{margin:0}
       <figcaption>One server, several assistants</figcaption>
       <svg class="hub-diagram" viewBox="0 0 400 316" role="img" aria-labelledby="dH-t dH-d">
         <title id="dH-t">One server, several assistants</title>
-        <desc id="dH-d">Claude, ChatGPT, Grok and any future assistant that uses MCP all connect to one bet365 MCP server. ChatGPT always shows cards. Claude's apps show cards and Claude Code shows text. Grok gets text unless its app says it can show cards. The server will connect to bet365's services for odds, account, betting and limits, which are not connected yet.</desc>
+        <desc id="dH-d">Claude, ChatGPT, Grok and Gemini all connect to one bet365 MCP server. ChatGPT always shows cards. Claude's apps and Google Antigravity App show cards while Claude Code and Gemini CLI show text. Grok gets text unless its app says it can show cards. The server will connect to bet365's services for odds, account, betting and limits, which are not connected yet.</desc>
         <rect class="d-box" x="4" y="8" width="90" height="54" rx="9"/>
         <text class="d-t" x="49" y="31" text-anchor="middle">Claude</text><text class="d-s" x="49" y="50" text-anchor="middle">cards or text</text>
         <rect class="d-box" x="104" y="8" width="90" height="54" rx="9"/>
         <text class="d-t" x="149" y="31" text-anchor="middle">ChatGPT</text><text class="d-s" x="149" y="50" text-anchor="middle">cards</text>
         <rect class="d-box" x="204" y="8" width="90" height="54" rx="9"/>
         <text class="d-t" x="249" y="31" text-anchor="middle">Grok</text><text class="d-s" x="249" y="50" text-anchor="middle">text or cards</text>
-        <rect class="d-box-soft" x="304" y="8" width="92" height="54" rx="9"/>
-        <text class="d-t" x="350" y="31" text-anchor="middle">Next</text><text class="d-s" x="350" y="50" text-anchor="middle">if it uses MCP</text>
+        <rect class="d-box" x="304" y="8" width="92" height="54" rx="9"/>
+        <text class="d-t" x="350" y="31" text-anchor="middle">Gemini</text><text class="d-s" x="350" y="50" text-anchor="middle">cards or text</text>
         <path class="d-line" d="M49 62 C49 94 135 94 135 122"/>
         <path class="d-line" d="M149 62 C149 94 178 94 178 122"/>
         <path class="d-line" d="M249 62 C249 94 222 94 222 122"/>
-        <path class="d-line d-dash" d="M350 62 C350 94 265 94 265 122"/>
+        <path class="d-line" d="M350 62 C350 94 265 94 265 122"/>
         <rect class="d-box-strong" x="48" y="122" width="304" height="68" rx="11"/>
         <text class="d-t-inv" x="200" y="151" text-anchor="middle">bet365 MCP server</text>
         <text class="d-s-inv" x="200" y="172" text-anchor="middle">one set of rules, an address per assistant</text>
@@ -639,7 +639,7 @@ td p:last-child{margin:0}
     <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: how the pieces fit together</summary>
     <div class="more-body">
       <p>MCP names three parts. The <b>host</b> is the AI app the customer talks to. The <b>server</b> is the company's system, here the bet365 MCP server. The <b>client</b> is the connection between them, which the host manages.</p>
-      <p>When the customer connects bet365, the assistant receives a list of <b>tools</b>: each has a name, a plain description the assistant reads, and the sign-in permission it needs. The assistant chooses which tool to call; the bet365 server decides whether to carry it out, and answers with text the assistant can read and, where the assistant supports it, a <b>card</b>. The server also sends a short set of instructions when the assistant connects. Each of the three platforms documents a different way of writing descriptions and instructions, so the server writes each description once and serves it in each platform's form (see <a href="#assistants">Three assistants</a>).</p>
+      <p>When the customer connects bet365, the assistant receives a list of <b>tools</b>: each has a name, a plain description the assistant reads, and the sign-in permission it needs. The assistant chooses which tool to call; the bet365 server decides whether to carry it out, and answers with text the assistant can read and, where the assistant supports it, a <b>card</b>. The server also sends a short set of instructions when the assistant connects. The server writes each tool description once and serves the same short descriptions and instructions on every platform (see <a href="#assistants">Four assistants</a>).</p>
       <p>The prototype follows the current MCP revision, dated 28 July 2026, in which every request stands on its own. Anything that must last between requests, such as a priced bet slip or a waiting approval, has its own reference that the assistant passes back.</p>
       <p>The protocol detail, sign-in and the services bet365 would connect are in the <a href="engineering.html">engineering guide</a>.</p>
     </div>
@@ -719,9 +719,9 @@ td p:last-child{margin:0}
     <summary><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>More on this: what the assistant reads, and where no card can be shown</summary>
     <div class="more-body">
       <p><b>Where a card is shown, the prices are kept out of what the AI model reads.</b> The model gets the facts and a note that bet365's card is shown, so it answers the question and has no prices to recite, rank or recommend. It gives prices in text only if the customer asks for odds.</p>
-      <p><b>Where no card can be shown</b> (Claude Code, and Grok unless its app says it can show cards), up to five main lines come in the text instead, under a plain label with where the prices are from. The assistant is told to give its answer first, then the lines as given, with no comment on them.</p>
+      <p><b>Where no card can be shown</b> (Claude Code, Grok unless its app says it can show cards, and text-only Gemini/Antigravity CLI clients), up to five main lines come in the text instead, under a plain label with where the prices are from. The assistant is told to give its answer first, then the lines as given, with no comment on them.</p>
       <p><b>A name that matches more than one game</b> ("United", or a team playing twice this week) is answered for the first game, and the others are named so the assistant can check which one was meant. Start times are in the main time zone of the account's jurisdiction when the customer is signed in, and in UTC otherwise.</p>
-      <p>How each of the three assistants serves a sports question differs; see <a href="#assistants">Three assistants</a>.</p>
+      <p>How each of the four assistants serves a sports question differs; see <a href="#assistants">Four assistants</a>.</p>
     </div>
   </details>
   <details class="more" id="more-card-off">
@@ -1168,58 +1168,69 @@ td p:last-child{margin:0}
 
 <!-- 6. ASSISTANTS -->
 <section id="assistants" aria-labelledby="assistants-h">
-  <h2 id="assistants-h">The same service on three assistants</h2>
-  <p class="takeaway">One bet365 server, an address for each assistant, and each assistant served on its own terms: tool descriptions in the form its platform documents, its own instructions, and cards only where it shows them. How a sports question is served, how sign-in starts and each platform's rules all differ, and none of the three has been tried in a signed-in account.</p>
-  <p class="scroll-hint">Scroll sideways to compare Claude, ChatGPT and Grok.</p>
-  <div class="scroll" role="region" aria-label="Claude, ChatGPT and Grok compared" tabindex="0">
+  <h2 id="assistants-h">The same service on four assistants</h2>
+  <p class="takeaway">One bet365 server, an address for each assistant, and each assistant served on its own terms: shared short descriptions and instructions, per-platform auth and vendor metadata, and cards only where it shows them. How a sports question is served, how sign-in starts and each platform's rules all differ, and none of the four has been tried in a signed-in account.</p>
+  <p class="scroll-hint">Scroll sideways to compare Claude, ChatGPT, Grok and Gemini.</p>
+  <div class="scroll" role="region" aria-label="Claude, ChatGPT, Grok and Gemini compared" tabindex="0">
     <table>
-      <thead><tr><th scope="col"><span class="visually-hidden">Topic</span></th><th scope="col">Claude</th><th scope="col">ChatGPT</th><th scope="col">Grok</th></tr></thead>
+      <thead><tr><th scope="col"><span class="visually-hidden">Topic</span></th><th scope="col">Claude</th><th scope="col">ChatGPT</th><th scope="col">Grok</th><th scope="col">Gemini (Google)</th></tr></thead>
       <tbody>
         <tr><th scope="row">Status</th>
+          <td><span class="chip chip-not"><svg class="ico" aria-hidden="true"><use href="#i-dashed"/></svg>Not submitted</span></td>
           <td><span class="chip chip-not"><svg class="ico" aria-hidden="true"><use href="#i-dashed"/></svg>Not submitted</span></td>
           <td><span class="chip chip-not"><svg class="ico" aria-hidden="true"><use href="#i-dashed"/></svg>Not submitted</span></td>
           <td><span class="chip chip-not"><svg class="ico" aria-hidden="true"><use href="#i-dashed"/></svg>Not submitted</span></td></tr>
         <tr><th scope="row">A sports question</th>
           <td><p>Claude's apps (web, desktop, mobile, Cowork): bet365's card beside the answer.</p><p>Claude Code shows no cards, so the main lines come as text after the answer. That depends on Claude Code saying so in each request, as the 28 July 2026 protocol revision allows; over an earlier revision it would be sent cards it cannot show, and no prices until the customer asks for odds. To be checked in a signed-in assistant.</p></td>
           <td><p>The card, always. ChatGPT shows a card above the model's reply, and the prices go only to the card, which OpenAI says the model does not see.</p></td>
-          <td><p>grok.com: the main lines as text, unless its app says it can show cards; whether it does is not documented.</p><p>Grok Bot: the card, if it says it can show cards.</p></td></tr>
+          <td><p>grok.com: the main lines as text, unless its app says it can show cards; whether it does is not documented.</p><p>Grok Bot: the card, if it says it can show cards.</p></td>
+          <td><p>Antigravity App (<code>v2.34+</code>) and Gemini Enterprise: bet365's card beside the answer.</p><p>Gemini CLI and Antigravity CLI show no cards, so the main lines come as text. Consumer <code>gemini.google.com</code> card rendering is not documented.</p></td></tr>
         <tr><th scope="row">How the assistant comes to call bet365</th>
-          <td><p>Claude brings a connector in <q>when it fits what you're asking for</q>.</p><p>Each description leads with what the tool returns, in three to five sentences, as Anthropic's guidance asks. The instructions open with the topics to look bet365 up for. Claude Code loads the sports tools up front.</p></td>
-          <td><p>ChatGPT <q>automatically uses your installed plugins when they're relevant to your request</q>, or when the customer mentions one with @.</p><p>Each description starts "Use this when…" and says what the tool is not for, as OpenAI asks. The instructions put the sports sequence and the protective rules in the first 512 characters, as OpenAI asks: <q>Keep the most important details in the first 512 characters</q>.</p></td>
-          <td><p>Grok uses a connector <q>whenever your questions relate to that service</q>.</p><p>xAI documents almost nothing about descriptions or instructions, so Grok gets a compact description without example phrasings, and instructions in the standard MCP form.</p></td></tr>
+          <td><p>Claude brings a connector in <q>when it fits what you're asking for</q>.</p><p>Shared short tool descriptions and instructions. Claude Code loads the five core sports tools up front (<code>anthropic/alwaysLoad</code>).</p></td>
+          <td><p>ChatGPT <q>automatically uses your installed plugins when they're relevant to your request</q>, or when the customer mentions one with @.</p><p>Shared short tool descriptions and one-line instructions inside OpenAI's first 512 characters.</p></td>
+          <td><p>Grok uses a connector <q>whenever your questions relate to that service</q>.</p><p>Shared short descriptions and instructions, keeping context overhead small where all tools load upfront.</p></td>
+          <td><p>Google Connected Apps Platform (Gemini and Search) ingests server instructions directly into the model's system prompt and snapshots tool schemas at registration (or Sync schema in Developer Mode).</p><p>Antigravity lazy-loads MCP tools by default and caches server instructions; the plugin marks the five core sports tools <code>eager: true</code>.</p></td></tr>
         <tr><th scope="row">How sign-in starts</th>
           <td>Odds and sports answers work without signing in. The first account question shows a Connect prompt, and the customer signs in on a bet365 sign-in page (a development page today).</td>
           <td>Odds and sports answers work without signing in. An account question returns a sign-in request that opens ChatGPT's account-linking screen.</td>
-          <td>Sign-in comes first, for everything, sports answers included. Grok documents no way to mix signed-out and signed-in use.</td></tr>
+          <td>Sign-in comes first, for everything, sports answers included. Grok documents no way to mix signed-out and signed-in use.</td>
+          <td>Odds and sports answers work without signing in; protected tools answer HTTP 401 for OAuth 2.1 + PKCE discovery (Connected Apps requires DCR <code>registration_endpoint</code> + six <code>oauth-redirect*.googleusercontent.com</code> patterns; Antigravity uses CIMD/DCR; Gemini CLI uses 401 <code>dynamic_discovery</code>).</td></tr>
         <tr><th scope="row">What the customer sees</th>
           <td>Cards on web, desktop, mobile and Cowork. Text in Claude Code, where the occasional offers appear as text, with a way to stop them.</td>
           <td>Cards, whatever ChatGPT's app says it supports, because ChatGPT also reads OpenAI's own card settings.</td>
-          <td>Text, with the occasional offers and a way to stop them, unless the app says it can show cards. Grok Bot's changelog describes connector cards; grok.com's support for them is not documented.</td></tr>
+          <td>Text, with the occasional offers and a way to stop them, unless the app says it can show cards. Grok Bot's changelog describes connector cards; grok.com's support for them is not documented.</td>
+          <td>Cards on Google Connected Apps (Gemini/Search, with explicit <code>data:</code> in CSP) and Antigravity App (inline up to 800 px). Pure text mode only for <code>2026-07-28</code> clients omitting MCP Apps; <code>2025</code>-era clients (Connected Apps up to <code>2025-11-25</code> and Gemini CLI <code>0.67.0</code> at <code>2025-06-18</code>) get the cards default with main lines still in text.</td></tr>
         <tr><th scope="row">Before a tool runs</th>
           <td>Every tool is labelled as looking or changing something; those labels drive Claude's own confirmation prompts. In Claude Code, a request for a bet, cash out, edit or Auto Cash Out asks every time.</td>
           <td>The same labels; tools not marked as looking count as changes, which ChatGPT confirms by default. OpenAI's review reads them.</td>
-          <td>grok.com documents nothing on this. Grok Bot lets the person set each tool to Always allow, Auto-review, Needs approval or Blocked. On xAI's API there is no approval step between the model and a tool.</td></tr>
+          <td>grok.com documents nothing on this. Grok Bot lets the person set each tool to Always allow, Auto-review, Needs approval or Blocked. On xAI's API there is no approval step between the model and a tool.</td>
+          <td>Connected Apps Policy requires <code>destructiveHint: true</code> (set on all betting tools here) or Console HITL for financial transactions; Gemini CLI prompts unless <code>trust: true</code> is set; Antigravity uses permission modes and hooks. Approval on bet365 remains the only approval boundary.</td></tr>
         <tr><th scope="row">Directory</th>
           <td>Claude Connectors Directory. Submitted as an "MCP connector", scanned automatically and listed as Community by default.</td>
           <td>ChatGPT Plugin Directory, shared with Codex. It replaced the App Directory on 9 July 2026.</td>
-          <td>Custom connectors are added by address on grok.com, and the server must be reachable from the public internet. A marketplace form lists to Grok Bot and Cursor, with Grok "coming soon". No self-serve listing in grok.com's own catalogue.</td></tr>
+          <td>Custom connectors are added by address on grok.com, and the server must be reachable from the public internet. A marketplace form lists to Grok Bot and Cursor, with Grok "coming soon". No self-serve listing in grok.com's own catalogue.</td>
+          <td>Google Connected Apps Platform (Google Connected Console for Gemini &amp; Search; tested in Gemini Apps Developer Mode), Antigravity Plugin Marketplace, and Gemini CLI Extensions.</td></tr>
         <tr><th scope="row">Policy position</th>
           <td><p>Anthropic's policies do not name gambling.</p><p>Its directory policy excludes software that executes financial transactions <q>autonomously ... without human-in-the-loop safeguards</q>, unless Anthropic permits it in writing. Anthropic's connector checklist, still current, is stricter: <q>Connectors that do the following aren't accepted</q>, among them those that <q>Transfer money, cryptocurrency, or other financial assets</q>. The two pages disagree.</p></td>
           <td><p>OpenAI's plugin guidelines list <q>Real-money gambling services, casino credits, sportsbook wagers</q> among what a plugin may not sell, promote, facilitate or meaningfully enable.</p><p>A real-money connector would need OpenAI's explicit approved exception. None has been obtained.</p></td>
-          <td><p>xAI's terms have nothing specific to gambling.</p><p>Its acceptable use policy bars operating in a regulated industry without complying with its rules, and Grok Bot's terms require human review before financial transactions.</p></td></tr>
+          <td><p>xAI's terms have nothing specific to gambling.</p><p>Its acceptable use policy bars operating in a regulated industry without complying with its rules, and Grok Bot's terms require human review before financial transactions.</p></td>
+          <td><p>Google's Connected Apps Policy explicitly addresses real-money gaming and gambling under <i>Age restricted goods &amp; services</i>: apps must maintain age-gating and verification procedures, comply with applicable surface policies (Play Restricted Content, Search Content Policies), and mark financial transactions with <code>destructiveHint: true</code> or Console HITL.</p><p>Google's Generative AI Prohibited Use Policy bars illegal activities and unsupervised automated decisions in high-risk domains including finance.</p></td></tr>
         <tr><th scope="row">Review risk for the sports card</th>
           <td>Anthropic's directory policy: descriptions <q>must not be written in a way that intentionally leads to other Software extraneously calling them</q>. Not reviewed by Anthropic.</td>
           <td>OpenAI's guidelines: descriptions <q>must not recommend overly broad triggering beyond the explicit user intent</q>, and plugins should <q>not insert unrelated content</q>. A markets card on a plain score question is the most exposed point. Not reviewed by OpenAI.</td>
-          <td>No rule on descriptions found in xAI's documents. Not reviewed by xAI.</td></tr>
-        <tr><th scope="row">Minimum user age</th><td>18</td><td>13 (parental permission under 18)</td><td>13 (parental permission under 18)</td></tr>
+          <td>No rule on descriptions found in xAI's documents. Not reviewed by xAI.</td>
+          <td>Connected Apps Policy forbids overly broad/vague descriptions, tool shadowing, referencing other tools, prompt injection, and third-party ads (own brand elements permitted). Antigravity naming rules forbid leading with host names or "MCP"/"Plugin" suffixes. Not reviewed by Google.</td></tr>
+        <tr><th scope="row">Minimum user age</th><td>18</td><td>13 (parental permission under 18)</td><td>13 (parental permission under 18)</td><td>Not documented globally; Connected Apps Policy requires age-gating and verification for real-money gaming and gambling</td></tr>
         <tr><th scope="row">Offline test with the platform's own AI model</th>
           <td>Claude Opus 5.5, 90 messages, two runs each (one short of the three the method asks for): every plain sports question went to bet365 (the sports lookup first 54 times in 60); bet365 called for none of the 32 messages that were not its job.</td>
           <td>GPT 6.2 Astra, the same messages and runs: every plain sports question went to bet365 (the sports lookup first 54 times in 60); none of the 32 sent to bet365.</td>
-          <td>Grok 4.7, the same messages and runs: every plain sports question went to bet365 (the sports lookup first 56 times in 60); none of the 32 sent to bet365.</td></tr>
+          <td>Grok 4.7, the same messages and runs: every plain sports question went to bet365 (the sports lookup first 56 times in 60); none of the 32 sent to bet365.</td>
+          <td>Served file and judge input generated (<code>test/triggering/judge-input/gemini.txt</code>); Gemini judge runs not yet recorded.</td></tr>
         <tr><th scope="row">Untested</th>
           <td>Everything in a signed-in account. Whether Claude's apps call the sports lookup for a sports question with no betting words, and show the card beside the answer; whether Claude Code gives the lines as text. Step-up consent, which Claude documents. Whether directory review accepts approval on bet365 as the human in the loop.</td>
           <td>Everything in a signed-in account. Whether ChatGPT calls the connector for a sports question without an @ mention, and where its card appears on web, desktop and mobile. The package's sign-in setting, which OpenAI documents without a full example. Whether an upload is accepted without support, privacy and terms pages.</td>
-          <td>Everything in a signed-in account. Whether grok.com says it shows cards, and whether the lines reach the answer; whether Grok Bot says it shows cards. The sign-in return address, taken from third-party reports. How to upload a skill, which xAI does not document.</td></tr>
+          <td>Everything in a signed-in account. Whether grok.com says it shows cards, and whether the lines reach the answer; whether Grok Bot says it shows cards. The sign-in return address, taken from third-party reports. How to upload a skill, which xAI does not document.</td>
+          <td>Gemini Connected Console review, Antigravity App inline card rendering and <code>agy plugin validate --strict</code> (<code>gemini extensions validate</code> passed locally); live Gemini Apps Developer Mode &amp; Gemini CLI verification pending deploy.</td></tr>
       </tbody>
     </table>
   </div>
@@ -1271,8 +1282,9 @@ td p:last-child{margin:0}
         <li><b>Claude:</b> cards when Claude's app says it shows them, text otherwise (Claude Code); in Claude Code, money requests ask every time and the sports tools load up front.</li>
         <li><b>ChatGPT:</b> cards always; tools that work signed out list the permissions they use when signed in, for ChatGPT's sign-in screen.</li>
         <li><b>Grok:</b> text unless the app says it shows cards; Grok Bot's sign-in return address is accepted as well as grok.com's.</li>
+        <li><b>Gemini (Google):</b> cards when the client says it shows them (Antigravity App, Gemini Enterprise) or sends no capabilities, text otherwise (Gemini CLI, Antigravity CLI); ships both an Antigravity plugin (with the five core sports tools loaded eagerly) and a Gemini CLI extension.</li>
       </ul>
-      <p>Each assistant also gets a package: the connector plus the six skills, in the format that assistant reads. The three packages pass their automated checks, and Claude's own validator accepts its package. None has been installed in a signed-in account. A side-by-side comparison of the three platforms, with each platform's own words and dates, is kept in the code repository (docs/per-lab.md). Detail in the <a href="engineering.html">engineering guide</a>.</p>
+      <p>Each assistant also gets its own package(s): the connector plus the six skills, in the format that assistant reads. All five generated packages pass their automated checks, Claude's validator accepts its package, and Gemini CLI's validator accepts its extension. None has been installed in a signed-in account. A side-by-side comparison of the four platforms, with each platform's own words and dates, is kept in the code repository (docs/per-lab.md). Detail in the <a href="engineering.html">engineering guide</a>.</p>
     </div>
   </details>
 </section>
@@ -1529,10 +1541,10 @@ td p:last-child{margin:0}
   <h2 id="status-h">Where it stands</h2>
   <p class="takeaway">The flows and the rules are built and tested with synthetic accounts. Everything that touches real customers waits on bet365's services and decisions.</p>
   <ul class="grid-stats-4" role="list">
-    <li class="stat"><strong>378</strong><span>automated tests, all passing on 21 November 2026</span></li>
-    <li class="stat"><strong>47</strong><span>tools</span></li>
+    <li class="stat"><strong>464</strong><span>automated tests, all passing on 23 November 2026</span></li>
+    <li class="stat"><strong>42</strong><span>tools</span></li>
     <li class="stat"><strong>9</strong><span>cards, for assistants that show them</span></li>
-    <li class="stat"><strong>6</strong><span>skills, in 3 packages</span></li>
+    <li class="stat"><strong>6</strong><span>skills, in 5 packages</span></li>
   </ul>
   <div class="board">
     <div class="col">
@@ -1550,7 +1562,7 @@ td p:last-child{margin:0}
         <li>Alerts set, listed and removed, each saying when it stops waiting</li>
         <li>Offer rules: quiet periods and stopping for good</li>
         <li>Tool descriptions and instructions written for each platform; cards where an assistant says it shows them, text where it does not</li>
-        <li>Three packages with six skills; package checks pass</li>
+        <li>Five packages (Claude, ChatGPT, Grok, Google Antigravity, Gemini CLI) with six skills; package checks pass</li>
         <li>A contract test that bet365's own services can be checked against, which the development stand-ins pass in full</li>
       </ul>
     </div>
@@ -1581,7 +1593,7 @@ td p:last-child{margin:0}
     <div class="col">
       <h3><span class="chip chip-not"><svg class="ico" aria-hidden="true"><use href="#i-dashed"/></svg>Not built</span></h3>
       <ul>
-        <li>A trial in a signed-in Claude, ChatGPT or Grok (not yet done); so far only the offline test with each platform's own models</li>
+        <li>A trial in a signed-in Claude, ChatGPT, Grok or Gemini (not yet done); so far only the offline test with Claude, ChatGPT and Grok models</li>
         <li>Pushing alerts into the assistant through MCP's events extension</li>
         <li>Serving the skills from the server itself</li>
         <li>A customer-service view of what came through an assistant</li>
@@ -1604,7 +1616,7 @@ td p:last-child{margin:0}
   <p class="takeaway">The words this page uses, in plain terms.</p>
   <dl class="gloss">
     <div><dt>MCP (Model Context Protocol)</dt><dd>A published, open standard for connecting AI assistants to outside systems. The company runs an MCP server; the assistant connects to it, sees a list of tools, and asks it to run them.</dd></div>
-    <div><dt>Assistant, or host</dt><dd>The AI app the customer is talking to: Claude, ChatGPT or Grok. MCP calls it the host.</dd></div>
+    <div><dt>Assistant, or host</dt><dd>The AI app the customer is talking to: Claude, ChatGPT, Grok or Gemini (including Google Antigravity and Gemini CLI). MCP calls it the host.</dd></div>
     <div><dt>Connector</dt><dd>The assistant's connection to a company's MCP server. Here, bet365's server, with an address for each assistant. ChatGPT also bundles them into plugins.</dd></div>
     <div><dt>Plugin, or package</dt><dd>A bundle that brings a connector and its skills to one assistant, in that assistant's format.</dd></div>
     <div><dt>Tool</dt><dd>One action on bet365's list, such as "Price a bet slip", with a description the assistant reads and the permission it needs. bet365's server decides whether to carry it out.</dd></div>

@@ -80,6 +80,10 @@ test('platforms: each endpoint lists its own tools, with each platform\'s metada
   assert.equal(gpt.length, 41)
   assert.deepEqual((gpt.find((t) => t.name === 'get_account')!._meta as any).securitySchemes, [{ type: 'oauth2', scopes: ['account:read'] }])
   assert.equal((gpt.find((t) => t.name === 'get_event_markets')!._meta as any)['openai/outputTemplate'], 'ui://bet365/event.html')
+  const gem = (await (await connect({ platform: PLATFORMS.gemini })).listTools()).tools
+  assert.equal(gem.length, 41)
+  assert.equal((gem.find((t) => t.name === 'get_event_markets')!._meta as any)['openai/outputTemplate'], undefined)
+  await assert.rejects(call(await connect({ platform: PLATFORMS.gemini }), 'get_account'), 'Gemini prompts sign-in per protected tool with HTTP 401')
   await assert.rejects(connect({ platform: PLATFORMS.grok }).then((c) => c.listTools()), 'Grok needs sign-in for everything')
 })
 

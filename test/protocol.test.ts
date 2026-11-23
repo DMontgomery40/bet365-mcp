@@ -153,6 +153,11 @@ test('sign-in details: a bare challenge when no token was sent, no scope asked m
   // Nothing was wrong with a token (none was sent), so the challenge carries no error code.
   const first = await rpc(PLATFORMS.claude, 'get_account')
   assert.equal(first.headers.get('www-authenticate'), 'Bearer resource_metadata="https://mcp.test/.well-known/oauth-protected-resource/mcp/claude"')
+  // Gemini uses the same pre-SDK HTTP 401 discovery pointed at `/mcp/gemini`.
+  const geminiFirst = await rpc(PLATFORMS.gemini, 'get_account')
+  assert.equal(geminiFirst.status, 401)
+  assert.equal(geminiFirst.headers.get('www-authenticate'), 'Bearer resource_metadata="https://mcp.test/.well-known/oauth-protected-resource/mcp/gemini"')
+  assert.equal((await rpc(PLATFORMS.gemini, 'list_sports')).status, 200)
 
   // Under step-up consent, a client that names no scope is asked for the first-consent set only.
   const dev = await import('../src/auth/devServer')
@@ -238,11 +243,15 @@ test('MCP Apps: the server declares the extension, and the generic endpoint foll
   // ChatGPT keeps OpenAI's own alias.
   assert.equal((await cardMeta(await client(PLATFORMS.chatgpt, {})))!['openai/outputTemplate'], 'ui://bet365/event.html')
 
-  // Grok's endpoint negotiates: a client that declares MCP Apps gets the resources and the extension.
+  // Grok's and Gemini's endpoints negotiate: a client that declares MCP Apps gets the resources and the extension.
   await customer('g1')
   const grok = await client(PLATFORMS.grok, { extensions: APPS }, { token: tokenFor('g1', 'grok') })
   assert.ok(grok.getServerCapabilities()?.resources)
   assert.deepEqual(grok.getServerCapabilities()?.extensions, { 'io.modelcontextprotocol/ui': {} })
+  const geminiApps = await client(PLATFORMS.gemini, { extensions: APPS })
+  assert.ok(geminiApps.getServerCapabilities()?.resources)
+  assert.deepEqual(geminiApps.getServerCapabilities()?.extensions, { 'io.modelcontextprotocol/ui': {} })
+  assert.equal((await cardMeta(await client(PLATFORMS.gemini, { elicitation: { url: {} } })))?.ui, undefined)
 })
 
 test("ChatGPT cards carry bet365's dedicated origin when one is configured, and only a bare HTTPS origin", async () => {
@@ -250,9 +259,16 @@ test("ChatGPT cards carry bet365's dedicated origin when one is configured, and 
   assert.equal((await read()).ui.domain, undefined, 'unset: nothing is sent')
   process.env.CHATGPT_UI_DOMAIN = 'https://cards.example.com'
   assert.equal((await read()).ui.domain, 'https://cards.example.com')
-  // Only ChatGPT is sent it.
-  const claude = (await (await client(PLATFORMS.claude, { extensions: APPS })).readResource({ uri: 'ui://bet365/event.html' })).contents[0]._meta as Record<string, any>
-  assert.equal(claude.ui.domain, undefined)
+  // Only ChatGPT is sent `ui.domain` and `openai/*` resource metadata; Gemini includes `data:` in
+  // `csp.resourceDomains` for the embedded bet365 logo per Google Connected Apps CSP guidelines.
+  for (const platform of [PLATFORMS.claude, PLATFORMS.gemini]) {
+    const res = (await (await client(platform, { extensions: APPS })).readResource({ uri: 'ui://bet365/event.html' })).contents[0]._meta as Record<string, any>
+    assert.equal(res.ui.domain, undefined, platform.id)
+    assert.equal(res['openai/widgetCSP'], undefined, platform.id)
+    assert.equal(res['openai/widgetDescription'], undefined, platform.id)
+    assert.equal(res['openai/widgetPrefersBorder'], undefined, platform.id)
+    assert.deepEqual(res.ui.csp.resourceDomains, platform.id === 'gemini' ? ['data:'] : [], platform.id)
+  }
   for (const bad of ['http://cards.example.com', 'https://cards.example.com/app', 'cards.example.com']) {
     process.env.CHATGPT_UI_DOMAIN = bad
     await assert.rejects(read(), bad)

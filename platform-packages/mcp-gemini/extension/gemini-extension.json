@@ -1,0 +1,14 @@
+{
+  "name": "bet365",
+  "version": "0.1.0",
+  "description": "Internal prototype with synthetic accounts, not registered with any directory. Connects Gemini CLI to bet365: fixtures, live scores and main lines, odds, bet slips, bets the customer approves on bet365, cash out, a betting review, alerts, the account and safer gambling tools.",
+  "mcpServers": {
+    "bet365": {
+      "url": "https://bet365-mcp.innovation3.dev.lb.local/mcp/gemini",
+      "type": "http",
+      "oauth": {
+        "enabled": true
+      }
+    }
+  }
+}

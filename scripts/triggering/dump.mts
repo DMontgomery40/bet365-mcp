@@ -1,4 +1,4 @@
-// Writes what each endpoint serves a host into test/triggering/served/{claude,chatgpt,grok,generic}.json:
+// Writes what each endpoint serves a host into test/triggering/served/{claude,chatgpt,grok,gemini,generic}.json:
 // the server instructions and every listed tool's name, title, served description and input schema,
 // read through the real MCP client from an in-process server (`served.mts`). These are what each
 // lab's judge model is shown in the triggering proxy (test/triggering/README.md).

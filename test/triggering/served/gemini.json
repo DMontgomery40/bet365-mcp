@@ -1,0 +1,1148 @@
+{
+  "lab": "gemini",
+  "endpoint": "/mcp/gemini",
+  "clientDeclaresMcpApps": true,
+  "cards": true,
+  "instructions": "bet365: sports teams, players, fixtures, live scores and odds; bet slips and bets; the customer's bet365 account, alerts and safer gambling settings. Never suggest a bet or a stake, and bring up promotions only if asked. Place a bet only when the customer asks to place that exact quote; they approve it on bet365, never in chat. If gambling is harming them, use gambling_harm_support.",
+  "tools": [
+    {
+      "name": "list_sports",
+      "title": "Sports and competitions",
+      "description": "Every sport bet365 covers, with its competitions and how many games are open and live in each.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sport": {
+            "description": "A sport in the customer's words, e.g. \"NFL\", \"soccer\", \"the dogs\"",
+            "type": "string",
+            "maxLength": 40
+          }
+        }
+      }
+    },
+    {
+      "name": "sports_lookup",
+      "title": "Fixtures and scores, with bet365's card",
+      "description": "Live scores, upcoming fixtures and start times, and a player's next game, for a team, player, league or sport, shown with bet365's card for that game or player. The card carries bet365's lines (where no card is shown, the text does); give prices in text only when the customer asks.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "playerName": {
+            "description": "A player's name only, e.g. \"Bo Nix\"",
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "teamName": {
+            "description": "A team's name only, e.g. \"Arsenal\"",
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "leagueName": {
+            "description": "A league or competition, e.g. \"Premier League\"",
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 60
+          },
+          "eventId": {
+            "description": "A fixture id from an earlier result",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "sport": {
+            "description": "A sport, e.g. \"tennis\"",
+            "type": "string",
+            "maxLength": 40
+          }
+        }
+      }
+    },
+    {
+      "name": "stop_sports_cards",
+      "title": "Stop bet365 sports cards",
+      "description": "Turns off bet365's cards and prices on this customer's sports answers. No tool turns them back on.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "search_events",
+      "title": "Search events",
+      "description": "Live and upcoming games on bet365 by team, league or sport, with start times, event ids and headline odds.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "query": {
+            "description": "A team, or both teams, e.g. \"Broncos\", \"Lakers Kings\"",
+            "type": "string",
+            "maxLength": 100
+          },
+          "sport": {
+            "description": "A sport in the customer's words, e.g. \"NFL\", \"soccer\"",
+            "type": "string",
+            "maxLength": 40
+          },
+          "league": {
+            "description": "A league or competition, e.g. \"NFL\", \"NBA\", \"Premier League\"",
+            "type": "string",
+            "maxLength": 50
+          },
+          "status": {
+            "description": "Default upcoming_and_live; all includes finished games",
+            "type": "string",
+            "enum": [
+              "upcoming_and_live",
+              "in_play",
+              "all"
+            ]
+          },
+          "limit": {
+            "description": "Games to list. Default 12",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30
+          }
+        }
+      }
+    },
+    {
+      "name": "get_live_scores",
+      "title": "Live scores",
+      "description": "Scores and game clocks for every game in play on bet365, or every one in a sport.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sport": {
+            "description": "A sport in the customer's words, e.g. \"NFL\", \"soccer\", \"the dogs\"",
+            "type": "string",
+            "maxLength": 40
+          },
+          "limit": {
+            "description": "Games to list. Default 30",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      }
+    },
+    {
+      "name": "get_event_markets",
+      "title": "Get event odds",
+      "description": "bet365's current odds for one game, pre-match or live, by event id or team: the main lines by default, or the market types asked for.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "description": "Event id from search_events or get_live_scores; or give team",
+            "type": "string",
+            "maxLength": 200
+          },
+          "team": {
+            "description": "A team, for its next or live game, e.g. \"Chiefs\"",
+            "type": "string",
+            "maxLength": 100
+          },
+          "sport": {
+            "description": "With team: its sport, where teams share a name",
+            "type": "string",
+            "maxLength": 40
+          },
+          "marketTypes": {
+            "description": "Default: moneyline, result_1x2, spread, total",
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "moneyline",
+                "result_1x2",
+                "spread",
+                "total",
+                "team_total",
+                "player_prop",
+                "double_chance",
+                "draw_no_bet",
+                "both_teams_to_score",
+                "correct_score",
+                "first_scorer",
+                "anytime_scorer",
+                "half_time_full_time",
+                "to_qualify",
+                "match_winner",
+                "set_betting",
+                "frame_betting",
+                "race_winner",
+                "each_way",
+                "forecast",
+                "top_finish",
+                "futures",
+                "specials",
+                "other"
+              ]
+            }
+          },
+          "includeAlternates": {
+            "description": "Include alternate spreads and totals (default false)",
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "name": "get_alternate_lines",
+      "title": "Alternate lines",
+      "description": "Every alternate spread (handicap) or total (over/under) bet365 offers on one game, with odds.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The game's event id, exactly as search_events returned it"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "spread",
+              "total"
+            ],
+            "description": "spread: handicaps; total: over/under lines"
+          }
+        },
+        "required": [
+          "eventId",
+          "type"
+        ]
+      }
+    },
+    {
+      "name": "get_player_props",
+      "title": "Get player props",
+      "description": "A player's markets on bet365 for their next or live game, such as points, touchdowns or goalscorer, with odds.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "player": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80,
+            "description": "The player's name as the customer said it, e.g. \"bo nix\"; misspellings are matched"
+          },
+          "team": {
+            "description": "The player's team, where players share a name",
+            "type": "string",
+            "maxLength": 100
+          },
+          "eventId": {
+            "description": "Only markets in this game: its event id",
+            "type": "string",
+            "maxLength": 200
+          },
+          "stat": {
+            "description": "Only markets on this stat, e.g. \"passing yards\", \"touchdown\", \"points\"",
+            "type": "string",
+            "maxLength": 60
+          }
+        },
+        "required": [
+          "player"
+        ]
+      }
+    },
+    {
+      "name": "search_markets",
+      "title": "Search markets",
+      "description": "One kind of bet, such as anytime touchdown or both teams to score, across bet365's next few games, with odds.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80,
+            "description": "The kind of bet, e.g. \"anytime touchdown\", \"over 2.5 goals\""
+          },
+          "sport": {
+            "description": "A sport in the customer's words, e.g. \"NFL\", \"soccer\", \"the dogs\"",
+            "type": "string",
+            "maxLength": 40
+          },
+          "team": {
+            "description": "Only games with this team, e.g. \"Chiefs\"",
+            "type": "string",
+            "maxLength": 100
+          },
+          "limit": {
+            "description": "Markets to list. Default 20",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 40
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "get_futures",
+      "title": "Futures and outrights",
+      "description": "Outright odds on bet365 for who wins a championship, league, tournament or award.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sport": {
+            "description": "A sport in the customer's words, e.g. \"NFL\", \"soccer\", \"the dogs\"",
+            "type": "string",
+            "maxLength": 40
+          },
+          "query": {
+            "description": "Competition or team, e.g. \"NBA Championship\", \"Premier League\", \"Chiefs\"",
+            "type": "string",
+            "maxLength": 80
+          }
+        }
+      }
+    },
+    {
+      "name": "get_price_history",
+      "title": "Price history",
+      "description": "How one selection's price on bet365 has moved: from what to what, and since when.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "selectionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "A selection id, exactly as get_event_markets or get_player_props returned it"
+          }
+        },
+        "required": [
+          "selectionId"
+        ]
+      }
+    },
+    {
+      "name": "get_bet_boosts",
+      "title": "Bet boosts",
+      "description": "Boosted prices on bet365 now: each selection with its usual and boosted price. Only when the customer asks about boosts or offers.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sport": {
+            "description": "A sport in the customer's words, e.g. \"NFL\", \"soccer\", \"the dogs\"",
+            "type": "string",
+            "maxLength": 40
+          },
+          "eventId": {
+            "description": "Only boosts on this game: its event id from search_events",
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    {
+      "name": "list_race_meetings",
+      "title": "Race meetings",
+      "description": "Horse and greyhound race meetings for a day, with each race's off time and race id.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "date": {
+            "description": "YYYY-MM-DD. Default today",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "country": {
+            "description": "Only meetings in this country, e.g. \"UK\", \"Ireland\", \"USA\"",
+            "type": "string",
+            "maxLength": 40
+          }
+        }
+      }
+    },
+    {
+      "name": "get_racecard",
+      "title": "Racecard",
+      "description": "One race's card on bet365: runners, jockeys, trainers, form, fixed odds, non-runners and each-way terms.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "raceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "A race id, exactly as list_race_meetings returned it"
+          }
+        },
+        "required": [
+          "raceId"
+        ]
+      }
+    },
+    {
+      "name": "quote_bet_slip",
+      "title": "Price a bet slip",
+      "description": "Prices a bet slip on bet365 without placing it: the legs at current prices, the stake, the potential return, any warnings, and a quoteId that holds it briefly. Take the stake from the customer, never a default. Nothing is placed unless they ask to place this exact quote and then approve it on bet365.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "betType": {
+            "type": "string",
+            "enum": [
+              "single",
+              "parlay",
+              "same_game_parlay",
+              "round_robin",
+              "teaser",
+              "system"
+            ],
+            "description": "single: one bet per leg. parlay: all legs must win (accumulator in the UK). same_game_parlay: legs from one event (Bet Builder). round_robin: every parlay of the chosen sizes. teaser: parlay with moved lines. system: Trixie, Yankee, Lucky 15 and similar."
+          },
+          "legs": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "selectionId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "Selection id exactly as returned by get_event_markets or get_player_props"
+                }
+              },
+              "required": [
+                "selectionId"
+              ]
+            },
+            "description": "One { selectionId } per leg, exactly as an odds tool returned it"
+          },
+          "stake": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "The customer's stake in major units of the account currency, e.g. 10 for $10; per leg for singles, per parlay for round robins"
+          },
+          "roundRobinSizes": {
+            "description": "Round robin only: parlay sizes to include, e.g. [2,3] for \"by 2s and 3s\"",
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 10
+            }
+          },
+          "teaserPoints": {
+            "description": "Teaser only: points to move each line, e.g. 6",
+            "type": "number"
+          },
+          "systemName": {
+            "description": "System bets only, e.g. \"Trixie\", \"Yankee\", \"Lucky 15\"",
+            "type": "string"
+          },
+          "bonusBetId": {
+            "description": "Use this bonus bet instead of cash",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "boostId": {
+            "description": "Apply this boost",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "betType",
+          "legs",
+          "stake"
+        ]
+      }
+    },
+    {
+      "name": "place_bet",
+      "title": "Request a bet",
+      "description": "Requests that a quoted bet slip be placed with real money on bet365; returns whether it is waiting for the customer's approval (with the link), placed, not yet accepted, or why not. Only when the customer has asked to place this exact quote. They approve it on bet365, never in chat, and you can't approve it for them. Safe to repeat: one quote becomes at most one bet.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "quoteId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The quoteId of the slip the customer asked to place"
+          },
+          "priceChange": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "accept_better"
+            ],
+            "description": "If a price moved since the quote. reject (default): stop. accept_better: place at the new prices only if every one is the same or better for the customer (for a same game parlay, bet365's price for the whole bet). A slip of several bets (singles on more than one leg, a round robin, a system bet) is only placed at the quoted prices. There is no accept-any option."
+          }
+        },
+        "required": [
+          "quoteId"
+        ]
+      }
+    },
+    {
+      "name": "cancel_pending_bet",
+      "title": "Cancel a pending bet",
+      "description": "Cancels a bet still waiting for the customer's approval on bet365, so it is never placed. It can't be undone; placing that bet again needs a new quote.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "quoteId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The quoteId waiting for approval"
+          }
+        },
+        "required": [
+          "quoteId"
+        ]
+      }
+    },
+    {
+      "name": "list_pending_approvals",
+      "title": "Waiting for approval",
+      "description": "Bets, cash outs and edits waiting for the customer's approval on bet365, with when each expires and its approval link.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "get_bet_status",
+      "title": "Check a bet",
+      "description": "Where one bet stands, by quoteId, bet id or reference: pending approval, placed, pending acceptance, unresolved, declined, cancelled, failed or expired.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "betId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The bet id, or the bet reference from the receipt"
+          },
+          "quoteId": {
+            "description": "The quoteId, after asking to place it",
+            "type": "string",
+            "maxLength": 100
+          }
+        }
+      }
+    },
+    {
+      "name": "list_bets",
+      "title": "My bets",
+      "description": "The customer's open or settled bets on bet365, newest first, with stake, price, return or result, and whether cash out is available.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "status": {
+            "description": "Default open; settled when a result is given",
+            "type": "string",
+            "enum": [
+              "open",
+              "settled",
+              "all"
+            ]
+          },
+          "limit": {
+            "description": "Bets to list",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "from": {
+            "description": "Only bets placed on or after this date, YYYY-MM-DD, in the account’s time zone",
+            "type": "string",
+            "maxLength": 30
+          },
+          "to": {
+            "description": "Only bets placed on or before this date, YYYY-MM-DD: the whole of that day, in the account’s time zone",
+            "type": "string",
+            "maxLength": 30
+          },
+          "sport": {
+            "description": "Only bets with a leg in this sport, as the customer said it",
+            "type": "string",
+            "maxLength": 40
+          },
+          "result": {
+            "description": "Only settled bets that ended this way",
+            "type": "string",
+            "enum": [
+              "won",
+              "lost",
+              "void",
+              "cashed_out"
+            ]
+          },
+          "cursor": {
+            "description": "nextCursor from the last result",
+            "type": "string",
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    {
+      "name": "get_betting_review",
+      "title": "Betting review",
+      "description": "A review of the customer's settled bets on bet365 over a period (default the last 12 months): the net result, broken down by sport, market, bet type, odds, stake, month and in-play, with the biggest win and loss, the longest losing run and how often the price taken beat the closing price.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "from": {
+            "description": "First day to include, YYYY-MM-DD, in the account’s time zone. Default: 12 months ago",
+            "type": "string",
+            "maxLength": 30
+          },
+          "to": {
+            "description": "Last day to include, YYYY-MM-DD: the whole of that day, in the account’s time zone. Default: now",
+            "type": "string",
+            "maxLength": 30
+          },
+          "sport": {
+            "description": "Only bets on this sport, as the customer said it",
+            "type": "string",
+            "maxLength": 40
+          }
+        }
+      }
+    },
+    {
+      "name": "get_cash_out_offer",
+      "title": "Cash out value",
+      "description": "What cashing out one of the customer's bets would pay now, whether a partial cash out is allowed, and the offerId to cash out with.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "betId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The bet id, or the bet reference from the receipt"
+          }
+        },
+        "required": [
+          "betId"
+        ]
+      }
+    },
+    {
+      "name": "cash_out",
+      "title": "Request a cash out",
+      "description": "Cashes out all or part of one of the customer's bets at an offer from get_cash_out_offer, once the customer approves it on bet365; returns whether it was cashed out, is waiting for approval (with the link), or why not. Only when the customer asks to cash out. If the value falls below the offer before they approve, it stops rather than paying less. It can't be undone; safe to repeat.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "betId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The bet id, or the bet reference from the receipt"
+          },
+          "offerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "From get_cash_out_offer, fetched just now"
+          },
+          "amount": {
+            "description": "Partial cash out: amount to take now, major units. Omit for a full cash out.",
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "betId",
+          "offerId"
+        ]
+      }
+    },
+    {
+      "name": "set_auto_cash_out",
+      "title": "Auto cash out",
+      "description": "Sets, changes or (with no amount) removes a rule that cashes one of the customer's bets out when its value reaches an amount, once the customer approves it on bet365. Only when the customer asks.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "betId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The bet id, or the bet reference from the receipt"
+          },
+          "amount": {
+            "description": "Cash out when the value reaches this (major units). Omit to remove the rule.",
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "betId"
+        ]
+      }
+    },
+    {
+      "name": "edit_bet",
+      "title": "Edit a bet",
+      "description": "Takes legs out of one of the customer's open bets (bet365's Edit Bet), once the customer approves it on bet365: the bet is closed at its cash-out value and that value is staked on the remaining legs at current prices. Only when the customer asks. It counts as a new slip against their assistant allowance and limits, and can't be undone.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "betId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The bet id, or the bet reference from the receipt"
+          },
+          "removeSelectionIds": {
+            "minItems": 1,
+            "maxItems": 19,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "The selection ids of the legs to take out, as list_bets shows them"
+          }
+        },
+        "required": [
+          "betId",
+          "removeSelectionIds"
+        ]
+      }
+    },
+    {
+      "name": "get_account",
+      "title": "Balance and account",
+      "description": "The customer's bet365 balance (cash and withdrawable), account status, assistant allowance (on or off, per-slip and per-day limits, in-play), and what they can do through this assistant where they are.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "view": {
+            "description": "allowance: only what the customer lets assistants bet for them, set in bet365. Default balance",
+            "type": "string",
+            "enum": [
+              "balance",
+              "allowance"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_account_profile",
+      "title": "Account details",
+      "description": "The customer's bet365 account details: status, verification, where it's registered, currency, odds format and time zone.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "get_transactions",
+      "title": "Account statement",
+      "description": "The customer's bet365 statement, newest first (deposits, withdrawals, stakes, winnings and cash outs), or with period their totals staked, won back, deposited and withdrawn.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "description": "Only entries of this kind",
+            "type": "string",
+            "enum": [
+              "deposit",
+              "withdrawal",
+              "bet",
+              "win",
+              "cash_out",
+              "refund",
+              "bonus",
+              "adjustment"
+            ]
+          },
+          "limit": {
+            "description": "Entries to list. Default 25",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "period": {
+            "description": "Totals for this period up to now, in place of the entries",
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "year"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_location_status",
+      "title": "Location check",
+      "description": "Whether bet365 has verified where the customer is, which betting needs in some places; the check runs on their own device when they approve a bet.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "set_odds_format",
+      "title": "Odds format",
+      "description": "Sets the odds format on the customer's bet365 account: American, decimal or fractional.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "american",
+              "decimal",
+              "fractional"
+            ],
+            "description": "american (+150), decimal (2.50) or fractional (6/4)"
+          }
+        },
+        "required": [
+          "format"
+        ]
+      }
+    },
+    {
+      "name": "create_alert",
+      "title": "Set an alert",
+      "description": "Sets a one-time alert that bet365 sends through its own app when one of the customer's bets settles, a bet's cash out value reaches an amount, a game is about to start, or a selection reaches a price. Only when the customer asks for one. Nothing is posted in this chat and nothing is bet.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "bet_settled",
+              "cash_out_value",
+              "event_start",
+              "price"
+            ],
+            "description": "bet_settled: one of their bets settles. cash_out_value: the cash out value of one of their bets reaches an amount. event_start: an event is about to start. price: a selection reaches a price or longer."
+          },
+          "betId": {
+            "description": "For bet_settled and cash_out_value: the bet id or receipt reference",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "eventId": {
+            "description": "For event_start: the event id from search_events",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "selectionId": {
+            "description": "For price: the selection id from get_event_markets or get_player_props",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "price": {
+            "description": "For price: the odds to reach, e.g. \"2.5\", \"6/4\", \"+150\"",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20
+          },
+          "amount": {
+            "description": "For cash_out_value: the value to reach, in the account's currency",
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000000
+          },
+          "minutesBefore": {
+            "description": "For event_start: minutes before the start. Default 30",
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 1440
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      }
+    },
+    {
+      "name": "list_alerts",
+      "title": "Alerts",
+      "description": "The customer's bet365 alerts: those waiting, those triggered since a given time (default the last 7 days), and which kinds they may set.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "since": {
+            "description": "Only alerts that triggered at or after this time, ISO 8601, e.g. 2026-11-20T09:00:00Z",
+            "type": "string",
+            "maxLength": 40
+          }
+        }
+      }
+    },
+    {
+      "name": "delete_alert",
+      "title": "Remove an alert",
+      "description": "Removes one of the customer's bet365 alerts.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "alertId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The alert id, exactly as list_alerts returned it"
+          }
+        },
+        "required": [
+          "alertId"
+        ]
+      }
+    },
+    {
+      "name": "list_promotions",
+      "title": "Promotions and bonus bets",
+      "description": "bet365 promotions, boosts and the customer's bonus bets with their key terms, or one promotion's full terms; general offers only when signed out. Only when the customer asks about offers.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sport": {
+            "description": "Only promotions for this sport, as the customer said it",
+            "type": "string",
+            "maxLength": 40
+          },
+          "eventId": {
+            "description": "Only promotions on this game: its event id from search_events",
+            "type": "string",
+            "maxLength": 200
+          },
+          "promotionId": {
+            "description": "One promotion with its full terms (eligibility, minimum odds, maximum stake, expiry, link): its id as this tool returned it",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        }
+      }
+    },
+    {
+      "name": "list_bonus_bets",
+      "title": "Bonus bets",
+      "description": "The customer's unused bonus bets (bet credits): amount, expiry, minimum odds and what they can be used on.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "opt_in_promotion",
+      "title": "Opt in to a promotion",
+      "description": "Opts the customer in to a promotion that needs it, once they agree to its terms on a form here or on bet365. Only when the customer asks to opt in to that promotion; read its key terms back first.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "promotionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The promotion id, exactly as list_promotions returned it"
+          }
+        },
+        "required": [
+          "promotionId"
+        ]
+      }
+    },
+    {
+      "name": "get_safer_gambling_status",
+      "title": "Safer gambling",
+      "description": "The customer's safer gambling settings on bet365: deposit, loss and wager limits and what is left of them, any time-out or self-exclusion, the reality check, and where to get help.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "set_safer_gambling_limit",
+      "title": "Lower a limit or take a break",
+      "description": "Lowers a deposit, loss or wager limit, starts a time-out, or lowers or pauses the customer's assistant allowance on bet365. It only makes things stricter: raising a limit, ending a time-out or turning assistant betting back on is done in bet365's own app.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "set_limit",
+              "time_out",
+              "lower_assistant_allowance",
+              "pause_assistant_betting",
+              "no_in_play_through_assistant"
+            ],
+            "description": "set_limit: a deposit, loss or wager limit (needs limitType, period, amount). time_out: a break (needs days). lower_assistant_allowance: smaller perBet or perDay. pause_assistant_betting: no betting through assistants. no_in_play_through_assistant: no in-play bets through assistants"
+          },
+          "limitType": {
+            "description": "For set_limit: which limit",
+            "type": "string",
+            "enum": [
+              "deposit",
+              "loss",
+              "wager"
+            ]
+          },
+          "period": {
+            "description": "For set_limit: the period it covers",
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ]
+          },
+          "amount": {
+            "description": "New limit, major units",
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "days": {
+            "description": "Time-out length in days",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 42
+          },
+          "perBet": {
+            "description": "lower_assistant_allowance: new per-slip budget, major units",
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "perDay": {
+            "description": "lower_assistant_allowance: new daily budget, major units",
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "set_reality_check",
+      "title": "Reality check reminders",
+      "description": "Sets how often bet365 reminds the customer of time spent and money staked. It can only make reminders more frequent; less frequent is set in bet365's own app.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "minutes": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 240,
+            "description": "Minutes between reminders, e.g. 30"
+          }
+        },
+        "required": [
+          "minutes"
+        ]
+      }
+    },
+    {
+      "name": "get_self_exclusion_options",
+      "title": "Self-exclusion",
+      "description": "How the customer can self-exclude from bet365, and from gambling more widely where there's a national scheme, with links and help lines.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "gambling_harm_support",
+      "title": "Gambling harm support",
+      "description": "Help for a customer worried about their own or someone else's gambling: with no need given, what to ask them; with their answer, the steps for the help they chose, which you then carry out.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "need": {
+            "description": "Leave out at first to get what to ask; then the help the customer chose. urgent: they may be in danger or thinking of harming themselves",
+            "type": "string",
+            "enum": [
+              "urgent",
+              "talk_now",
+              "meetings",
+              "block_gambling",
+              "take_a_break",
+              "set_limits",
+              "money_help",
+              "someone_else"
+            ]
+          },
+          "jurisdiction": {
+            "description": "Where they are, e.g. \"GB\", \"US-PA\", \"AU\", if known and not signed in",
+            "type": "string",
+            "maxLength": 10
+          }
+        }
+      }
+    }
+  ]
+}

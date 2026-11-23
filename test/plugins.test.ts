@@ -12,7 +12,7 @@ import { ERROR_CODES } from '../src/canonical/errors'
 import { ALL_TOOLS } from '../src/platforms/tools'
 
 type Files = Map<string, Buffer>
-interface Package { host: 'claude' | 'chatgpt' | 'grok'; pkg: string; dir: string; url: string; zipName: string; files: Files }
+interface Package { host: 'claude' | 'chatgpt' | 'grok' | 'gemini' | 'gemini-cli'; pkg: string; dir: string; url: string; zipName: string; files: Files }
 interface Generator {
   PLUGIN_NAME: string
   parseSkill(text: string, folder?: string): { name: string; description: string; body: string }
@@ -32,14 +32,15 @@ const SKILLS = ['bet365-alerts', 'bet365-betting-review', 'bet365-getting-starte
 const CATEGORIES = ['Productivity', 'Creativity', 'Developer Tools', 'Business & Operations', 'Data & Analytics', 'Communication', 'Education & Research', 'Security', 'Finance', 'Healthcare', 'Travel', 'Entertainment', 'Other']
 const PLUGIN_SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json'
 const MCP_SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json'
+const ANTIGRAVITY_SCHEMA = 'https://antigravity.google/schemas/v1/plugin.json'
 /** The only top-level fields the Agent Plugins manifest schema permits. */
 const AGENT_PLUGIN_FIELDS = ['$schema', 'name', 'version', 'description', 'author', 'homepage', 'repository', 'license', 'keywords', 'extensions']
 
 const skillText = (name: string) => readFileSync(path.join(ROOT, 'skills', name, 'SKILL.md'), 'utf8')
 const rootVersion = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version as string
 const profile = (pkg: string) => JSON.parse(readFileSync(path.join(ROOT, 'platform-packages', pkg, 'profile.json'), 'utf8')) as { route: string; proposedCorporateDevOrigin: string }
-const committed = (pkg: string, rel: string) => readFileSync(path.join(ROOT, 'platform-packages', pkg, 'plugin', rel))
-const committedJson = (pkg: string, rel: string) => JSON.parse(committed(pkg, rel).toString('utf8'))
+const committed = (pkg: string, rel: string, subdir = 'plugin') => readFileSync(path.join(ROOT, 'platform-packages', pkg, subdir, rel))
+const committedJson = (pkg: string, rel: string, subdir = 'plugin') => JSON.parse(committed(pkg, rel, subdir).toString('utf8'))
 const expectedUrl = (pkg: string) => profile(pkg).proposedCorporateDevOrigin + profile(pkg).route
 
 /** The team's status wording, which every manifest description has to keep. */
@@ -51,13 +52,13 @@ function assertPluginName(name: string, where: string) {
   assert.equal(name, 'bet365', where)
   assert.match(name, /^[a-z0-9]+(?:-[a-z0-9]+)*$/, `${where}: lowercase letters, digits and single hyphens`)
   assert.ok(name.length <= 64, `${where}: at most 64 characters`)
-  assert.doesNotMatch(name, /^(claude|anthropic)/, `${where}: must not start with claude- or anthropic-`)
+  assert.doesNotMatch(name, /^(claude|anthropic|antigravity|gemini|cursor)/, `${where}: must not start with a host brand`)
 }
 
-function assertSkillsCopied(pkg: string) {
-  const dir = path.join(ROOT, 'platform-packages', pkg, 'plugin', 'skills')
-  assert.deepEqual(readdirSync(dir).sort(), SKILLS, `${pkg} carries every skill and nothing else under skills/`)
-  for (const name of SKILLS) assert.equal(committed(pkg, `skills/${name}/SKILL.md`).toString('utf8'), skillText(name), `${pkg}: ${name} is an exact copy`)
+function assertSkillsCopied(pkg: string, subdir = 'plugin') {
+  const dir = path.join(ROOT, 'platform-packages', pkg, subdir, 'skills')
+  assert.deepEqual(readdirSync(dir).sort(), SKILLS, `${pkg}/${subdir} carries every skill and nothing else under skills/`)
+  for (const name of SKILLS) assert.equal(committed(pkg, `skills/${name}/SKILL.md`, subdir).toString('utf8'), skillText(name), `${pkg}/${subdir}: ${name} is an exact copy`)
 }
 
 test('there are exactly the six skills, one folder each', () => {
@@ -231,33 +232,106 @@ test('Grok package: the portable layout with nothing host-specific', () => {
   assertSkillsCopied(pkg)
 })
 
+test('Gemini Antigravity package: manifest, mcp_config.json with eager core sports tools, logo, README, no multi-tool files', () => {
+  const pkg = 'mcp-gemini'
+  const manifest = committedJson(pkg, 'plugin.json')
+  assert.equal(manifest.$schema, ANTIGRAVITY_SCHEMA)
+  assert.deepEqual(Object.keys(manifest), ['$schema', 'name', 'displayName', 'version', 'description', 'logo', 'suggestedPrompts', 'author', 'homepage', 'keywords'])
+  assertPluginName(manifest.name, 'Antigravity plugin name')
+  assert.equal(manifest.displayName, 'bet365')
+  assert.doesNotMatch(manifest.displayName, /mcp|plugin|antigravity|gemini|claude|cursor/i, 'Antigravity displayName omits suffixes and host names')
+  assert.equal(manifest.version, rootVersion)
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/)
+  assertStatusWording(manifest.description, 'Antigravity description')
+  assert.equal(manifest.author.name, 'bet365')
+  assert.equal(new URL(manifest.homepage).origin, profile(pkg).proposedCorporateDevOrigin)
+
+  assert.ok(Array.isArray(manifest.suggestedPrompts) && manifest.suggestedPrompts.length >= 1 && manifest.suggestedPrompts.length <= 3, 'at most three starter prompts')
+  assert.equal(new Set(manifest.suggestedPrompts).size, manifest.suggestedPrompts.length)
+  for (const p of manifest.suggestedPrompts) {
+    assert.match(p, /\?$/)
+    assert.doesNotMatch(p, /\b(place|put|stake|wager|bet on|back|tip|win|bonus|boost|offer|promo)/i)
+  }
+
+  assert.match(manifest.logo, /^assets\/[\w.-]+\.png$/)
+  const logo = committed(pkg, manifest.logo)
+  assert.deepEqual([...logo.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'the logo is a PNG')
+  assert.ok(logo.equals(readFileSync(path.join(ROOT, 'platform-packages', pkg, 'assets', path.basename(manifest.logo)))))
+
+  const mcp = committedJson(pkg, 'mcp_config.json')
+  assert.deepEqual(Object.keys(mcp), ['mcpServers'])
+  assert.equal(mcp.mcpServers.bet365.url, expectedUrl(pkg))
+  assert.match(expectedUrl(pkg), /^https:\/\/[^/]+\/mcp\/gemini$/)
+  assert.equal(mcp.mcpServers.bet365.httpUrl, undefined, 'Antigravity rejects httpUrl')
+  assert.deepEqual(Object.keys(mcp.mcpServers.bet365.tools).sort(), ['get_event_markets', 'get_live_scores', 'get_player_props', 'search_events', 'sports_lookup'])
+  for (const tool of Object.keys(mcp.mcpServers.bet365.tools)) assert.deepEqual(mcp.mcpServers.bet365.tools[tool], { eager: true }, tool)
+
+  // Clean of .mcp.json, mcp.json and gemini-extension.json so `agy plugin validate --strict` emits no multi-tool warnings.
+  assert.deepEqual(readdirSync(path.join(ROOT, 'platform-packages', pkg, 'plugin')).sort(), ['README.md', 'assets', 'mcp_config.json', 'plugin.json', 'skills'])
+  const prose = committed(pkg, 'README.md').toString('utf8').replace(/```[\s\S]*?```/g, '')
+  assert.ok(prose.split(/\s+/).filter(Boolean).length >= 40)
+  assertStatusWording(prose, 'Antigravity plugin README')
+  assertSkillsCopied(pkg, 'plugin')
+})
+
+const hasGeminiCli = spawnSync('gemini', ['--version'], { stdio: 'ignore', timeout: 5000 }).status === 0
+
+test('Gemini CLI extension: gemini-extension.json with Streamable HTTP url, oauth enabled, and all six skills', () => {
+  const pkg = 'mcp-gemini'
+  const manifest = committedJson(pkg, 'gemini-extension.json', 'extension')
+  assert.deepEqual(Object.keys(manifest), ['name', 'version', 'description', 'mcpServers'])
+  assertPluginName(manifest.name, 'Gemini CLI extension name')
+  assert.equal(manifest.version, rootVersion)
+  assertStatusWording(manifest.description, 'Gemini CLI extension description')
+  assert.deepEqual(manifest.mcpServers, { bet365: { url: expectedUrl(pkg), type: 'http', oauth: { enabled: true } } })
+  assert.deepEqual(readdirSync(path.join(ROOT, 'platform-packages', pkg, 'extension')).sort(), ['gemini-extension.json', 'skills'])
+  assertSkillsCopied(pkg, 'extension')
+})
+
+test('Gemini CLI validates the committed extension', { skip: hasGeminiCli ? false : 'gemini CLI is not on PATH' }, () => {
+  const check = spawnSync('gemini', ['extensions', 'validate', path.join(ROOT, 'platform-packages/mcp-gemini/extension')], { cwd: ROOT, encoding: 'utf8', timeout: 15_000 })
+  assert.equal(check.status, 0, check.stderr || check.stdout)
+})
+
 test('the committed packages are exactly what the generator produces', async () => {
   const packages = await gen.generatePlugins()
-  assert.deepEqual(packages.map((p) => `${p.host}:${p.dir}`), ['claude:mcp-claude/plugin', 'chatgpt:mcp-openai/plugin', 'grok:mcp-grok/plugin'])
+  assert.deepEqual(packages.map((p) => `${p.host}:${p.dir}`), ['claude:mcp-claude/plugin', 'chatgpt:mcp-openai/plugin', 'grok:mcp-grok/plugin', 'gemini:mcp-gemini/plugin', 'gemini-cli:mcp-gemini/extension'])
   const problems = await gen.diffPlugins(packages, path.join(ROOT, 'platform-packages'))
   assert.deepEqual(problems, [], `The plugin packages are out of date. Run \`npm run plugins\` and commit the result.\n${problems.join('\n')}`)
 })
 
 test('each package README, written by hand, describes the package as it is built', async () => {
-  // platform-packages/<pkg>/README.md is not generated (only plugin/ is), so it can drift from what
-  // the generator writes. It says how many skills there are, and ChatGPT's quotes the starter prompts.
+  // platform-packages/<pkg>/README.md is not generated (only plugin/ and extension/ are), so it can drift
+  // from what the generator writes. It says how many skills there are, and ChatGPT/Gemini quote the starter prompts.
   const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
   for (const p of await gen.generatePlugins()) {
     const readme = readFileSync(path.join(ROOT, 'platform-packages', p.pkg, 'README.md'), 'utf8')
     const built = [...p.files.keys()].filter((k) => /^skills\/[^/]+\/SKILL\.md$/.test(k)).length
     const said = new Set([...readme.matchAll(/\b([a-z]+) skills\b/g)].map((m) => m[1]).filter((w) => words.includes(w)))
     assert.deepEqual([...said], [words[built]], `${p.pkg}/README.md says the package has ${words[built]} skills, and no other number`)
-    if (p.host !== 'chatgpt') continue
-    const prompts: string[] = JSON.parse(p.files.get('plugin.json')!.toString('utf8')).extensions['com.openai'].interface.defaultPrompt
-    assert.match(readme, new RegExp(`\\b${words[prompts.length]} starter prompts\\b`), `${p.pkg}/README.md counts the starter prompts`)
-    for (const prompt of prompts) assert.ok(readme.includes(`"${prompt}"`), `${p.pkg}/README.md quotes the starter prompt "${prompt}"`)
+    if (p.host === 'chatgpt') {
+      const prompts: string[] = JSON.parse(p.files.get('plugin.json')!.toString('utf8')).extensions['com.openai'].interface.defaultPrompt
+      assert.match(readme, new RegExp(`\\b${words[prompts.length]} starter prompts\\b`), `${p.pkg}/README.md counts the starter prompts`)
+      for (const prompt of prompts) assert.ok(readme.includes(`"${prompt}"`), `${p.pkg}/README.md quotes the starter prompt "${prompt}"`)
+    } else if (p.host === 'gemini') {
+      const prompts: string[] = JSON.parse(p.files.get('plugin.json')!.toString('utf8')).suggestedPrompts
+      assert.match(readme, new RegExp(`\\b${words[prompts.length]} starter prompts\\b`), `${p.pkg}/README.md counts the starter prompts`)
+      for (const prompt of prompts) assert.ok(readme.includes(`"${prompt}"`), `${p.pkg}/README.md quotes the starter prompt "${prompt}"`)
+    }
   }
 })
 
 test('an origin given to the generator replaces the one in profile.json', async () => {
   const packages = await gen.generatePlugins({ origin: 'https://plugins.example.test/' })
-  assert.deepEqual(packages.map((p) => p.url), ['https://plugins.example.test/mcp/claude', 'https://plugins.example.test/mcp/chatgpt', 'https://plugins.example.test/mcp/grok'])
-  for (const p of packages) assert.match(p.files.get(p.host === 'claude' ? '.mcp.json' : 'mcp.json')!.toString('utf8'), /"url": "https:\/\/plugins\.example\.test\/mcp\//)
+  assert.deepEqual(packages.map((p) => p.url), [
+    'https://plugins.example.test/mcp/claude',
+    'https://plugins.example.test/mcp/chatgpt',
+    'https://plugins.example.test/mcp/grok',
+    'https://plugins.example.test/mcp/gemini',
+    'https://plugins.example.test/mcp/gemini',
+  ])
+  const mcpFile = (host: Package['host']) => (host === 'claude' ? '.mcp.json' : host === 'gemini' ? 'mcp_config.json' : host === 'gemini-cli' ? 'gemini-extension.json' : 'mcp.json')
+  for (const p of packages) assert.match(p.files.get(mcpFile(p.host))!.toString('utf8'), /"(?:url|httpUrl)": "https:\/\/plugins\.example\.test\/mcp\//)
   assert.equal(gen.normalizeOrigin('http://localhost:3365'), 'http://localhost:3365', 'plain http for a local server')
   assert.throws(() => gen.normalizeOrigin('http://plugins.example.test'), /https/)
   assert.throws(() => gen.normalizeOrigin('https://plugins.example.test/mcp'), /scheme and host only/)
@@ -297,7 +371,13 @@ test('unzip can list and verify the archives the command line writes', { skip: h
   try {
     const built = run('--out', out, '--origin', 'https://plugins.example.test', '--zip')
     assert.equal(built.status, 0, built.stderr)
-    for (const [host, pkg, manifest] of [['claude', 'mcp-claude', '.claude-plugin/plugin.json'], ['chatgpt', 'mcp-openai', 'plugin.json'], ['grok', 'mcp-grok', 'plugin.json']]) {
+    for (const [host, dir, manifest] of [
+      ['claude', 'mcp-claude/plugin', '.claude-plugin/plugin.json'],
+      ['chatgpt', 'mcp-openai/plugin', 'plugin.json'],
+      ['grok', 'mcp-grok/plugin', 'plugin.json'],
+      ['gemini', 'mcp-gemini/plugin', 'plugin.json'],
+      ['gemini-cli', 'mcp-gemini/extension', 'gemini-extension.json'],
+    ]) {
       const zip = path.join(out, `bet365-${host}.zip`)
       const listing = spawnSync('unzip', ['-l', zip], { encoding: 'utf8' })
       assert.equal(listing.status, 0, listing.stderr)
@@ -305,7 +385,7 @@ test('unzip can list and verify the archives the command line writes', { skip: h
       assert.ok(names.includes(`bet365/${manifest}`), `${host}: the manifest is at the plugin root`)
       assert.ok(names.includes('bet365/skills/bet365-placing-a-bet/SKILL.md'))
       assert.ok(names.every((n) => n.startsWith('bet365/')), `${host}: one top-level folder`)
-      assert.equal(names.length, readdirSync(path.join(out, pkg, 'plugin'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length, `${host}: every file is in the archive`)
+      assert.equal(names.length, readdirSync(path.join(out, dir), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length, `${host}: every file is in the archive`)
       assert.equal(spawnSync('unzip', ['-tq', zip], { encoding: 'utf8' }).status, 0, `${host}: every entry passes unzip's CRC test`)
     }
     assert.match(readFileSync(path.join(out, 'mcp-grok/plugin/mcp.json'), 'utf8'), /https:\/\/plugins\.example\.test\/mcp\/grok/, '--origin wins over PLUGIN_ORIGIN')

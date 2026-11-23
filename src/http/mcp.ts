@@ -1,5 +1,5 @@
 // Streamable HTTP transport entry point for all MCP endpoints (`/mcp`, `/mcp/claude`,
-// `/mcp/chatgpt`, `/mcp/grok`). Handles what the SDK's `createMcpHandler` intentionally leaves
+// `/mcp/chatgpt`, `/mcp/grok`, `/mcp/gemini`). Handles what the SDK's `createMcpHandler` intentionally leaves
 // to the application: `Origin` validation, CORS, bearer token verification, and pre-SDK HTTP
 // 401/403 OAuth challenges. Each POST carries one JSON-RPC message and is served by a fresh
 // stateless `McpServer`; GET and DELETE return `405 Method Not Allowed` with no sessions.

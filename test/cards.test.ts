@@ -45,7 +45,8 @@ function card(widget: string, host: Host = () => ({ result: {} })) {
   const settle = () => new Promise((r) => setImmediate(r)).then(() => new Promise((r) => setImmediate(r)))
   return {
     root,
-    render: (data: Any, isError?: boolean, meta?: Any) => window.bet365Render(data, isError, meta, { structuredContent: data, isError, _meta: meta, content: [] }),
+    render: (data: Any | undefined, isError?: boolean, meta?: Any, result?: Any) =>
+      window.bet365Render(data, isError, meta, result ?? { structuredContent: data, isError, _meta: meta, content: [] }),
     click: async (dataset: Any) => (clicks({ target: { closest: () => ({ dataset }) } }), settle()),
     /** One tick of the card's polling: false once it has stopped. */
     async tick() {
@@ -127,4 +128,24 @@ test('live scores are escaped like everything else on a card', () => {
   c.render({ events: [{ id: 'E1', name: 'Raiders @ Broncos', status: 'in_play', inPlay: { score: { away: '<img src=x onerror=alert(1)>', home: 3 } }, league: { name: 'NFL' } }] })
   assert.doesNotMatch(c.root.innerHTML, /<img src=x/)
   assert.match(c.root.innerHTML, /&lt;img src=x/)
+})
+
+test('when a host omits structuredContent, cards show the tool result text instead of false empty states', () => {
+  for (const [widget, text, forbidden] of [
+    ['sports', 'Las Vegas Raiders @ Denver Broncos (NFL, Sun, Nov 22, 4:05 PM EST)\nMoney Line: Raiders 5.20, Broncos 1.16', /No game found/],
+    ['bets', 'REF0000001: Broncos to win, £10.00 to return £11.60', /No bets\./],
+    ['promos', 'Football Acca Boost: up to 70% bonus on winning accumulators.', /No promotions right now/],
+  ] as const) {
+    const c = card(widget)
+    const meta = widget === 'sports' ? { 'com.bet365/card': { markets: {} } } : {}
+    c.render(undefined, false, meta, { content: [{ type: 'text', text }], _meta: meta })
+    assert.doesNotMatch(c.root.innerHTML, forbidden, `${widget} must not render false empty copy`)
+    assert.ok(plain(c.root.innerHTML).includes(text.split('\n')[0]), `${widget} renders the tool result text`)
+    assert.match(c.root.innerHTML, /class="logo"/, `${widget} keeps header when card data is present`)
+  }
+  // Held-back sports result (no card meta and no structuredContent): text only, no bet365 logo.
+  const held = card('sports')
+  held.render(undefined, false, {}, { content: [{ type: 'text', text: 'Raiders @ Broncos' }], _meta: {} })
+  assert.doesNotMatch(held.root.innerHTML, /class="logo"/)
+  assert.match(plain(held.root.innerHTML), /Raiders @ Broncos/)
 })

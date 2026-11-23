@@ -175,7 +175,7 @@ export function readAnswerFile(path: string): AnswerFile {
 /** The tool names each lab's endpoint lists, from the served files, for the labs that have one. */
 export function servedTools(dir: string): Record<string, Set<string>> {
   const out: Record<string, Set<string>> = {}
-  for (const lab of ['claude', 'chatgpt', 'grok', 'generic']) {
+  for (const lab of ['claude', 'chatgpt', 'grok', 'gemini', 'generic']) {
     const file = join(dir, `${lab}.json`)
     if (existsSync(file)) out[lab] = new Set((JSON.parse(readFileSync(file, 'utf8')) as { tools: { name: string }[] }).tools.map((t) => t.name))
   }

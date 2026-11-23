@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "platform": "Google / Gemini",
+  "coreRepository": "https://gitlab.com/hillsidetech/innovation/bet365-mcp/mcp-core",
+  "route": "/mcp/gemini",
+  "proposedCorporateDevOrigin": "https://bet365-mcp.innovation3.dev.lb.local",
+  "deploymentStatus": "not deployed",
+  "externalConnectorStatus": "not registered",
+  "authentication": "HTTP 401 on protected tools (OAuth 2.1 + PKCE, DCR/CIMD)",
+  "cards": "MCP Apps on Connected Apps (Gemini/Search) and Antigravity App (with data: in CSP); text only for 2026-07-28 clients omitting MCP Apps"
+}

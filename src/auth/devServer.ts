@@ -31,24 +31,35 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 const oauthError = (error: string, description: string, status = 400) => json({ error, error_description: description }, status)
 const notFound = () => new Response('Not found', { status: 404 })
 
-export const MCP_PATHS = ['/mcp', '/mcp/claude', '/mcp/chatgpt', '/mcp/grok']
+export const MCP_PATHS = (Object.keys(PLATFORMS) as (keyof typeof PLATFORMS)[]).map((id) => (id === 'generic' ? '/mcp' : `/mcp/${id}`))
 const resources = () => MCP_PATHS.map((p) => config.baseUrl + p)
 /** The platform profile served at a resource URL (https://host/mcp/claude → claude). */
 const platformForResource = (resource: string) => Object.values(PLATFORMS).find((pf) => resource === (pf.id === 'generic' ? config.mcpUrl : `${config.mcpUrl}/${pf.id}`))
 
 /**
+ * Google Connected Apps Platform OAuth redirect patterns (https://developers.google.com/connected-apps/mcp/oauth):
+ * `https://oauth-redirect{,-sandbox,-test}.googleusercontent.com/{r,a}/*`. These hosts and paths
+ * belong exclusively to Google Account Linking / Connected Apps, so matching them when `resource`
+ * is omitted routes consumer Gemini and Gemini Developer Mode tokens to `/mcp/gemini`.
+ */
+const GOOGLE_CONNECTED_APPS_REDIRECT = /^https:\/\/oauth-redirect(?:-(?:sandbox|test))?\.googleusercontent\.com\/[ra]\/.+$/
+
+/**
  * Stopgap endpoint selection when a client omits the RFC 8707 `resource` parameter
  * (https://www.rfc-editor.org/rfc/rfc8707.html; MCP clients MUST send `resource=`, see
  * docs/research/mcp-protocol.md, B4). Tokens stay bound to one endpoint, so a redirect URI that a
- * platform lists, exactly as listed, selects that platform's endpoint, and anything else gets `/mcp`.
- * The whole URI is compared, not its origin: Grok's profile lists Grok Bot's callback on Cursor's
- * origin, and Cursor's other clients there must not be sent to /mcp/grok. ChatGPT's per-connector
- * `/connector/oauth/{callback_id}` callbacks, used only without RFC 9207 `iss`, which this server
- * advertises, therefore get `/mcp` too.
+ * platform lists, exactly as listed (or one of Google Connected Apps' six dedicated redirect
+ * patterns), selects that platform's endpoint, and anything else gets `/mcp`.
+ * The whole URI is compared for static entries, not its origin: Grok's profile lists Grok Bot's
+ * callback on Cursor's origin, and Cursor's other clients there must not be sent to /mcp/grok.
+ * ChatGPT's per-connector `/connector/oauth/{callback_id}` callbacks, used only without RFC 9207
+ * `iss`, which this server advertises, therefore get `/mcp` too.
  */
 export function defaultResourceFor(redirectUri: string): string {
   const platform = Object.values(PLATFORMS).find((pf) => pf.id !== 'generic' && pf.oauthRedirectUris.includes(redirectUri))
-  return platform ? `${config.mcpUrl}/${platform.id}` : config.mcpUrl
+  if (platform) return `${config.mcpUrl}/${platform.id}`
+  if (GOOGLE_CONNECTED_APPS_REDIRECT.test(redirectUri)) return `${config.mcpUrl}/gemini`
+  return config.mcpUrl
 }
 
 /**
@@ -382,26 +393,45 @@ export async function authorizeDecision(request: Request) {
 /** Write scopes survive refreshes for 12 hours after the customer granted them, then need a reconnect. */
 const WRITE_GRANT_SECONDS = 12 * 3600
 
-function issue(sub: string, clientId: string, scope: string, aud: string, grantedAt: number) {
+function issue(sub: string, clientId: string, scope: string, aud: string, grantedAt: number, reuseRefreshToken?: string) {
   const write = scope.split(' ').some((s) => (WRITE_SCOPES as string[]).includes(s))
   const ttl = write ? ACCESS_TOKEN_TTL.write : ACCESS_TOKEN_TTL.read
   return json({
     access_token: sign({ typ: 'access', sub, scope, aud, iss: config.issuer, client_id: clientId }, ttl),
     token_type: 'Bearer',
     expires_in: ttl,
-    refresh_token: sign({ typ: 'refresh', jti: randomId(), sub, c: clientId, s: scope, aud, g: grantedAt }, 30 * 86400),
+    refresh_token: reuseRefreshToken ?? sign({ typ: 'refresh', jti: randomId(), sub, c: clientId, s: scope, aud, g: grantedAt }, 30 * 86400),
     scope,
   })
+}
+
+/** Reads `client_id` from the form body, falling back to `Authorization: Basic` (RFC 6749 §2.3.1). */
+function tokenClientId(request: Request, form: URLSearchParams): string | null {
+  const fromForm = form.get('client_id')
+  if (fromForm) return fromForm
+  const authz = request.headers.get('authorization')
+  const m = /^Basic\s+(\S+)$/i.exec(authz?.trim() ?? '')
+  if (!m) return null
+  const decoded = Buffer.from(m[1], 'base64').toString('utf8')
+  const sep = decoded.indexOf(':')
+  if (sep < 0) return null
+  const raw = decoded.slice(0, sep)
+  try {
+    return decodeURIComponent(raw.replace(/\+/g, '%20'))
+  } catch {
+    return raw
+  }
 }
 
 export async function token(request: Request) {
   if (!config.devSignIn) return notFound()
   const form = new URLSearchParams(await request.text())
+  const clientId = tokenClientId(request, form)
   const grant = form.get('grant_type')
   if (grant === 'authorization_code') {
     const code = verify<{ typ: string; jti: string; c: string; r: string; cc: string; s: string; sub: string; aud: string }>(form.get('code') ?? '')
     if (code?.typ !== 'code') return oauthError('invalid_grant', 'Invalid or expired code')
-    if (form.get('client_id') !== code.c) return oauthError('invalid_grant', 'client_id is required and must match the code')
+    if (clientId !== code.c) return oauthError('invalid_grant', 'client_id is required and must match the code')
     if (form.get('redirect_uri') && form.get('redirect_uri') !== code.r) return oauthError('invalid_grant', 'redirect_uri mismatch')
     if (!pkceMatches(form.get('code_verifier') ?? '', code.cc)) return oauthError('invalid_grant', 'PKCE verification failed')
     const resource = form.get('resource')?.replace(/\/$/, '')
@@ -410,22 +440,27 @@ export async function token(request: Request) {
     return issue(code.sub, code.c, code.s, code.aud, Math.floor(Date.now() / 1000))
   }
   if (grant === 'refresh_token') {
-    const rt = verify<{ typ: string; jti: string; sub: string; c: string; s: string; aud: string; g: number }>(form.get('refresh_token') ?? '')
+    const rawRefresh = form.get('refresh_token') ?? ''
+    const rt = verify<{ typ: string; jti: string; sub: string; c: string; s: string; aud: string; g: number }>(rawRefresh)
     if (rt?.typ !== 'refresh') return oauthError('invalid_grant', 'Invalid or expired refresh token')
-    if (form.get('client_id') !== rt.c) return oauthError('invalid_grant', 'client_id is required and must match the token')
+    if (clientId !== rt.c) return oauthError('invalid_grant', 'client_id is required and must match the token')
     // RFC 8707: a refresh token keeps the audience it was granted for. A different `resource` is
     // refused, before the token is spent, as the authorization-code grant does for its own mismatch.
     const resource = form.get('resource')?.replace(/\/$/, '')
     if (resource && resource !== rt.aud) return oauthError('invalid_target', 'resource does not match the one this refresh token was granted for')
-    // MCP requires rotating refresh tokens for public clients (DCR and CIMD are public):
-    // each `jti` works once and a fresh refresh token is issued below
+    // Google Connected Apps Persistent Linking requires returning the exact same refresh token
+    // without rotation (https://developers.google.com/connected-apps/mcp/oauth); other public
+    // clients rotate refresh tokens per MCP 2026-07-28 security considerations
     // (https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations#token-theft).
-    if (!(await getStore().setIfAbsent(`refresh-used:${rt.jti}`, 1, 31 * 86400))) return oauthError('invalid_grant', 'Refresh token already used')
+    const client = await resolveClient(rt.c)
+    const persistentRefresh = !!client?.redirectUris.some((u) => GOOGLE_CONNECTED_APPS_REDIRECT.test(u))
+    if (!persistentRefresh && !(await getStore().setIfAbsent(`refresh-used:${rt.jti}`, 1, 31 * 86400)))
+      return oauthError('invalid_grant', 'Refresh token already used')
     // Narrowing on refresh is allowed; widening is not. Write scopes lapse 12 hours after the grant.
     const asked = form.get('scope')?.split(/\s+/).filter(Boolean)
     let scope = asked?.length ? asked.filter((s) => rt.s.split(' ').includes(s)) : rt.s.split(' ')
     if (Date.now() / 1000 - rt.g > WRITE_GRANT_SECONDS) scope = scope.filter((s) => !(WRITE_SCOPES as string[]).includes(s))
-    return issue(rt.sub, rt.c, scope.join(' '), rt.aud, rt.g)
+    return issue(rt.sub, rt.c, scope.join(' '), rt.aud, rt.g, persistentRefresh ? rawRefresh : undefined)
   }
   return oauthError('unsupported_grant_type', 'Use authorization_code or refresh_token')
 }

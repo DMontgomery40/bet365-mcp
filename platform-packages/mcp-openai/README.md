@@ -25,7 +25,7 @@ ChatGPT calls the server from OpenAI's cloud. Secure MCP Tunnel can reach a priv
 | `plugin/skills/<name>/SKILL.md` | The six skills, copied from `skills/` in mcp-core. ChatGPT finds them in `skills/`, so the manifest has no `skills` field. `bet365-getting-started` is the setup skill |
 | `plugin/assets/bet365-icon-512.png` | The logo the manifest references, copied from `assets/`. It is the provisional file |
 
-The three starter prompts are neutral questions: "Who plays in the Premier League this weekend?", "How have my bets gone this year?" and "What can I do with bet365 here?". None of them invites a bet. They are written in `scripts/build-plugins.mjs` (`defaultPrompt`), and a test in mcp-core fails if this README stops quoting them.
+The three starter prompts are neutral questions: "Who plays in the Premier League this weekend?", "How have my bets gone this year?" and "What can I do with bet365 here?". None of them invites a bet. They are written in `scripts/build-plugins.mjs` (`STARTER_PROMPTS`), and a test in mcp-core fails if this README stops quoting them.
 
 **Rebuild.** Edit the skills in mcp-core's `skills/` folder, run `npm run plugins` there and commit the result. `npm run plugins -- --check` fails when `plugin/` is out of date.
 

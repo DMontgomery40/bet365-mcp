@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "bet365": {
+      "url": "https://bet365-mcp.innovation3.dev.lb.local/mcp/gemini",
+      "tools": {
+        "sports_lookup": {
+          "eager": true
+        },
+        "search_events": {
+          "eager": true
+        },
+        "get_live_scores": {
+          "eager": true
+        },
+        "get_event_markets": {
+          "eager": true
+        },
+        "get_player_props": {
+          "eager": true
+        }
+      }
+    }
+  }
+}

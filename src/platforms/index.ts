@@ -3,11 +3,12 @@ import { generic } from './generic'
 import { claude } from './claude'
 import { chatgpt } from './chatgpt'
 import { grok } from './grok'
+import { gemini } from './gemini'
 
-export const PLATFORMS: Record<PlatformProfile['id'], PlatformProfile> = { generic, claude, chatgpt, grok }
+export const PLATFORMS: Record<PlatformProfile['id'], PlatformProfile> = { generic, claude, chatgpt, grok, gemini }
 
 export const platformFor = (segment?: string): PlatformProfile | null =>
-  !segment ? generic : segment === 'claude' || segment === 'chatgpt' || segment === 'grok' ? PLATFORMS[segment] : null
+  !segment ? generic : segment !== 'generic' && segment in PLATFORMS ? PLATFORMS[segment as PlatformProfile['id']] : null
 
 export const allRedirectUris = () => Object.values(PLATFORMS).flatMap((p) => p.oauthRedirectUris)
 

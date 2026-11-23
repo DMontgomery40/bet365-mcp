@@ -26,7 +26,7 @@ import pkg from '../package.json'
 // (test/descriptions.test.ts holds them). Tool descriptions are the same on every endpoint too.
 // Longer workflow skills ship in per-host plugin packages rather than over MCP: the SDK implements
 // the Beta Skills extension (`io.modelcontextprotocol/skills`, SEP-2640), but none of Claude,
-// ChatGPT, or Grok documents loading skills from a remote connector as of November 2026 (docs/research/mcp-protocol.md, H6-H7).
+// ChatGPT, Grok or Gemini documents loading skills from a remote connector as of November 2026 (docs/research/mcp-protocol.md, H6-H7).
 // - Discover `instructions`: https://modelcontextprotocol.io/specification/2026-07-28/server/discover#discoverresult
 // - Skills extension: https://modelcontextprotocol.io/extensions/skills/overview
 // - SDK skills support: https://ts.sdk.modelcontextprotocol.io/v2/servers/skills
@@ -118,7 +118,7 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
   // the client declared (`cardsFor`). The MCP Apps spec says servers SHOULD check the client's
   // capabilities before registering UI-enabled tools
   // (https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L1529-L1559).
-  // Under 'negotiate' (`/mcp`, `/mcp/claude`, `/mcp/grok`) a client that sent its capabilities
+  // Under 'negotiate' (`/mcp`, `/mcp/claude`, `/mcp/grok`, `/mcp/gemini`) a client that sent its capabilities
   // gets cards only if it declared `io.modelcontextprotocol/ui`, and a 2025-era client that sent
   // none gets the profile's default; under 'always' (`/mcp/chatgpt`) the profile decides alone.
   const widgets = cardsFor(platform, served.clientShowsApps)
@@ -202,12 +202,15 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
   // (`resources/read`) per SDK v2 (https://ts.sdk.modelcontextprotocol.io/v2/servers/resources#return-the-contents-from-the-read-callback).
   // Empty `csp` arrays block all external fetches and asset loads in the host's sandboxed iframe
   // (https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L272-L287).
+  // Google's Connected Apps Platform requires explicitly listing `data:` in `resourceDomains` when
+  // a widget embeds `data:` URIs (our cards inline the bet365 logo as `data:image/png;base64,...`):
+  // https://developers.google.com/connected-apps/mcp/server-optimization#csp_guidelines.
   // For ChatGPT, `openai/widgetCSP.redirect_domains` is still needed for trusted external link
   // targets because `_meta.ui.csp` has no redirect allowlist (as of November 2026).
   if (widgets)
     for (const w of WIDGETS) {
       const uri = widgetUri(w.name)
-      const ui = { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true }
+      const ui = { csp: { connectDomains: [], resourceDomains: platform.id === 'gemini' ? ['data:'] : [] }, prefersBorder: true }
       const openai = platform.id === 'chatgpt' ? { 'openai/widgetDescription': w.description, 'openai/widgetPrefersBorder': true, 'openai/widgetCSP': { connect_domains: [], resource_domains: [], redirect_domains: w.redirectDomains() } } : {}
       // ChatGPT also reads `_meta.ui.domain` on the resource contents: the "Dedicated origin for
       // hosted components (required when submitting a plugin with UI; must be unique per plugin)"

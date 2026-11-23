@@ -11,7 +11,7 @@ import { FieldTable } from './FieldTable'
 
 export const dynamic = 'force-dynamic'
 
-const PROFILE_ORDER = ['generic', 'claude', 'chatgpt', 'grok'] as const
+const PROFILE_ORDER = ['generic', 'claude', 'chatgpt', 'grok', 'gemini'] as const
 
 const INTEGRATIONS = [
   ['Odds', 'Fixture, market, selection and price contracts', 'Internal adapter is a stub. A configured development feed can supply limited sample coverage.'],

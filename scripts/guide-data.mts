@@ -107,7 +107,7 @@ function extraScopeRules(def: (typeof TOOLS)[number]) {
 }
 
 const files = toolFiles()
-const platformOrder = ['generic', 'claude', 'chatgpt', 'grok'] as const
+const platformOrder = ['generic', 'claude', 'chatgpt', 'grok', 'gemini'] as const
 const endpointOf = (id: string) => (id === 'generic' ? '/mcp' : `/mcp/${id}`)
 /**
  * Mirrors `buildServer` in src/server.ts for a client that sends no capabilities (the profile's

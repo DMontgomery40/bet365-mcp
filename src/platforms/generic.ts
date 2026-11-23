@@ -2,7 +2,7 @@
 // Inspector: `npx @modelcontextprotocol/inspector`). Uses standard pre-SDK HTTP 401 discovery
 // (RFC 9728) per protected tool, standard MCP Apps `ui://` resources with no vendor-specific
 // `_meta`, and no pre-allowlisted redirect URIs (clients register via CIMD or DCR). It follows the
-// client's word on cards (`cardMode: 'negotiate'`, as `/mcp/claude` and `/mcp/grok` do): a
+// client's word on cards (`cardMode: 'negotiate'`, as `/mcp/claude`, `/mcp/grok` and `/mcp/gemini` do): a
 // 2026-07-28 request whose capabilities leave out `io.modelcontextprotocol/ui` gets no card
 // metadata (`src/server.ts`, `buildServer`). The result size limit copies Claude's documented
 // number. What each lab does differently: docs/per-lab.md.

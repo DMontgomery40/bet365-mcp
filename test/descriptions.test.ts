@@ -11,14 +11,15 @@ import { TOOLS, toolByName } from '../src/tools'
 import { describeTool } from '../src/tools/define'
 import { INSTRUCTIONS } from '../src/platforms/text'
 import { ALL_SCOPES } from '../src/auth/scopes'
-import { defaultResourceFor } from '../src/auth/devServer'
+import { defaultResourceFor, MCP_PATHS } from '../src/auth/devServer'
+import { platformFor } from '../src/platforms'
 
 beforeEach(() => {
   reset()
   delete process.env.ASSISTANT_SUGGESTIONS
 })
 
-const LABS = ['generic', 'claude', 'chatgpt', 'grok'] as const
+const LABS = ['generic', 'claude', 'chatgpt', 'grok', 'gemini'] as const
 const APPS = { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } }
 /** What Claude Code declares on a 2026-07-28 connection: "elicitation: {form: {}, url: {}}" and no MCP Apps (docs/per-lab.md section 12). */
 const CLAUDE_CODE = { elicitation: { form: {}, url: {} } }
@@ -50,9 +51,20 @@ async function onLab(id: (typeof LABS)[number], opts: { capabilities?: Record<st
 
 /**
  * Tools each endpoint lists to a client that sends no capabilities: all 42, less stop_suggestions
- * where cards are served (generic, Claude and ChatGPT by default); Grok serves no cards by default.
+ * where cards are served (generic, Claude, ChatGPT and Gemini by default); Grok serves no cards by default.
  */
-const LISTED = { generic: 41, claude: 41, chatgpt: 41, grok: 42 } as const
+const LISTED = { generic: 41, claude: 41, chatgpt: 41, grok: 42, gemini: 41 } as const
+
+test('PLATFORMS, MCP_PATHS, platformFor and LABS stay in sync', () => {
+  assert.deepEqual(Object.keys(PLATFORMS), [...LABS])
+  assert.deepEqual(
+    MCP_PATHS,
+    LABS.map((id) => (id === 'generic' ? '/mcp' : `/mcp/${id}`)),
+  )
+  for (const id of LABS) assert.equal(platformFor(id === 'generic' ? undefined : id)?.id, id)
+  assert.equal(platformFor('generic'), null)
+  assert.equal(platformFor('unknown'), null)
+})
 
 test("every endpoint serves each tool's guide as one description, the same on every lab", async () => {
   for (const id of LABS) {
@@ -226,11 +238,23 @@ test('cards per lab: a Claude Code style client on /mcp/claude gets none and the
   const text = await cardsOn(await client(PLATFORMS.grok, { capabilities: CLAUDE_CODE, token: tokenFor('g-apps', 'grok') }))
   assert.ok(text.ui === undefined && !text.resources && text.names.includes('stop_suggestions'))
 
-  // ChatGPT attaches cards whatever the client declares; /mcp negotiates.
+  // ChatGPT attaches cards whatever the client declares; /mcp and /mcp/gemini negotiate.
   const gpt = await cardsOn(await client(PLATFORMS.chatgpt, { capabilities: CLAUDE_CODE }))
   assert.equal(gpt.ui.resourceUri, 'ui://bet365/event.html')
   assert.ok(!gpt.names.includes('stop_suggestions'))
   assert.equal((await cardsOn(await client(PLATFORMS.generic, { capabilities: CLAUDE_CODE }))).ui, undefined)
+
+  // Gemini: a 2026-07-28 client declaring MCP Apps gets cards; one declaring capabilities without
+  // MCP Apps gets plain text + stop_suggestions. A 2025-era client (such as Connected Apps Platform
+  // up to 2025-11-25, or Gemini CLI 0.67.0 at 2025-06-18) sends no per-request capabilities and gets the cards default.
+  const agyApp = await cardsOn(await client(PLATFORMS.gemini, { capabilities: { extensions: APPS } }))
+  assert.equal(agyApp.ui.resourceUri, 'ui://bet365/event.html')
+  assert.ok(agyApp.resources && agyApp.extension && !agyApp.names.includes('stop_suggestions'))
+  const geminiTextOnly = await cardsOn(await client(PLATFORMS.gemini, { capabilities: CLAUDE_CODE }))
+  assert.ok(geminiTextOnly.ui === undefined && !geminiTextOnly.resources && !geminiTextOnly.extension && geminiTextOnly.names.includes('stop_suggestions'))
+  const geminiLegacy = await cardsOn(await client(PLATFORMS.gemini, { legacy: true }))
+  assert.equal(geminiLegacy.ui.resourceUri, 'ui://bet365/event.html')
+  assert.ok(geminiLegacy.resources && geminiLegacy.extension && !geminiLegacy.names.includes('stop_suggestions'))
 })
 
 test('the offers follow the negotiated answer: text on Claude Code, none where cards are served', async () => {
@@ -248,6 +272,13 @@ test('the offers follow the negotiated answer: text on Claude Code, none where c
   assert.equal(await offer(await client(PLATFORMS.grok, { capabilities: { extensions: APPS }, token: tokenFor('gb1', 'grok') })), undefined)
   await withHistory('gb2')
   assert.equal((await offer(await client(PLATFORMS.grok, { legacy: true, token: tokenFor('gb2', 'grok') })))?.kind, 'betting_review')
+  // Gemini: clients getting cards (MCP Apps declared, or 2025-era legacy default) get no text offer;
+  // a 2026-07-28 client sending capabilities without MCP Apps gets text offers.
+  await withHistory('gm1')
+  assert.equal(await offer(await client(PLATFORMS.gemini, { legacy: true, token: tokenFor('gm1', 'gemini') })), undefined)
+  assert.equal(await offer(await client(PLATFORMS.gemini, { capabilities: { extensions: APPS }, token: tokenFor('gm1', 'gemini') })), undefined)
+  await withHistory('gm2')
+  assert.equal((await offer(await client(PLATFORMS.gemini, { capabilities: CLAUDE_CODE, token: tokenFor('gm2', 'gemini') })))?.kind, 'betting_review')
 })
 
 test('a client that sends no capabilities gets what it got before, on every endpoint', async () => {
@@ -292,9 +323,23 @@ test("Grok: Grok Bot's OAuth callback is allowed and selects /mcp/grok", () => {
   assert.equal(defaultResourceFor('https://www.cursor.com/bot/mcp/oauth/callback'), 'https://mcp.test/mcp/grok')
 })
 
+test('Gemini: Antigravity and Google Connected Apps OAuth callbacks select /mcp/gemini', () => {
+  assert.ok(PLATFORMS.gemini.oauthRedirectUris.includes('https://antigravity.google/oauth-callback'))
+  assert.equal(defaultResourceFor('https://antigravity.google/oauth-callback'), 'https://mcp.test/mcp/gemini')
+  for (const uri of [
+    'https://oauth-redirect.googleusercontent.com/r/project-1',
+    'https://oauth-redirect-sandbox.googleusercontent.com/r/project-1',
+    'https://oauth-redirect-test.googleusercontent.com/r/project-1',
+    'https://oauth-redirect.googleusercontent.com/a/project-1',
+    'https://oauth-redirect-sandbox.googleusercontent.com/a/project-1',
+    'https://oauth-redirect-test.googleusercontent.com/a/project-1',
+  ])
+    assert.equal(defaultResourceFor(uri), 'https://mcp.test/mcp/gemini', uri)
+})
+
 test('a client that omits resource is sent to the endpoint whose profile lists its exact redirect URI, and anything else to /mcp', () => {
   // Every listed callback selects its own lab's endpoint.
-  for (const id of ['claude', 'chatgpt', 'grok'] as const) for (const uri of PLATFORMS[id].oauthRedirectUris) assert.equal(defaultResourceFor(uri), `https://mcp.test/mcp/${id}`, uri)
+  for (const id of ['claude', 'chatgpt', 'grok', 'gemini'] as const) for (const uri of PLATFORMS[id].oauthRedirectUris) assert.equal(defaultResourceFor(uri), `https://mcp.test/mcp/${id}`, uri)
   // Cursor's other clients share Grok Bot's origin and are not Grok.
   assert.equal(defaultResourceFor('https://www.cursor.com/agents/mcp/oauth/callback'), 'https://mcp.test/mcp')
   assert.equal(defaultResourceFor('https://www.cursor.com/bot/mcp/oauth/callback/other'), 'https://mcp.test/mcp')
@@ -302,8 +347,11 @@ test('a client that omits resource is sent to the endpoint whose profile lists i
   assert.equal(defaultResourceFor('https://claude.ai/some/other/callback'), 'https://mcp.test/mcp')
   assert.equal(defaultResourceFor('https://chatgpt.com/connector/oauth/abc123'), 'https://mcp.test/mcp')
   assert.equal(defaultResourceFor('https://grok.com/connectors-oauth-exchange-code'), 'https://mcp.test/mcp', 'without the listed trailing slash')
-  // Loopback (Claude Code), unknown hosts and junk get the generic endpoint.
-  for (const uri of ['http://127.0.0.1:53682/callback', 'https://example.com/cb', 'not a url', '']) assert.equal(defaultResourceFor(uri), 'https://mcp.test/mcp', uri)
+  assert.equal(defaultResourceFor('https://antigravity.google/other'), 'https://mcp.test/mcp')
+  assert.equal(defaultResourceFor('https://oauth-redirect.googleusercontent.com/x/project-1'), 'https://mcp.test/mcp', 'non-r/a path must not match Connected Apps')
+  assert.equal(defaultResourceFor('https://oauth-redirect.googleusercontent.com/r/'), 'https://mcp.test/mcp', 'empty Connected Apps suffix must not match')
+  // Loopback (Claude Code, Gemini CLI), unknown hosts and junk get the generic endpoint.
+  for (const uri of ['http://127.0.0.1:53682/callback', 'http://localhost:7777/oauth/callback', 'https://example.com/cb', 'not a url', '']) assert.equal(defaultResourceFor(uri), 'https://mcp.test/mcp', uri)
 })
 
 test('Claude: money actions ask every time in Claude Code, and the core sports tools load up front; no other endpoint sends these keys', async () => {
@@ -317,6 +365,6 @@ test('Claude: money actions ask every time in Claude Code, and the core sports t
       assert.equal(meta['anthropic/alwaysLoad'], CORE.includes(t.name) ? true : undefined, t.name)
     }
   }
-  for (const id of ['generic', 'chatgpt', 'grok'] as const)
+  for (const id of ['generic', 'chatgpt', 'grok', 'gemini'] as const)
     for (const t of (await (await onLab(id)).listTools()).tools) assert.ok(!Object.keys(t._meta ?? {}).some((k) => k.startsWith('anthropic/')), `${id} ${t.name}`)
 })

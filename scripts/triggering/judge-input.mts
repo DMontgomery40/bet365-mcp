@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 export const JUDGE_INPUT_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../test/triggering/judge-input')
 const dir = dirname(JUDGE_INPUT_DIR)
-const PRODUCT = { claude: 'Claude (claude.ai)', chatgpt: 'ChatGPT', grok: 'Grok (grok.com)' } as const
+const PRODUCT = { claude: 'Claude (claude.ai)', chatgpt: 'ChatGPT', grok: 'Grok (grok.com)', gemini: 'Gemini (gemini.google.com)' } as const
 
 /** Each lab's file name in judge-input/ and its text. */
 export function judgeInputs(): Record<string, string> {

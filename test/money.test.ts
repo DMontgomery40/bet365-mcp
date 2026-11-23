@@ -319,13 +319,38 @@ test('a client that sends no resource indicator gets a token for its own platfor
     const tok = await (await dev.token(new Request('https://mcp.test/oauth/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: reg.client_id, code_verifier: verifier }) }))).json()
     const hit = async (platform: keyof typeof PLATFORMS) =>
       (await handleMcp(new Request(`https://mcp.test/mcp${platform === 'generic' ? '' : `/${platform}`}`, { method: 'POST', headers: { authorization: `Bearer ${tok.access_token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }), PLATFORMS[platform])).status
-    return { generic: await hit('generic'), claude: await hit('claude'), chatgpt: await hit('chatgpt'), grok: await hit('grok') }
+    return { generic: await hit('generic'), claude: await hit('claude'), chatgpt: await hit('chatgpt'), grok: await hit('grok'), gemini: await hit('gemini') }
   }
   // Each platform's own callback gets a token for that platform's endpoint, and for no other.
-  assert.deepEqual(await flow('https://grok.com/connectors-oauth-exchange-code/'), { generic: 401, claude: 401, chatgpt: 401, grok: 200 })
-  assert.deepEqual(await flow('https://claude.ai/api/mcp/auth_callback'), { generic: 401, claude: 200, chatgpt: 401, grok: 401 })
-  assert.deepEqual(await flow('https://example.com/callback'), { generic: 200, claude: 401, chatgpt: 401, grok: 401 })
+  assert.deepEqual(await flow('https://grok.com/connectors-oauth-exchange-code/'), { generic: 401, claude: 401, chatgpt: 401, grok: 200, gemini: 401 })
+  assert.deepEqual(await flow('https://claude.ai/api/mcp/auth_callback'), { generic: 401, claude: 200, chatgpt: 401, grok: 401, gemini: 401 })
+  assert.deepEqual(await flow('https://antigravity.google/oauth-callback'), { generic: 401, claude: 401, chatgpt: 401, grok: 401, gemini: 200 })
+  assert.deepEqual(await flow('https://oauth-redirect.googleusercontent.com/r/bet365-demo'), { generic: 401, claude: 401, chatgpt: 401, grok: 401, gemini: 200 })
+  assert.deepEqual(await flow('https://example.com/callback'), { generic: 200, claude: 401, chatgpt: 401, grok: 401, gemini: 401 })
   void ALL
+})
+
+test('Google Connected Apps keeps a non-rotating refresh token and accepts client_id via Authorization: Basic', async () => {
+  const dev = await import('../src/auth/devServer')
+  const { createHash, randomBytes } = await import('node:crypto')
+  const redirect = 'https://oauth-redirect.googleusercontent.com/r/bet365-demo'
+  const reg = await (await dev.register(new Request('https://mcp.test/oauth/register', { method: 'POST', body: JSON.stringify({ redirect_uris: [redirect], client_name: 'Google' }) }))).json()
+  const verifier = randomBytes(32).toString('base64url')
+  const challenge = createHash('sha256').update(verifier).digest('base64url')
+  const page = await dev.authorizePage(new Request(`https://mcp.test/oauth/authorize?response_type=code&client_id=${encodeURIComponent(reg.client_id)}&redirect_uri=${encodeURIComponent(redirect)}&code_challenge=${challenge}&code_challenge_method=S256&state=s&scope=${encodeURIComponent('account:read')}`))
+  const csrf = /name="csrf" value="([^"]+)"/.exec(await page.text())![1]
+  const nonce = /consent_nonce=([\w-]+)/.exec(page.headers.get('set-cookie')!)![1]
+  const decision = await dev.authorizeDecision(new Request('https://mcp.test/oauth/authorize', { method: 'POST', headers: { cookie: `consent_nonce=${nonce}` }, body: new URLSearchParams({ csrf, jurisdiction: 'GB', decision: 'allow' }) }))
+  const code = new URL(decision.headers.get('location')!).searchParams.get('code')!
+  const basic = `Basic ${Buffer.from(`${encodeURIComponent(reg.client_id)}:`).toString('base64')}`
+  const first = await (await dev.token(new Request('https://mcp.test/oauth/token', { method: 'POST', headers: { authorization: basic }, body: new URLSearchParams({ grant_type: 'authorization_code', code, code_verifier: verifier }) }))).json()
+  assert.ok(first.access_token && first.refresh_token)
+  // First and second refresh with the exact same refresh token both succeed and return the same refresh_token.
+  const r1 = await (await dev.token(new Request('https://mcp.test/oauth/token', { method: 'POST', headers: { authorization: basic }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: first.refresh_token }) }))).json()
+  assert.equal(r1.refresh_token, first.refresh_token)
+  const r2 = await (await dev.token(new Request('https://mcp.test/oauth/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', client_id: reg.client_id, refresh_token: first.refresh_token }) }))).json()
+  assert.equal(r2.refresh_token, first.refresh_token)
+  assert.ok(r2.access_token)
 })
 
 // ── Edge cases found in review ───────────────────────────────────────────────

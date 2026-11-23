@@ -1,7 +1,8 @@
-// Per-host MCP configuration profiles (`./claude.ts`, `./chatgpt.ts`, `./grok.ts`, `./generic.ts`).
-// Each host is served at its own MCP endpoint (`/mcp/claude`, `/mcp/chatgpt`, `/mcp/grok`, `/mcp`)
-// so one deployment can follow each host's auth challenge style, vendor `_meta` keys, widget
-// support, and limits while RFC 8707 audience binding pins each access token to one endpoint URL.
+// Per-host MCP configuration profiles (`./claude.ts`, `./chatgpt.ts`, `./grok.ts`, `./gemini.ts`,
+// `./generic.ts`). Each host is served at its own MCP endpoint (`/mcp/claude`, `/mcp/chatgpt`,
+// `/mcp/grok`, `/mcp/gemini`, `/mcp`) so one deployment can follow each host's auth challenge
+// style, vendor `_meta` keys, widget support, and limits while RFC 8707 audience binding pins each
+// access token to one endpoint URL.
 // - RFC 8707 resource indicators: https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#resource-parameter-implementation
 // - Extension client support matrix: https://modelcontextprotocol.io/extensions/client-matrix
 //
@@ -9,7 +10,7 @@
 // type-checked code and comments out all but the chosen line.
 
 export interface PlatformProfile {
-  id: 'generic' | 'claude' | 'chatgpt' | 'grok'
+  id: 'generic' | 'claude' | 'chatgpt' | 'grok' | 'gemini'
   name: string
   /** Tools this platform's endpoint exposes. */
   tools: readonly string[]

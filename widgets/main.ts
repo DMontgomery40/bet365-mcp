@@ -270,11 +270,11 @@ const VIEWS: Record<string, (d: Any, meta?: Any) => string> = {
   },
 }
 
+/** The tool result's plain text blocks, joined by newlines. */
+const resultText = (r?: Any) => (r?.content ?? []).map((c: Any) => c?.text ?? '').filter(Boolean).join('\n').trim()
+
 /** What a failed call said, without its leading error code: "QUOTE_EXPIRED: The quote expired." */
-const errorText = (r?: Any) => {
-  const text = (r?.content ?? []).map((c: Any) => c?.text ?? '').join(' ').trim()
-  return text.replace(/^[A-Z][A-Z_]+: /, '')
-}
+const errorText = (r?: Any) => resultText(r).replace(/^[A-Z][A-Z_]+: /, '')
 
 function render(data: Any | undefined, isError?: boolean, meta?: Any, result?: Any) {
   if (meta?.[FORMAT_KEY]) oddsFormat = meta[FORMAT_KEY]
@@ -284,7 +284,15 @@ function render(data: Any | undefined, isError?: boolean, meta?: Any, result?: A
     root.innerHTML = header('bet365') + `<p class="notice">${esc(meta?.[ERROR_KEY]?.message || errorText(result) || 'Something went wrong.')}</p>`
     return
   }
-  root.innerHTML = (VIEWS[kind] ?? VIEWS.event)(data ?? {}, meta ?? {})
+  // If a host mounts the card without passing `structuredContent` (e.g. a host that delivers only
+  // `content` TextContent), show the result's own text rather than rendering an empty view that
+  // would falsely say "No game found", "No bets." or "No promotions right now."
+  if (data === undefined) {
+    const text = resultText(result)
+    root.innerHTML = (kind === 'sports' && !meta?.[CARD_KEY] ? '' : header('bet365')) + `<p class="plain">${esc(text || 'No details returned.')}</p>`
+    return
+  }
+  root.innerHTML = (VIEWS[kind] ?? VIEWS.event)(data, meta ?? {})
   if (kind === 'receipt' && data && STILL_OPEN.includes(data.status) && data.quote?.quoteId && !data.demo) watchApproval(data.quote.quoteId)
 }
 

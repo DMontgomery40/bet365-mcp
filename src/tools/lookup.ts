@@ -15,10 +15,10 @@
 // Served a card, or with markets held back, `structuredContent` has none of these.
 // Whether a request is served cards is the answer negotiated for it (`ToolContext.cards`, read
 // through `cardsOf`): the card, the lines in the text and the first-time notice all follow it, so a
-// Claude Code style client on /mcp/claude gets the lines as text and a client that declares MCP Apps
-// on /mcp/grok gets the card. A client that never said whether it shows cards (2025-era, on an
-// endpoint that negotiates: `ToolContext.cardsByDefault`) is served the card and the lines in the
-// text, and is not told a card is shown: it may not show one.
+// 2026-07-28 text-only client on `/mcp/claude` or `/mcp/gemini` gets the lines as text and a client
+// that declares MCP Apps on `/mcp/grok` gets the card. A client that never said whether it shows
+// cards (2025-era, on an endpoint that negotiates: `ToolContext.cardsByDefault`) is served the card
+// and the lines in the text, and is not told a card is shown: it may not show one.
 // There is never a promotion, a boost or a bonus bet on this card.
 import * as z from 'zod'
 import { Bet365Error } from '../canonical/errors'

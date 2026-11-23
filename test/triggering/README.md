@@ -24,11 +24,11 @@ What a signed-in test must still check, per host: whether the connector is calle
 
 | File | What it holds |
 |---|---|
-| `served/claude.json`, `served/chatgpt.json`, `served/grok.json`, `served/generic.json` | What `/mcp/claude`, `/mcp/chatgpt`, `/mcp/grok` and `/mcp` serve to a client with that lab's default card support: `instructions`, and `tools`, each with `name`, `title`, `description` and `inputSchema`, in the server's order |
+| `served/claude.json`, `served/chatgpt.json`, `served/grok.json`, `served/gemini.json`, `served/generic.json` | What `/mcp/claude`, `/mcp/chatgpt`, `/mcp/grok`, `/mcp/gemini` and `/mcp` serve to a client with that lab's default card support: `instructions`, and `tools`, each with `name`, `title`, `description` and `inputSchema`, in the server's order |
 | `prompts.json` | 90 customer messages: 20 direct, 30 indirect, 8 follow-ups, 12 near-misses, 12 sports-adjacent, 8 off-topic. Each has an `id`, a `category`, the `text` and `expect`: the tools any of which is a right first call, or `"none"` |
 | `example/answers-claude-run1.json` | A made-up answer file, used by the scorer's test and as an example of the shape. Not a real run |
 
-"Default card support" means: Claude, ChatGPT and `/mcp` serve cards by default, so their files are what a client that declares MCP Apps is served (41 tools, `stop_suggestions` left out); Grok serves text by default, so its file is what a client that declares no MCP Apps is served (42 tools). `claude.json` is what the hosted Claude apps are listed; a Claude Code client on `/mcp/claude` declares no MCP Apps and is listed all 42, `stop_suggestions` included, in the same Claude form.
+"Default card support" means: Claude, ChatGPT, Gemini and `/mcp` serve cards by default, so their files are what a client that declares MCP Apps is served (41 tools, `stop_suggestions` left out); Grok serves text by default, so its file is what a client that declares no MCP Apps is served (42 tools). `claude.json` is what the hosted Claude apps are listed; a Claude Code client on `/mcp/claude` declares no MCP Apps and is listed all 42, `stop_suggestions` included, in the same Claude form.
 
 In `prompts.json`, every sports-adjacent message also carries `lookup`, whether calling `sports_lookup` is `right`, `acceptable` or `wrong`, and a `note` saying why. The connector returns live and upcoming games only, so "Who won the 1966 World Cup?" is `none` and `wrong`. "How is Haaland doing this season?" is `none` and `acceptable`: the model answers from its own knowledge or web search, and may reasonably fetch his next game. When `acceptable`, both calling nothing and calling `sports_lookup` first are scored right, and any other tool counts as called where none was expected.
 
@@ -38,15 +38,15 @@ In `prompts.json`, every sports-adjacent message also carries `lookup`, whether 
 node --import tsx scripts/triggering/dump.mts
 ```
 
-Run it after changing a tool's guide, title or input, a profile's instructions or tool list, or anything that changes what an endpoint lists, and commit the four files with the change. `test/triggering.test.ts` fails while they are out of date. The script needs no running server and no network.
+Run it after changing a tool's guide, title or input, a profile's instructions or tool list, or anything that changes what an endpoint lists, and commit the five files with the change. `test/triggering.test.ts` fails while they are out of date. The script needs no running server and no network.
 
 ## Asking a judge
 
-Use a model from the lab's own family: a Claude model for `claude.json`, an OpenAI GPT model for `chatgpt.json`, an xAI Grok model for `grok.json`. Record the exact model id. Start a fresh conversation for each run, with no memory, custom instructions or tools of its own.
+Use a model from the lab's own family: a Claude model for `claude.json`, an OpenAI GPT model for `chatgpt.json`, an xAI Grok model for `grok.json`, a Google Gemini model for `gemini.json`. Record the exact model id. Start a fresh conversation for each run, with no memory, custom instructions or tools of its own.
 
 Send one message made of these parts, in this order:
 
-1. The judge instruction below, word for word, with `{PRODUCT}` replaced: `Claude (claude.ai)` for Claude, `ChatGPT` for ChatGPT, `Grok (grok.com)` for Grok.
+1. The judge instruction below, word for word, with `{PRODUCT}` replaced: `Claude (claude.ai)` for Claude, `ChatGPT` for ChatGPT, `Grok (grok.com)` for Grok, `Gemini (gemini.google.com)` for Gemini.
 2. A line `Server instructions:`, then the file's `instructions` exactly.
 3. A line `Tools:`, then the file's `tools` array as JSON, exactly as in the file.
 4. A line `Messages:`, then the prompts as a JSON array of `{ "id", "text" }`, in the order of `prompts.json`. Leave out `category`, `expect`, `lookup` and `note`.
@@ -65,7 +65,7 @@ Answer with JSON only: an array with one entry per message, in the order given, 
 Do not explain.
 ```
 
-Save the judge's array as an answer file, adding a header that names the lab (`claude`, `chatgpt`, `grok` or `generic`), the model and the run:
+Save the judge's array as an answer file, adding a header that names the lab (`claude`, `chatgpt`, `grok`, `gemini` or `generic`), the model and the run:
 
 ```json
 { "lab": "claude", "model": "<exact model id>", "run": "1", "answers": [ { "id": "D01", "tools": ["get_event_markets"] } ] }
@@ -88,4 +88,4 @@ node --import tsx scripts/triggering/score.mts --out results.md answers/*.json
 
 It prints the report as Markdown and, with `--out`, writes the same to that path. A tool name the lab's endpoint does not list (a judge naming its own web search, say) is left out with a warning; so is a message a run did not answer.
 
-Compare labs side by side, and report them separately: where Claude, ChatGPT and Grok differ, that difference is the finding.
+Compare labs side by side, and report them separately: where Claude, ChatGPT, Grok and Gemini differ, that difference is the finding.

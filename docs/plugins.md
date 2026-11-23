@@ -1,6 +1,6 @@
 # Skills and plugin packages
 
-The server gives an AI host the bet365 tools. This page covers the other half: the instructions that tell the host's model how to use those tools, and the three packages that carry them to Claude, ChatGPT and Grok.
+The server gives an AI host the bet365 tools. This page covers the other half: the instructions that tell the host's model how to use those tools, and the packages that carry them to Claude, ChatGPT, Grok and Google (Antigravity and Gemini CLI).
 
 Status: internal prototype with synthetic accounts, not registered with any directory. Nothing on this page has been installed in a signed-in host. See [What is not verified](#what-is-not-verified).
 
@@ -34,7 +34,7 @@ A skill is guidance, not a control. Everything that must hold is enforced by the
 
 ## The six skills
 
-They live in `skills/<name>/SKILL.md`. Every package gets an exact copy: `scripts/build-plugins.mjs` has no per-host text, so each skill has to be true whichever assistant loads it. Sign-in is where the hosts differ most. On `/mcp/claude` and `/mcp/chatgpt` sports questions and odds answer without sign-in, and the account and betting ask for it; on `/mcp/grok` every request needs a signed-in token (`auth: 'required'` in `src/platforms/grok.ts`), so the customer signs in before the first answer. So no skill says that odds work without signing in: `bet365-getting-started` says the connector asks for sign-in when it needs it, and to follow that.
+They live in `skills/<name>/SKILL.md`. Every package gets an exact copy: `scripts/build-plugins.mjs` has no per-host text, so each skill has to be true whichever assistant loads it. Sign-in is where the hosts differ most. On `/mcp/claude`, `/mcp/chatgpt` and `/mcp/gemini` sports questions and odds answer without sign-in, and the account and betting ask for it; on `/mcp/grok` every request needs a signed-in token (`auth: 'required'` in `src/platforms/grok.ts`), so the customer signs in before the first answer. So no skill says that odds work without signing in: `bet365-getting-started` says the connector asks for sign-in when it needs it, and to follow that.
 
 | Skill | When the host loads it | The rule that matters most |
 |---|---|---|
@@ -61,24 +61,26 @@ The test also holds two writing conventions, so that a tool that is renamed or r
 
 Tools are named bare (`place_bet`), never with a host's prefix, because each host prefixes tool names differently.
 
-## The three packages
+## The packages
 
-`npm run plugins` writes one folder per host. The folders are committed.
+`npm run plugins` writes one folder per package format. The folders are committed.
 
 | Host | Folder | Files | How the server is declared |
 |---|---|---|---|
 | Claude | `platform-packages/mcp-claude/plugin/` | `.claude-plugin/plugin.json`, `.mcp.json`, `skills/`, `README.md` | `"type": "http"` and the URL. No auth fields: each person connects it and signs in through the server's own sign-in page. |
 | ChatGPT | `platform-packages/mcp-openai/plugin/` | `plugin.json`, `mcp.json`, `skills/`, `assets/` | `"type": "streamable-http"`, the URL, and OpenAI's auth type `"mixed"`: odds tools work signed out, account tools ask for sign-in. |
 | Grok Bot and Cursor | `platform-packages/mcp-grok/plugin/` | `plugin.json`, `mcp.json`, `skills/` | `"type": "streamable-http"` and the URL, nothing else. |
+| Google Antigravity | `platform-packages/mcp-gemini/plugin/` | `plugin.json`, `mcp_config.json`, `skills/`, `assets/`, `README.md` | `url` pointing at `/mcp/gemini` over Streamable HTTP, with `eager: true` on the five core sports tools (Antigravity lazy-loads MCP tools by default). |
+| Gemini CLI | `platform-packages/mcp-gemini/extension/` | `gemini-extension.json`, `skills/` | `url` + `type: "http"` pointing at `/mcp/gemini` over Streamable HTTP with `oauth: { enabled: true }` (lists `bet365` under `/mcp auth` while keeping anonymous sports/odds lookups working). |
 
-The ChatGPT and Grok packages use the portable [Agent Plugins](https://agent-plugins.org/llms.txt) layout. They cannot share one `mcp.json`: OpenAI puts its auth setting inside the server entry, and the Agent Plugins specification says an unknown field makes a server entry invalid for other clients. Claude's `.mcp.json` is a different format again (OpenAI: "Don't just rename `.mcp.json`").
+The ChatGPT and Grok packages use the portable [Agent Plugins](https://agent-plugins.org/llms.txt) layout. They cannot share one `mcp.json`: OpenAI puts its auth setting inside the server entry, and the Agent Plugins specification says an unknown field makes a server entry invalid for other clients. Claude's `.mcp.json` is a different format again (OpenAI: "Don't just rename `.mcp.json`"). Google's Antigravity plugin (`mcp_config.json`) and Gemini CLI extension (`gemini-extension.json`) are kept in separate folders so `agy plugin validate --strict` emits no multi-tool warnings.
 
 The Claude package has no `bin/` folder, because a top-level `bin/` stops claude.ai installing a plugin.
 
 ## Build
 
 ```bash
-npm run plugins                 # write the three committed folders
+npm run plugins                 # write the five committed folders
 npm run plugins -- --check      # write nothing; exit 1 if the folders are out of date
 node --import tsx --test test/plugins.test.ts
 ```
@@ -95,7 +97,7 @@ npm run plugins -- --origin https://<your-deployment> --out scratch/plugins --zi
 |---|---|
 | `--origin https://host` | Replaces the origin from `profile.json`. The environment variable `PLUGIN_ORIGIN` does the same; the option wins. Plain `http` is accepted for `localhost` only. |
 | `--out <dir>` | Writes `<dir>/<package>/plugin/` instead of `platform-packages/<package>/plugin/`. |
-| `--zip` | Also writes `<out>/bet365-claude.zip`, `bet365-chatgpt.zip` and `bet365-grok.zip`. Each holds one top-level folder, `bet365/`. Use it with `--out`: without it the archives land in `platform-packages/`, where they should not be committed. |
+| `--zip` | Also writes `<out>/bet365-claude.zip`, `bet365-chatgpt.zip`, `bet365-grok.zip`, `bet365-gemini.zip` and `bet365-gemini-cli.zip`. Each holds one top-level folder, `bet365/`. Use it with `--out`: without it the archives land in `platform-packages/`, where they should not be committed. |
 | `--check` | Compares instead of writing. A file that is missing, different, or not produced by the generator fails it. |
 
 ## Install a package privately for testing
@@ -129,17 +131,27 @@ Sources: [build plugins](https://developers.openai.com/plugins/build/plugins.md)
 
 Sources: [custom connectors](https://docs.x.ai/grok/connectors#custom-mcp-connectors), [Skills launch post](https://x.ai/news/grok-skills), [marketplace form](https://x.ai/bot/marketplace/submit-a-plugin), [Cursor plugin reference](https://cursor.com/docs/reference/plugins.md), [clients of Agent Plugins](https://agent-plugins.org/compatible-clients), [Grok Build skills and plugins](https://docs.x.ai/build/features/skills-plugins-marketplaces.md).
 
+### Google (Gemini Connected Apps, Antigravity and Gemini CLI)
+
+- **Gemini Apps Developer Mode (`gemini.google.com/devmode`):** enter the public HTTPS `/mcp/gemini` URL (Google's cloud cannot reach `*.lb.local`; use Dynamic Client Registration against the dev server, since Manual Client Registration's Client ID + Client Secret confidential flow is not supported by the public-only dev auth server). Production publishing goes through Google Connected Console.
+- **Google Antigravity (App, IDE, `agy` CLI):** validate with `agy plugin validate --strict scratch/plugins/mcp-gemini/plugin` and install with `agy plugin install scratch/plugins/mcp-gemini/plugin` (or copy into `.agents/plugins/bet365/`). Antigravity runs locally, so `--origin http://localhost:3365` works against `npm run dev`.
+- **Gemini CLI:** validate with `gemini extensions validate scratch/plugins/mcp-gemini/extension` and link with `gemini extensions link scratch/plugins/mcp-gemini/extension` (or unpack `bet365-gemini-cli.zip` to a folder first and pass that folder to `gemini extensions link` / `install`). Runs locally against `http://localhost:3365` or against a public HTTPS deployment.
+
+Sources: [Google Connected Apps MCP](https://developers.google.com/connected-apps/mcp), [Gemini Apps Developer Mode](https://developers.google.com/connected-apps/mcp/dev-mode), [Antigravity build plugins](https://antigravity.google/docs/build-plugins), [Antigravity MCP](https://antigravity.google/docs/mcp), [Antigravity MCP Apps](https://antigravity.google/docs/mcp-apps), [Gemini CLI extensions](https://geminicli.com/docs/extensions/), [Gemini CLI MCP](https://geminicli.com/docs/tools/mcp-server/).
+
 ## What is not verified
 
-Checked on 2026-11-21:
+Checked on 2026-11-21 (and Google packages on 2026-11-23):
 
-- `test/plugins.test.ts` passes: frontmatter, limits, tool names and error codes, the three manifests, and that the committed folders match the generator.
+- `test/plugins.test.ts` passes: frontmatter, limits, tool names and error codes, all five manifests, and that the committed folders match the generator.
 - `claude plugin validate` (Claude Code 2.1.330) passes on the Claude package and finds all six skills and the server entry.
-- `unzip` lists and verifies the three archives.
+- `gemini extensions validate` (Gemini CLI 0.67.0) passes on `platform-packages/mcp-gemini/extension`.
+- `unzip` lists and verifies all five archives.
 
 Not checked:
 
-- **Nothing has been installed in a signed-in host.** Not claude.ai, ChatGPT, grok.com, Grok Bot or Cursor. The packages are built from the vendors' documentation.
+- **Nothing has been installed in a signed-in host.** Not claude.ai, ChatGPT, grok.com, Grok Bot, Cursor, Gemini, Gemini Enterprise or Antigravity. The packages are built from the vendors' documentation.
+- `agy plugin validate --strict` has not been run locally because the `agy` CLI binary is not installed on the build machine.
 - Whether each host loads the right skill at the right moment. That depends on how its model reads the descriptions, and it needs trying with real requests. The sports questions skill most of all: whether a host loads it, and calls `sports_lookup`, on a plain sports question where the customer has not named bet365.
 - ChatGPT's `"mixed"` auth block. OpenAI documents the value but shows no complete example of it. Ours is their OAuth example with the type replaced and no `client` settings.
 - Whether a ChatGPT upload accepts the package without `supportURL`, `privacyPolicyURL` and `termsOfServiceURL`. They are required for directory review and are left out because there are no true values yet.
@@ -153,7 +165,7 @@ MCP has an extension for a server to serve skills itself, so that a connector co
 
 No host loads skills from a connector today. In the [client support matrix](https://modelcontextprotocol.io/extensions/client-matrix) Claude has no mark for Skills and Grok has no row. ChatGPT is marked partial, but the working group's own list says "Skill import at plugin submission was rolled back in November 2026 until support ships across ChatGPT and Codex" ([implementations list](https://github.com/modelcontextprotocol/ext-skills/blob/92eca3c51d8ccb2200d573c26634350436f70a00/docs/implementations.md#L110)).
 
-That is why the skills ship in packages for now. The `skills/` folder is already in the layout the SDK reads, so serving it from this server later is a small change in `buildServer` (`src/server.ts`). Doing it today would change nothing in any of the three hosts.
+That is why the skills ship in packages for now. The `skills/` folder is already in the layout the SDK reads, so serving it from this server later is a small change in `buildServer` (`src/server.ts`). Doing it today would change nothing in any of the four hosts.
 
 ## The sports card and directory review
 
@@ -174,3 +186,4 @@ Each package is missing things a directory requires and that have no true value 
 - `platform-packages/mcp-claude/README.md`
 - `platform-packages/mcp-openai/README.md`
 - `platform-packages/mcp-grok/README.md`
+- `platform-packages/mcp-gemini/README.md`
