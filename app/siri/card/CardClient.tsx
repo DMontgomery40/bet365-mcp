@@ -34,7 +34,7 @@ function currencySymbol(code: string): string {
   return '$'
 }
 
-export function CardClient({ initial }: { initial: SiriResponse }) {
+export function CardClient({ initial, logoDataUri }: { initial: SiriResponse; logoDataUri: string }) {
   const [data, setData] = useState<SiriResponse>(initial)
   const [format, setFormat] = useState<OddsFormat>(initial.format)
   const [queryText, setQueryText] = useState(initial.query || '')
@@ -90,12 +90,16 @@ export function CardClient({ initial }: { initial: SiriResponse }) {
   return (
     <div className="siri-shell">
       <style>{`
+        html, body {
+          background: #0b110e !important;
+          color: #eef3f0;
+        }
         .siri-shell {
           min-height: 100dvh;
           background: #0b110e;
           color: #eef3f0;
           font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', system-ui, sans-serif;
-          padding: max(14px, env(safe-area-inset-top)) 14px max(26px, env(safe-area-inset-bottom));
+          padding: max(12px, env(safe-area-inset-top)) 14px max(26px, env(safe-area-inset-bottom));
         }
         .siri-card {
           max-width: 520px;
@@ -224,8 +228,24 @@ export function CardClient({ initial }: { initial: SiriResponse }) {
         }
         .siri-pills {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+          grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 8px;
+        }
+        .siri-pills-3 {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+        .siri-pills-3 .siri-pill {
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          text-align: center;
+          gap: 4px;
+          padding: 11px 8px;
+        }
+        .siri-pills-3 .siri-pill-name {
+          font-size: 13px;
+          max-width: 100%;
+          white-space: nowrap;
         }
         .siri-pill {
           display: flex;
@@ -453,7 +473,7 @@ export function CardClient({ initial }: { initial: SiriResponse }) {
       <div className="siri-card">
         <div className="siri-head">
           <span className="siri-logo-wrap">
-            <img src="/bet365-logo.png" alt="bet365" />
+            <img src={logoDataUri} alt="bet365" />
           </span>
           <div className="siri-fmt" role="group" aria-label="Odds format">
             {([
@@ -505,7 +525,7 @@ export function CardClient({ initial }: { initial: SiriResponse }) {
                     {m.name}
                     {m.status !== 'open' ? ' · Suspended' : ''}
                   </div>
-                  <div className="siri-pills">
+                  <div className={`siri-pills${m.selections.length === 3 ? ' siri-pills-3' : ''}`}>
                     {m.selections.slice(0, 6).map((s) => {
                       const isSel = selected?.selection.id === s.id
                       return (
@@ -666,7 +686,7 @@ export function CardClient({ initial }: { initial: SiriResponse }) {
           ) : null}
 
           <a className="siri-cta" href={data.bet365Url} target="_blank" rel="noreferrer">
-            Open bet365 (Read-only preview · No bets placed here)
+            Open bet365 · Read-only preview
           </a>
 
           <div className="siri-foot">

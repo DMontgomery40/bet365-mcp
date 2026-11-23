@@ -57,6 +57,7 @@ test('resolveSiriQuery returns spoken summary without bracketed IDs, markets, an
   assert.doesNotMatch(res.spoken, /\[[^\]]+\]/)
   assert.ok(res.stakePreview)
   assert.equal(res.stakePreview.stakeDisplay, '$25.00')
+  assert.equal(res.stakePreview.selectionName, 'Broncos')
   assert.match(res.stakePreview.note, /nothing is placed/i)
   assert.ok(res.cardImageUrl.startsWith('https://bet365-mcp.vercel.app/api/siri/card.png?'))
   assert.ok(res.cardWebUrl.startsWith('https://bet365-mcp.vercel.app/siri/card?'))

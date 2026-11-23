@@ -236,13 +236,15 @@ export function parseSiriQuery(rawQuery: string, explicit?: Partial<SiriRequest>
     .replace(/\s+/g, ' ')
     .trim()
 
-  // Strip lingering leading prepositions after multiple replacements
-  cleaned = cleaned.replace(/^(?:on|for|of|in|the|about)\s+/i, '').trim()
+  // Strip lingering leading/trailing prepositions after multiple replacements
+  while (/^(?:on|for|of|in|the|about|a|an)\s+/i.test(cleaned)) {
+    cleaned = cleaned.replace(/^(?:on|for|of|in|the|about|a|an)\s+/i, '').trim()
+  }
 
   const sport = sportFromText(explicit?.sport) ?? (explicit?.league ? sportFromText(explicit.league) : undefined) ?? sportFromText(cleaned)
   const parts = cleaned
     .split(/\s+(?:vs\.?|versus|v\.?|@|at|against|playing)\s+/i)
-    .map((p) => p.replace(/^(?:the|a|an)\s+/i, '').trim())
+    .map((p) => p.replace(/^(?:(?:on|for|of|in|the|a|an)\s+)+/i, '').trim())
     .filter((p) => p.length >= 2)
 
   return {
@@ -303,12 +305,13 @@ function pickStakeSelection(markets: Market[], parsed: ParsedSiriQuery, rawQuery
     const hit = all.find((x) => norm(x.selection.name).includes(h) || norm(x.selection.label).includes(h))
     if (hit) return hit
   }
-  // If user mentioned a team explicitly alongside a stake ("$20 on Broncos vs Raiders"), match the first named team first
+  // If user mentioned a team explicitly alongside a stake ("$20 on Brentford vs Everton"), match selection.name first
+  // (never match selection.label first, because labels like "Brentford v Everton — Draw" contain both team names).
   const mlPool = all.filter((x) => x.market.type === 'moneyline' || x.market.type === 'result_1x2')
   const searchPool = mlPool.length ? mlPool : all
   if (parsed.teams[0]) {
-    const firstHit = searchPool.find((cand) => teamMatches(parsed.teams[0], cand.selection.name) || teamMatches(parsed.teams[0], cand.selection.label))
-    if (firstHit) return firstHit
+    const byName = searchPool.find((cand) => teamMatches(parsed.teams[0], cand.selection.name))
+    if (byName) return byName
   }
   const qNorm = norm(rawQuery)
   for (const cand of searchPool) {
