@@ -2,7 +2,7 @@
 
 The server gives an AI host the bet365 tools. This page covers the other half: the instructions that tell the host's model how to use those tools, and the packages that carry them to Claude, ChatGPT, Grok and Google (Antigravity and Gemini CLI).
 
-Status: internal prototype with synthetic accounts, not registered with any directory. Nothing on this page has been installed in a signed-in host. See [What is not verified](#what-is-not-verified).
+Status: internal prototype with synthetic accounts, not registered with any directory. On 2026-11-23 `/mcp/gemini` was verified live in Gemini Apps Developer Mode (`gemini.google.com/devmode`) and connected from Gemini CLI (`0.67.0`); Claude, ChatGPT, Grok and Antigravity packages have not been installed in signed-in hosts. See [What is not verified](#what-is-not-verified).
 
 The format research behind this page, with the vendor quotes, is in [research/plugin-formats.md](research/plugin-formats.md) and section H of [research/mcp-protocol.md](research/mcp-protocol.md).
 
@@ -145,12 +145,13 @@ Checked on 2026-11-21 (and Google packages on 2026-11-23):
 
 - `test/plugins.test.ts` passes: frontmatter, limits, tool names and error codes, all five manifests, and that the committed folders match the generator.
 - `claude plugin validate` (Claude Code 2.1.330) passes on the Claude package and finds all six skills and the server entry.
-- `gemini extensions validate` (Gemini CLI 0.67.0) passes on `platform-packages/mcp-gemini/extension`.
+- `gemini extensions validate` (Gemini CLI 0.67.0) passes on `platform-packages/mcp-gemini/extension`; `gemini extensions link` + `gemini mcp list` connected over Streamable HTTP to `https://bet365-mcp.vercel.app/mcp/gemini`.
+- Gemini Apps Developer Mode (`gemini.google.com/devmode`) connected live to `https://bet365-mcp.vercel.app/mcp/gemini` via OAuth 2.1 DCR + PKCE + Persistent Linking refresh, ingested all 41 tools, executed sports/odds/account/quote tools, and triggered native `destructiveHint: true` HITL confirmation cards on `place_bet`.
 - `unzip` lists and verifies all five archives.
 
 Not checked:
 
-- **Nothing has been installed in a signed-in host.** Not claude.ai, ChatGPT, grok.com, Grok Bot, Cursor, Gemini, Gemini Enterprise or Antigravity. The packages are built from the vendors' documentation.
+- **Claude, ChatGPT, Grok and Antigravity packages have not been installed in signed-in hosts** (not claude.ai, ChatGPT, grok.com, Grok Bot, Cursor, or Antigravity Desktop App). Google Connected Console registration/review and live Connected Apps MCP Apps beta iframe rendering (`ui://` resources were ignored by custom MCP ingestion per Google's `/gpc/perform-the-steps` beta note, though rendered live from `/mcp/gemini` in MCP Inspector `2.16.0`) are also untested.
 - `agy plugin validate --strict` has not been run locally because the `agy` CLI binary is not installed on the build machine.
 - Whether each host loads the right skill at the right moment. That depends on how its model reads the descriptions, and it needs trying with real requests. The sports questions skill most of all: whether a host loads it, and calls `sports_lookup`, on a plain sports question where the customer has not named bet365.
 - ChatGPT's `"mixed"` auth block. OpenAI documents the value but shows no complete example of it. Ours is their OAuth example with the type replaced and no `client` settings.

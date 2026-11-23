@@ -1230,7 +1230,7 @@ td p:last-child{margin:0}
           <td>Everything in a signed-in account. Whether Claude's apps call the sports lookup for a sports question with no betting words, and show the card beside the answer; whether Claude Code gives the lines as text. Step-up consent, which Claude documents. Whether directory review accepts approval on bet365 as the human in the loop.</td>
           <td>Everything in a signed-in account. Whether ChatGPT calls the connector for a sports question without an @ mention, and where its card appears on web, desktop and mobile. The package's sign-in setting, which OpenAI documents without a full example. Whether an upload is accepted without support, privacy and terms pages.</td>
           <td>Everything in a signed-in account. Whether grok.com says it shows cards, and whether the lines reach the answer; whether Grok Bot says it shows cards. The sign-in return address, taken from third-party reports. How to upload a skill, which xAI does not document.</td>
-          <td>Gemini Connected Console review, Antigravity App inline card rendering and <code>agy plugin validate --strict</code> (<code>gemini extensions validate</code> passed locally); live Gemini Apps Developer Mode &amp; Gemini CLI verification pending deploy.</td></tr>
+          <td>Google Connected Console review &amp; beta MCP Apps iframe rendering in Gemini (custom MCP ingestion currently ignores <code>ui://</code> per Google's beta note; cards verified live from <code>/mcp/gemini</code> in MCP Inspector 2.16.0), Antigravity App inline cards and <code>agy plugin validate --strict</code>. Live Gemini Apps Developer Mode (OAuth 2.1 DCR + Persistent Linking refresh, 41/41 tools, live sports/odds/account/quote calls, and <code>place_bet</code> HITL confirmation) and Gemini CLI connect verified on 2026-11-23.</td></tr>
       </tbody>
     </table>
   </div>
@@ -1282,9 +1282,9 @@ td p:last-child{margin:0}
         <li><b>Claude:</b> cards when Claude's app says it shows them, text otherwise (Claude Code); in Claude Code, money requests ask every time and the sports tools load up front.</li>
         <li><b>ChatGPT:</b> cards always; tools that work signed out list the permissions they use when signed in, for ChatGPT's sign-in screen.</li>
         <li><b>Grok:</b> text unless the app says it shows cards; Grok Bot's sign-in return address is accepted as well as grok.com's.</li>
-        <li><b>Gemini (Google):</b> cards when the client says it shows them (Antigravity App, Gemini Enterprise) or sends no capabilities, text otherwise (Gemini CLI, Antigravity CLI); ships both an Antigravity plugin (with the five core sports tools loaded eagerly) and a Gemini CLI extension.</li>
+        <li><b>Gemini (Google):</b> cards when the client says it shows them (Google Connected Apps Platform once MCP Apps beta is enabled, Antigravity App) or sends no capabilities (with main lines also in text via <code>cardsByDefault</code>), text otherwise (<code>2026-07-28</code> clients without MCP Apps); ships both an Antigravity plugin (with the five core sports tools loaded eagerly) and a Gemini CLI extension.</li>
       </ul>
-      <p>Each assistant also gets its own package(s): the connector plus the six skills, in the format that assistant reads. All five generated packages pass their automated checks, Claude's validator accepts its package, and Gemini CLI's validator accepts its extension. None has been installed in a signed-in account. A side-by-side comparison of the four platforms, with each platform's own words and dates, is kept in the code repository (docs/per-lab.md). Detail in the <a href="engineering.html">engineering guide</a>.</p>
+      <p>Each assistant also gets its own package(s): the connector plus the six skills, in the format that assistant reads. All five generated packages pass their automated checks, Claude's validator accepts its package, and Gemini CLI's validator accepts and links its extension; <code>/mcp/gemini</code> has been verified live in Gemini Apps Developer Mode (2026-11-23), while Claude, ChatGPT, Grok and Antigravity have not yet been tried in signed-in accounts. A side-by-side comparison of the four platforms, with each platform's own words and dates, is kept in the code repository (docs/per-lab.md). Detail in the <a href="engineering.html">engineering guide</a>.</p>
     </div>
   </details>
 </section>
@@ -1593,7 +1593,7 @@ td p:last-child{margin:0}
     <div class="col">
       <h3><span class="chip chip-not"><svg class="ico" aria-hidden="true"><use href="#i-dashed"/></svg>Not built</span></h3>
       <ul>
-        <li>A trial in a signed-in Claude, ChatGPT, Grok or Gemini (not yet done); so far only the offline test with Claude, ChatGPT and Grok models</li>
+        <li>A trial in a signed-in Claude, ChatGPT or Grok (not yet done; Gemini Apps Developer Mode live trial completed 2026-11-23)</li>
         <li>Pushing alerts into the assistant through MCP's events extension</li>
         <li>Serving the skills from the server itself</li>
         <li>A customer-service view of what came through an assistant</li>
