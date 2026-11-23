@@ -68,6 +68,7 @@ export default function Home() {
           <a href="#sources">Sources</a>
           <a href="/briefing/overview.html">Briefing</a>
           <a href="/briefing/engineering.html">Engineering guide</a>
+          <a href="/siri">Siri Shortcuts</a>
         </nav>
 
         <section id="status" className="intro-section">

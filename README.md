@@ -79,7 +79,7 @@ Logo sizes and the approved-asset access gap are recorded in [docs/brand-assets.
 
 All of it is in `docs/research/`, with sources, checked 20 November 2026:
 
-- `openai.md`, `anthropic.md`, `xai.md` (20 November 2026) and `google.md` (23 November 2026): platform rules, widget runtimes and auth.
+- `openai.md`, `anthropic.md`, `xai.md` (20 November 2026), `google.md` and `apple.md` (23 November 2026): platform rules, widget runtimes, auth, and Apple iOS/macOS 27.3 Siri Shortcuts + Swift `AppIntents` blueprint.
 - `mcp-protocol.md` (checked 21 November 2026): the parts of the MCP specification, its extensions and the SDK that this server uses, each with the exact quote and link. The code comments point at the same pages. Start here if MCP is new to you.
 - `plugin-formats.md` (checked 21 November 2026): the plugin and skill package format of each host.
 - `tool-descriptions.md` and `tool-selection-evidence.md` (21 November 2026): what each lab says about tool names, descriptions and server instructions, what their directories refuse, and what published tests show actually changes whether a model picks a tool. `test/triggering/` turns their evaluation design into an offline, per-lab proxy test.

@@ -1,0 +1,245 @@
+{
+  "WFWorkflowMinimumClientVersion": 900,
+  "WFWorkflowMinimumClientVersionString": "900",
+  "WFWorkflowClientVersion": "3607.0.2",
+  "WFWorkflowIcon": {
+    "WFWorkflowIconStartColor": 431817727,
+    "WFWorkflowIconGlyphNumber": 59822
+  },
+  "WFWorkflowTypes": [
+    "NCWidget",
+    "WatchKit"
+  ],
+  "WFWorkflowInputContentItemClasses": [
+    "WFStringContentItem",
+    "WFRichTextContentItem"
+  ],
+  "WFWorkflowHasShortcutInputVariables": true,
+  "WFWorkflowHasOutputFallback": false,
+  "WFWorkflowImportQuestions": [
+    {
+      "ActionIndex": 0,
+      "Category": "Parameter",
+      "DefaultValue": "https://bet365-mcp.vercel.app",
+      "ParameterKey": "WFTextActionText",
+      "Text": "bet365 Odds Server URL (keep default unless using a corporate dev host)"
+    },
+    {
+      "ActionIndex": 1,
+      "Category": "Parameter",
+      "DefaultValue": "american",
+      "ParameterKey": "WFTextActionText",
+      "Text": "Preferred odds format: american, fractional, or decimal"
+    }
+  ],
+  "WFWorkflowActions": [
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.gettext",
+      "WFWorkflowActionParameters": {
+        "UUID": "66D24F9A-AE12-49B1-ACE1-E67EE507A101",
+        "CustomOutputName": "Server URL",
+        "WFTextActionText": "https://bet365-mcp.vercel.app"
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.gettext",
+      "WFWorkflowActionParameters": {
+        "UUID": "A2DB629A-81BB-4DC3-A916-A8607B1B8AA7",
+        "CustomOutputName": "Odds Format",
+        "WFTextActionText": "american"
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.downloadurl",
+      "WFWorkflowActionParameters": {
+        "UUID": "456BA2EF-BE0D-43A2-AF57-706955A43A8E",
+        "CustomOutputName": "Live Scores Response",
+        "WFURL": {
+          "Value": {
+            "attachmentsByRange": {
+              "{0, 1}": {
+                "Type": "ActionOutput",
+                "OutputUUID": "66D24F9A-AE12-49B1-ACE1-E67EE507A101",
+                "OutputName": "Server URL"
+              }
+            },
+            "string": "￼/api/siri/odds"
+          },
+          "WFSerializationType": "WFTextTokenString"
+        },
+        "WFHTTPMethod": "POST",
+        "WFHTTPBodyType": "JSON",
+        "WFJSONValues": {
+          "Value": {
+            "WFDictionaryFieldValueItems": [
+              {
+                "WFItemType": 0,
+                "WFKey": {
+                  "Value": {
+                    "string": "intent"
+                  },
+                  "WFSerializationType": "WFTextTokenString"
+                },
+                "WFValue": {
+                  "Value": {
+                    "string": "live"
+                  },
+                  "WFSerializationType": "WFTextTokenString"
+                }
+              },
+              {
+                "WFItemType": 0,
+                "WFKey": {
+                  "Value": {
+                    "string": "query"
+                  },
+                  "WFSerializationType": "WFTextTokenString"
+                },
+                "WFValue": {
+                  "Value": {
+                    "attachmentsByRange": {
+                      "{0, 1}": {
+                        "Type": "ExtensionInput"
+                      }
+                    },
+                    "string": "￼"
+                  },
+                  "WFSerializationType": "WFTextTokenString"
+                }
+              },
+              {
+                "WFItemType": 0,
+                "WFKey": {
+                  "Value": {
+                    "string": "format"
+                  },
+                  "WFSerializationType": "WFTextTokenString"
+                },
+                "WFValue": {
+                  "Value": {
+                    "attachmentsByRange": {
+                      "{0, 1}": {
+                        "Type": "ActionOutput",
+                        "OutputUUID": "A2DB629A-81BB-4DC3-A916-A8607B1B8AA7",
+                        "OutputName": "Odds Format"
+                      }
+                    },
+                    "string": "￼"
+                  },
+                  "WFSerializationType": "WFTextTokenString"
+                }
+              }
+            ]
+          },
+          "WFSerializationType": "WFDictionaryFieldValue"
+        }
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.getvalueforkey",
+      "WFWorkflowActionParameters": {
+        "UUID": "B102524B-B1CD-4504-A19F-F8E9281BE3FC",
+        "CustomOutputName": "Spoken Scores",
+        "WFInput": {
+          "Value": {
+            "Type": "ActionOutput",
+            "OutputUUID": "456BA2EF-BE0D-43A2-AF57-706955A43A8E",
+            "OutputName": "Live Scores Response"
+          },
+          "WFSerializationType": "WFTextTokenAttachment"
+        },
+        "WFDictionaryKey": "spoken"
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.getvalueforkey",
+      "WFWorkflowActionParameters": {
+        "UUID": "5CC2978F-B02D-4009-A045-D957606DAF41",
+        "CustomOutputName": "Card Image URL",
+        "WFInput": {
+          "Value": {
+            "Type": "ActionOutput",
+            "OutputUUID": "456BA2EF-BE0D-43A2-AF57-706955A43A8E",
+            "OutputName": "Live Scores Response"
+          },
+          "WFSerializationType": "WFTextTokenAttachment"
+        },
+        "WFDictionaryKey": "cardImageUrl"
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.speaktext",
+      "WFWorkflowActionParameters": {
+        "UUID": "8CAF7FF1-4883-4055-A2A3-23511BC17ECD",
+        "WFText": {
+          "Value": {
+            "attachmentsByRange": {
+              "{0, 1}": {
+                "Type": "ActionOutput",
+                "OutputUUID": "B102524B-B1CD-4504-A19F-F8E9281BE3FC",
+                "OutputName": "Spoken Scores"
+              }
+            },
+            "string": "￼"
+          },
+          "WFSerializationType": "WFTextTokenString"
+        },
+        "WFSpeakTextWait": false
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.downloadurl",
+      "WFWorkflowActionParameters": {
+        "UUID": "615BCB9D-C4C4-4C19-AD43-55A75532CB95",
+        "CustomOutputName": "Live Card",
+        "WFURL": {
+          "Value": {
+            "attachmentsByRange": {
+              "{0, 1}": {
+                "Type": "ActionOutput",
+                "OutputUUID": "5CC2978F-B02D-4009-A045-D957606DAF41",
+                "OutputName": "Card Image URL"
+              }
+            },
+            "string": "￼"
+          },
+          "WFSerializationType": "WFTextTokenString"
+        },
+        "WFHTTPMethod": "GET"
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.previewdocument",
+      "WFWorkflowActionParameters": {
+        "UUID": "5B567BDF-D8FD-42FC-AF8D-280F8B46964C",
+        "WFInput": {
+          "Value": {
+            "Type": "ActionOutput",
+            "OutputUUID": "615BCB9D-C4C4-4C19-AD43-55A75532CB95",
+            "OutputName": "Live Card"
+          },
+          "WFSerializationType": "WFTextTokenAttachment"
+        }
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.output",
+      "WFWorkflowActionParameters": {
+        "UUID": "FA9F5B47-F8A1-4690-ABA0-1BCB4297C108",
+        "WFOutput": {
+          "Value": {
+            "attachmentsByRange": {
+              "{0, 1}": {
+                "Type": "ActionOutput",
+                "OutputUUID": "B102524B-B1CD-4504-A19F-F8E9281BE3FC",
+                "OutputName": "Spoken Scores"
+              }
+            },
+            "string": "￼"
+          },
+          "WFSerializationType": "WFTextTokenString"
+        }
+      }
+    }
+  ]
+}

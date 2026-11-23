@@ -14,4 +14,12 @@ export function inviteName(key: string | undefined | null): string | null {
 }
 
 export const isOpenPath = (path: string) =>
-  path === '/mcp' || path.startsWith('/mcp/') || path.startsWith('/.well-known/') || path.startsWith('/oauth/') || path.startsWith('/confirm/') || path.startsWith('/join/') || path === '/api/health'
+  path === '/mcp' ||
+  path.startsWith('/mcp/') ||
+  path.startsWith('/.well-known/') ||
+  path.startsWith('/oauth/') ||
+  path.startsWith('/confirm/') ||
+  path.startsWith('/join/') ||
+  path === '/api/health' ||
+  path.startsWith('/api/siri/') ||
+  path === '/siri/card'
