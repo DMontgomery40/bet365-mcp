@@ -72,7 +72,6 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .q-strip b { color: var(--b-ink); font-variant-numeric: tabular-nums; }
 .tags { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
 .tag { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; background: var(--b-surface); border: 1px solid var(--b-line); color: var(--b-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.tag.vig { color: var(--b-gold); }
 .tag.good { color: var(--b-green); border-color: color-mix(in srgb, var(--b-green) 40%, var(--b-line)); }
 
 .market { margin: 10px 0; }

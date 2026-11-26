@@ -20,16 +20,16 @@ const CARD_KEY = 'com.bet365/card'
 const SITE_KEY = 'com.bet365/siteUrl'
 
 let oddsFormat: OddsFmt = 'decimal'
+let oddsFormatPinned = false
 let siteUrl = ''
 let currentView: { kind: string; data: Any | undefined; isError?: boolean; meta?: Any; result?: Any } = { kind, data: undefined }
 let slateSnapshot: { data: Any | undefined; meta?: Any; result?: Any } | null = null
 
 // Interactive UI state (preserved across re-renders of the active card)
 const ui = {
-  fair: false,
   // Events slate state
   slateFilter: 'all' as string,
-  slateSort: 'time' as 'time' | 'vig' | 'closest' | 'dog',
+  slateSort: 'time' as 'time' | 'closest' | 'dog' | 'total',
   slateMode: 'cards' as 'cards' | 'compare',
   // Event workbench state
   eventTab: 'markets' as 'markets' | 'compare' | 'alts' | 'ev' | 'move',
@@ -109,18 +109,16 @@ const simplePill = (s: Any) =>
 
 /**
  * Quant-enriched selection pill for Event / Props cards: shows price, implied probability %,
- * single-bet volatility Beta, and optional de-vigged fair price when `ui.fair` is active.
+ * and single-bet volatility Beta (β).
  */
 function quantPill(s: Any, mq: ReturnType<typeof analyzeMarket>): string {
   const d = decOf(s.price)
   const k = s.id ?? s.name
   const p = mq.fairProb[k] ?? impliedProb(d)
-  const fairD = mq.fairDecimal[k]
   const beta = d > 1 ? betBeta(d, p) : 0
   const metaParts: string[] = []
   if (p > 0) metaParts.push(`${(p * 100).toFixed(1)}%`)
-  if (ui.fair && mq.complete && fairD > 1) metaParts.push(`Fair ${fmtPrice(fairD, oddsFormat)}`)
-  else if (beta > 0) metaParts.push(`β ${beta.toFixed(2)}`)
+  if (beta > 0) metaParts.push(`β ${beta.toFixed(2)}`)
   const delta = ui.liveDeltas[k]
   const tickBadge = delta === 'up' ? ' <span class="tick-up" title="Shortened since last poll">▲</span>' : delta === 'dn' ? ' <span class="tick-dn" title="Drifted since last poll">▼</span>' : ''
   return `<button class="pill q-pill${s.status !== 'open' ? ' off' : ''}" data-say="${esc(s.label)}" ${s.status !== 'open' ? 'disabled' : ''}><div class="pill-main"><span>${esc(s.name)}</span><b>${odds(s.price)}${tickBadge}</b></div>${metaParts.length ? `<div class="pill-meta">${metaParts.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}</button>`
@@ -128,11 +126,10 @@ function quantPill(s: Any, mq: ReturnType<typeof analyzeMarket>): string {
 
 function quantMarket(m: Any, showProbBar = true): string {
   const mq = analyzeMarket(m)
-  const vigTag = mq.complete ? `<span class="tag vig">${mq.vigPct.toFixed(1)}% vig</span>` : ''
   const bar = showProbBar && mq.complete && m.selections?.length <= 3 ? probSplitBar(m.selections, mq.fairProb) : ''
   return (
     `<section class="market">` +
-    `<div class="m-head"><h3>${esc(m.name)}${m.status !== 'open' ? ' <em>suspended</em>' : ''}</h3>${vigTag}</div>` +
+    `<div class="m-head"><h3>${esc(m.name)}${m.status !== 'open' ? ' <em>suspended</em>' : ''}</h3></div>` +
     bar +
     `<div class="pills">${(m.selections ?? []).map((s: Any) => quantPill(s, mq)).join('')}</div>` +
     `</section>`
@@ -231,15 +228,18 @@ function eventsView(d: Any): string {
 
   const enriched = all.map((e) => {
     const ml = e.headline?.find((m: Any) => m.type === 'moneyline' || m.type === 'result_1x2')
+    const sp = e.headline?.find((m: Any) => m.type === 'spread')
     const tot = e.headline?.find((m: Any) => m.type === 'total')
     const mq = ml ? analyzeMarket(ml) : null
     const sels: Any[] = ml?.selections ?? []
     const decs = sels.map((s) => decOf(s.price)).filter((x) => x > 1)
     const maxDec = decs.length ? Math.max(...decs) : 0
+    const minDec = decs.length ? Math.min(...decs) : 0
     const probs = sels.map((s) => mq?.fairProb[s.id ?? s.name] ?? impliedProb(decOf(s.price))).filter((p) => p > 0)
     const favProb = probs.length ? Math.max(...probs) : 0
     const probSpread = probs.length >= 2 ? Math.abs(probs[0] - probs[probs.length - 1]) : 1
-    return { e, ml, tot, mq, maxDec, favProb, probSpread, vig: mq?.complete ? mq.vigPct : 99, dogBeta: maxDec > 1 ? betBeta(maxDec) : 0 }
+    const totNum = tot?.line != null ? Number(tot.line) : -1
+    return { e, ml, sp, tot, mq, maxDec, minDec, favProb, probSpread, totNum, dogBeta: maxDec > 1 ? betBeta(maxDec) : 0 }
   })
 
   const filtered = enriched.filter((x) => {
@@ -249,9 +249,9 @@ function eventsView(d: Any): string {
   })
 
   const sorted = [...filtered].sort((a, b) => {
-    if (ui.slateSort === 'vig') return a.vig - b.vig
     if (ui.slateSort === 'closest') return a.probSpread - b.probSpread
     if (ui.slateSort === 'dog') return b.maxDec - a.maxDec
+    if (ui.slateSort === 'total') return b.totNum - a.totNum
     return Number(b.e.status === 'in_play') - Number(a.e.status === 'in_play') || Date.parse(a.e.startsAt) - Date.parse(b.e.startsAt)
   })
 
@@ -265,7 +265,7 @@ function eventsView(d: Any): string {
         `</div>` +
         `<div class="chip-row">` +
         `<div class="seg-group"><button class="seg-btn${ui.slateMode === 'cards' ? ' on' : ''}" data-mode="cards">Cards</button><button class="seg-btn${ui.slateMode === 'compare' ? ' on' : ''}" data-mode="compare">Compare</button></div>` +
-        `<div class="seg-group">${([['time', 'Time'], ['vig', 'Vig'], ['closest', 'Close'], ['dog', 'Dog']] as const)
+        `<div class="seg-group">${([['time', 'Time'], ['closest', 'Close'], ['dog', 'Dog'], ['total', 'Total']] as const)
           .map(([k, lbl]) => `<button class="seg-btn${ui.slateSort === k ? ' on' : ''}" data-sort="${k}">${lbl}</button>`)
           .join('')}</div>` +
         `<button class="chip" data-act="export-slate" title="Export slate comparison CSV">CSV</button>` +
@@ -277,26 +277,22 @@ function eventsView(d: Any): string {
     body = '<p class="sub">No events match that filter.</p>'
   } else if (ui.slateMode === 'compare') {
     body =
-      `<div class="tbl-wrap"><table class="q-tbl"><thead><tr><th>Matchup</th><th>Win Split</th><th>Vig</th><th>Total</th><th>Dog β</th></tr></thead><tbody>` +
+      `<div class="tbl-wrap"><table class="q-tbl"><thead><tr><th>Matchup</th><th>Win Split</th><th>Fav</th><th>Total</th><th>Dog β</th></tr></thead><tbody>` +
       sorted
-        .map(({ e, ml, tot, mq, vig, dogBeta }) => {
+        .map(({ e, ml, sp, tot, mq, minDec, dogBeta }) => {
           const sels: Any[] = ml?.selections ?? []
           const lastSel = sels[sels.length - 1]
           const splitText = sels.length >= 2 && mq ? `${Math.round((mq.fairProb[sels[0].id ?? sels[0].name] ?? 0) * 100)}/${Math.round((mq.fairProb[lastSel.id ?? lastSel.name] ?? 0) * 100)}%` : '—'
+          const favText = sp?.line != null ? `${Number(sp.line) > 0 ? '+' : ''}${esc(sp.line)}` : minDec > 1 ? esc(fmtPrice(minDec, oddsFormat)) : '—'
           const totLine = tot?.line != null ? `O/U ${esc(tot.line)}` : '—'
-          return `<tr class="q-row" data-event="${esc(e.id)}"><td><div class="teams">${esc(e.name)}</div><div class="sub">${esc(e.league?.name)} · ${when(e)}</div></td><td><div class="mono">${splitText}</div>${ml && mq ? probSplitBar(sels, mq.fairProb, true) : ''}</td><td class="mono">${vig < 90 ? `${vig.toFixed(1)}%` : '—'}</td><td class="mono">${totLine}</td><td class="mono">${dogBeta > 0 ? dogBeta.toFixed(2) : '—'}</td></tr>`
+          return `<tr class="q-row" data-event="${esc(e.id)}"><td><div class="teams">${esc(e.name)}</div><div class="sub">${esc(e.league?.name)} · ${when(e)}</div></td><td><div class="mono">${splitText}</div>${ml && mq ? probSplitBar(sels, mq.fairProb, true) : ''}</td><td class="mono">${favText}</td><td class="mono">${totLine}</td><td class="mono">${dogBeta > 0 ? dogBeta.toFixed(2) : '—'}</td></tr>`
         })
         .join('') +
       `</tbody></table></div><p class="sub">Click any matchup row to open full markets, alt lines, and EV/Kelly lab.</p>`
   } else {
     body = sorted
-      .map(({ e, ml, tot, mq, vig }) => {
-        const metaChips = [
-          vig < 90 ? `<span class="tag vig">${vig.toFixed(1)}% vig</span>` : '',
-          tot?.line != null ? `<span class="tag">O/U ${esc(tot.line)}</span>` : '',
-        ]
-          .filter(Boolean)
-          .join('')
+      .map(({ e, ml, tot, mq }) => {
+        const metaChips = [tot?.line != null ? `<span class="tag">O/U ${esc(tot.line)}</span>` : ''].filter(Boolean).join('')
         const bar = ml && mq?.complete ? probSplitBar(ml.selections, mq.fairProb, true) : ''
         return (
           `<article class="event" data-event="${esc(e.id)}">` +
@@ -355,13 +351,6 @@ function eventWorkbench(d: Any): string {
     const mq = analyzeMarket(m)
     for (const s of m.selections ?? []) if (decOf(s.price) > 1) allSels.push({ sel: s, mkt: m, mq })
   }
-  const ml = mainMarkets.find((m) => m.type === 'moneyline' || m.type === 'result_1x2')
-  const mlQuant = ml ? analyzeMarket(ml) : null
-  const avgVig = (() => {
-    const vigs = mainMarkets.map((m) => analyzeMarket(m)).filter((q) => q.complete).map((q) => q.vigPct)
-    return vigs.length ? vigs.reduce((a, b) => a + b, 0) / vigs.length : null
-  })()
-
   const backBtn = slateSnapshot ? `<button class="chip" data-act="back-slate">&larr; Slate</button>` : ''
   const pollBtn =
     ev.id && window.parent !== window
@@ -370,7 +359,6 @@ function eventWorkbench(d: Any): string {
   const rightControls =
     backBtn +
     fmtToggle() +
-    `<button class="chip${ui.fair ? ' on' : ''}" data-act="toggle-fair" title="Compare bet365 odds to de-vigged fair odds">Fair</button>` +
     pollBtn +
     (ev.id && window.parent !== window ? `<button class="chip icon-chip" data-act="refresh-event" title="Refresh live odds" aria-label="Refresh live odds">↻</button>` : '') +
     fsBtn()
@@ -391,8 +379,8 @@ function eventWorkbench(d: Any): string {
   let tabBody = ''
   if (ui.eventTab === 'markets') {
     const summaryStrip =
-      avgVig != null && mlQuant?.complete
-        ? `<div class="q-strip"><span>Avg main hold <b>${avgVig.toFixed(1)}%</b>${ui.liveTickCount ? ` · ${ui.liveTickCount} live polls` : ''}</span><span>${ui.fair ? 'Showing no-vig fair prices' : 'Showing implied % &amp; β volatility'}</span></div>`
+      mainMarkets.length
+        ? `<div class="q-strip"><span><b>${mainMarkets.length}</b> main markets${d.playerPropsAvailable ? ' · Props live' : ''}${ui.liveTickCount ? ` · ${ui.liveTickCount} live polls` : ''}</span><span>Implied win % &amp; volatility β</span></div>`
         : ''
     tabBody =
       summaryStrip +
@@ -412,7 +400,6 @@ function eventWorkbench(d: Any): string {
           probPct: fp * 100,
           beta: betBeta(d0, fp),
           priceText: fmtPrice(x.sel.price, oddsFormat),
-          vigPct: x.mq.vigPct,
           picked: pairIds.includes(x.sel.id),
         }
       })
@@ -422,16 +409,16 @@ function eventWorkbench(d: Any): string {
         .map((x) => {
           const d0 = decOf(x.sel.price)
           const fp = x.mq.fairProb[x.sel.id ?? x.sel.name] ?? impliedProb(d0)
-          const fairD = x.mq.fairDecimal[x.sel.id ?? x.sel.name] ?? 1 / fp
           const beta = betBeta(d0, fp)
+          const profit100 = Math.round((d0 - 1) * 100)
           const swing100 = Math.round(Math.sqrt(fp * (1 - fp)) * d0 * 100)
-          const edge2Kelly = kellyFrac(d0, Math.min(0.98, fp + 0.02)) * 50 // half-Kelly % at +2% edge
+          const edge2Kelly = kellyFrac(d0, Math.min(0.98, impliedProb(d0) + 0.02)) * 50 // half-Kelly % at +2% over break-even
           return (
             `<div class="cmp-card picked">` +
             `<h4><span>${esc(x.sel.name)}</span><b class="pos">${odds(x.sel.price)}</b></h4>` +
             `<div class="line"><span>Market</span><b>${esc(x.mkt.name)}</b></div>` +
-            `<div class="line"><span>No-vig fair</span><b>${esc(fmtPrice(fairD, oddsFormat))} (${(fp * 100).toFixed(1)}%)</b></div>` +
-            `<div class="line"><span>Market vig</span><b>${x.mq.complete ? `${x.mq.vigPct.toFixed(1)}%` : '—'}</b></div>` +
+            `<div class="line"><span>Implied win %</span><b>${(fp * 100).toFixed(1)}%</b></div>` +
+            `<div class="line"><span>Profit / $100</span><b class="pos">+$${profit100}</b></div>` +
             `<div class="line"><span>Bet Beta (β)</span><b>${beta.toFixed(2)}×</b></div>` +
             `<div class="line"><span>1σ swing / $100</span><b>±$${swing100}</b></div>` +
             `<div class="line"><span>½-Kelly @ +2% edge</span><b>${edge2Kelly.toFixed(2)}%</b></div>` +
@@ -475,13 +462,14 @@ function eventWorkbench(d: Any): string {
         })
       const curve = pts.length >= 2 ? lineLadderSvg(pts, ui.altType === 'total' ? 'Over implied probability by total line' : 'Implied cover probability by spread line') : ''
       const ladder =
-        `<div class="tbl-wrap"><table class="q-tbl"><thead><tr><th>Line</th><th>Side A</th><th>Side B</th><th>Vig</th></tr></thead><tbody>` +
+        `<div class="tbl-wrap"><table class="q-tbl"><thead><tr><th>Line</th><th>Side A</th><th>Side B</th><th>Win %</th></tr></thead><tbody>` +
         [...altMarkets]
           .sort((a, b) => Number(a.line ?? 0) - Number(b.line ?? 0))
           .map((m) => {
             const mq = analyzeMarket(m)
             const [s1, s2] = m.selections ?? []
-            return `<tr${m.isMainLine ? ' class="main-line"' : ''}><td class="mono">${esc(m.line ?? m.name)}${m.isMainLine ? ' <em>main</em>' : ''}</td><td>${s1 ? `<button class="mini-pill" data-say="${esc(s1.label)}">${esc(s1.name)} <b>${odds(s1.price)}</b></button>` : '—'}</td><td>${s2 ? `<button class="mini-pill" data-say="${esc(s2.label)}">${esc(s2.name)} <b>${odds(s2.price)}</b></button>` : '—'}</td><td class="mono">${mq.complete ? `${mq.vigPct.toFixed(1)}%` : '—'}</td></tr>`
+            const p1 = s1 ? (mq.fairProb[s1.id ?? s1.name] ?? impliedProb(decOf(s1.price))) * 100 : 0
+            return `<tr${m.isMainLine ? ' class="main-line"' : ''}><td class="mono">${esc(m.line ?? m.name)}${m.isMainLine ? ' <em>main</em>' : ''}</td><td>${s1 ? `<button class="mini-pill" data-say="${esc(s1.label)}">${esc(s1.name)} <b>${odds(s1.price)}</b></button>` : '—'}</td><td>${s2 ? `<button class="mini-pill" data-say="${esc(s2.label)}">${esc(s2.name)} <b>${odds(s2.price)}</b></button>` : '—'}</td><td class="mono">${p1 > 0 ? `${p1.toFixed(0)}%` : '—'}</td></tr>`
           })
           .join('') +
         `</tbody></table></div>`
@@ -497,7 +485,7 @@ function eventWorkbench(d: Any): string {
       const dec = decOf(active.sel.price)
       const fairP = active.mq.fairProb[active.sel.id ?? active.sel.name] ?? impliedProb(dec)
       const beP = impliedProb(dec)
-      const userP = ui.evProbPct != null ? ui.evProbPct / 100 : Math.min(0.97, Math.max(0.03, fairP + 0.02))
+      const userP = ui.evProbPct != null ? ui.evProbPct / 100 : Math.min(0.97, Math.max(0.03, beP + 0.025))
       const ev = evPct(dec, userP)
       const edgeBps = Math.round((userP - fairP) * 10000)
       const fullK = kellyFrac(dec, userP)
@@ -519,11 +507,11 @@ function eventWorkbench(d: Any): string {
       tabBody =
         selPicker +
         `<div class="lab-controls">` +
-        `<div class="slider-row"><label for="ev-prob">Your fair win probability <b>${(userP * 100).toFixed(1)}%</b></label>` +
+        `<div class="slider-row"><label for="ev-prob">Your win probability <b>${(userP * 100).toFixed(1)}%</b></label>` +
         `<div class="chip-row">${([-2, 0, 2, 5] as const)
           .map((dlt) => {
             const target = Math.min(97, Math.max(3, Math.round((fairP * 100 + dlt) * 10) / 10))
-            return `<button class="chip" data-act="set-prob" data-val="${target}">${dlt === 0 ? 'No-vig' : `${dlt > 0 ? '+' : ''}${dlt}%`}</button>`
+            return `<button class="chip" data-act="set-prob" data-val="${target}">${dlt === 0 ? 'Implied' : `${dlt > 0 ? '+' : ''}${dlt}%`}</button>`
           })
           .join('')}</div></div>` +
         `<input id="ev-prob" type="range" min="3" max="97" step="0.5" value="${(userP * 100).toFixed(1)}" data-input="ev-prob">` +
@@ -535,12 +523,12 @@ function eventWorkbench(d: Any): string {
           .join('')}</div></div>` +
         `</div>` +
         `<div class="tiles q-tiles">` +
-        `<div><span>Expected Value</span><b class="${ev >= 0 ? 'pos' : 'neg'}">${ev >= 0 ? '+' : ''}${ev.toFixed(1)}%</b><small>${edgeBps >= 0 ? '+' : ''}${edgeBps} bps vs fair</small></div>` +
+        `<div><span>Expected Value</span><b class="${ev >= 0 ? 'pos' : 'neg'}">${ev >= 0 ? '+' : ''}${ev.toFixed(1)}%</b><small>${edgeBps >= 0 ? '+' : ''}${edgeBps} bps vs implied</small></div>` +
         `<div><span>Kelly Stake</span><b>${stakePct > 0 ? `$${stakeAmt.toFixed(0)}` : '$0'}</b><small>${stakePct.toFixed(2)}% of bankroll</small></div>` +
-        `<div><span>Bet Beta (β)</span><b>${beta.toFixed(2)}×</b><small>BE ${(beP * 100).toFixed(1)}% · Fair ${esc(fmtPrice(1 / fairP, oddsFormat))}</small></div>` +
+        `<div><span>Bet Beta (β)</span><b>${beta.toFixed(2)}×</b><small>Break-even ${(beP * 100).toFixed(1)}%</small></div>` +
         `</div>` +
         evKellyCurveSvg(dec, fairP, userP, ui.evKellyMult) +
-        `<div class="links"><button data-say="${esc(active.sel.label)}">Add ${esc(active.sel.name)} to slip</button><button data-ask="Analyze ${esc(active.sel.label)} at ${odds(active.sel.price)} (no-vig fair ${(fairP * 100).toFixed(1)}%)">Ask assistant to analyze</button></div>`
+        `<div class="links"><button data-say="${esc(active.sel.label)}">Add ${esc(active.sel.name)} to slip</button><button data-ask="Analyze ${esc(active.sel.label)} at ${odds(active.sel.price)} (implied ${(fairP * 100).toFixed(1)}%)">Ask assistant to analyze</button></div>`
     }
   } else if (ui.eventTab === 'move') {
     const active = allSels.find((x) => x.sel.id === ui.moveSelId) ?? allSels[0]
@@ -645,7 +633,7 @@ function propsView(d: Any): string {
     header(
       esc(d.player),
       `${esc(d.event?.name)} · ${when(d.event ?? {})}`,
-      fmtToggle() + `<button class="chip${ui.fair ? ' on' : ''}" data-act="toggle-fair">Fair</button>` + fsBtn(),
+      fmtToggle() + fsBtn(),
     ) +
     statFilter +
     curveHtml +
@@ -1050,7 +1038,7 @@ function paint() {
 }
 
 function render(data: Any | undefined, isError?: boolean, meta?: Any, result?: Any) {
-  if (meta?.[FORMAT_KEY]) oddsFormat = meta[FORMAT_KEY] as OddsFmt
+  if (!oddsFormatPinned && meta?.[FORMAT_KEY]) oddsFormat = meta[FORMAT_KEY] as OddsFmt
   if (meta?.[SITE_KEY]) siteUrl = String(meta[SITE_KEY])
   ui.streamingHint = ''
   if (kind === 'event' && data?.markets) recordTicks(data.markets, false)
@@ -1095,7 +1083,7 @@ async function refreshEventOnce(silent = false): Promise<boolean> {
   if (!eventId || window.parent === window) return false
   try {
     const r = await callTool('get_event_markets', { eventId })
-    if (r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY] as OddsFmt
+    if (!oddsFormatPinned && r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY] as OddsFmt
     if (!r.isError && r.structuredContent?.event) {
       recordTicks(r.structuredContent.markets ?? [], true)
       ui.liveTickCount++
@@ -1150,7 +1138,7 @@ function watchApproval(quoteId: string) {
       const s = (r.structuredContent ?? {}) as Any
       if (!s.status || s.status === 'pending_approval') return
       if (STILL_OPEN.includes(s.status)) {
-        if (r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY] as OddsFmt
+        if (!oddsFormatPinned && r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY] as OddsFmt
         currentView = { kind: 'receipt', data: s, isError: false, meta: r._meta, result: r }
         paint()
         return
@@ -1220,6 +1208,7 @@ root.addEventListener('click', (e) => {
   if (ds.say) return void sendMessage(`Add ${ds.say} to a bet slip`)
   if (ds.fmt) {
     oddsFormat = ds.fmt as OddsFmt
+    oddsFormatPinned = true
     updateModelContext(`Customer switched bet365 card odds format to ${oddsFormat}.`)
     return paint()
   }
@@ -1284,10 +1273,6 @@ root.addEventListener('click', (e) => {
     return
   }
   if (ds.act === 'toggle-fs') return void requestDisplayMode(hostState.displayMode === 'fullscreen' ? 'inline' : 'fullscreen')
-  if (ds.act === 'toggle-fair') {
-    ui.fair = !ui.fair
-    return paint()
-  }
   if (ds.act === 'back-slate' && slateSnapshot) {
     stopLivePolling()
     currentView = { kind: 'events', ...slateSnapshot }
@@ -1380,12 +1365,13 @@ root.addEventListener('click', (e) => {
   }
   if (ds.act === 'export-slate' && currentView.data?.events) {
     const csv = toCsv(
-      ['Event', 'League', 'Status', 'Kickoff', 'Selection A', 'Odds A', 'Selection B', 'Odds B', 'Vig %'],
+      ['Event', 'League', 'Status', 'Kickoff', 'Selection A', 'Odds A', 'Selection B', 'Odds B', 'Implied A %'],
       (currentView.data.events as Any[]).map((ev) => {
         const ml = ev.headline?.find((m: Any) => m.type === 'moneyline' || m.type === 'result_1x2')
         const mq = ml ? analyzeMarket(ml) : null
         const [a, b] = ml?.selections ?? []
-        return [ev.name, ev.league?.name, ev.status, ev.kickoff ?? ev.startsAt, a?.name ?? '', a ? fmtPrice(a.price, oddsFormat) : '', b?.name ?? '', b ? fmtPrice(b.price, oddsFormat) : '', mq?.complete ? mq.vigPct.toFixed(2) : '']
+        const pa = a && mq ? mq.fairProb[a.id ?? a.name] : 0
+        return [ev.name, ev.league?.name, ev.status, ev.kickoff ?? ev.startsAt, a?.name ?? '', a ? fmtPrice(a.price, oddsFormat) : '', b?.name ?? '', b ? fmtPrice(b.price, oddsFormat) : '', pa ? (pa * 100).toFixed(1) : '']
       }),
     )
     void downloadTextFile('bet365-slate.csv', 'text/csv', csv).then((res) => flashToast(res === 'downloaded' ? 'Exported bet365-slate.csv' : res === 'copied' ? 'Slate CSV copied' : 'Export unsupported by host'))
@@ -1400,7 +1386,7 @@ root.addEventListener('click', (e) => {
     const prev = { data: currentView.data, meta: currentView.meta, result: currentView.result }
     void callTool('get_event_markets', { eventId: ds.event }).then(
       (r) => {
-        if (r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY] as OddsFmt
+        if (!oddsFormatPinned && r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY] as OddsFmt
         if (r.isError || !r.structuredContent?.event) return showFailure(r)
         slateSnapshot = prev
         ui.eventTab = 'markets'
@@ -1456,15 +1442,14 @@ registerViewTool(
   {
     name: 'set_card_view',
     title: 'Update open bet365 card view',
-    description: 'Steers the open bet365 card in place: switch tab, odds format, no-vig fair toggle, slate mode/sort/filter, or fullscreen.',
+    description: 'Steers the open bet365 card in place: switch tab, odds format, slate mode/sort/filter, or fullscreen.',
     inputSchema: {
       type: 'object',
       properties: {
         oddsFormat: { type: 'string', enum: ['american', 'decimal', 'fractional'] },
-        fair: { type: 'boolean', description: 'Show multiplicative no-vig fair odds alongside book prices' },
         tab: { type: 'string', enum: ['markets', 'compare', 'alts', 'ev', 'move'] },
         mode: { type: 'string', enum: ['cards', 'compare'], description: 'Events slate layout' },
-        sort: { type: 'string', enum: ['time', 'vig', 'closest', 'dog', 'net', 'roi', 'bets'] },
+        sort: { type: 'string', enum: ['time', 'closest', 'dog', 'total', 'net', 'roi', 'bets'] },
         filter: { type: 'string' },
         displayMode: { type: 'string', enum: ['inline', 'fullscreen'] },
       },
@@ -1472,8 +1457,10 @@ registerViewTool(
     annotations: VIEW_READ,
   },
   async (args) => {
-    if (args.oddsFormat) oddsFormat = args.oddsFormat as OddsFmt
-    if (typeof args.fair === 'boolean') ui.fair = args.fair
+    if (args.oddsFormat) {
+      oddsFormat = args.oddsFormat as OddsFmt
+      oddsFormatPinned = true
+    }
     if (args.tab && currentView.kind === 'event') ui.eventTab = args.tab
     if (args.mode && currentView.kind === 'events') ui.slateMode = args.mode
     if (args.sort) {
@@ -1488,7 +1475,7 @@ registerViewTool(
     }
     if (args.displayMode) await requestDisplayMode(args.displayMode)
     paint()
-    return { content: [{ type: 'text', text: `Updated open ${currentView.kind} card (format=${oddsFormat}, fair=${ui.fair}, tab=${ui.eventTab}, mode=${ui.slateMode}).` }] }
+    return { content: [{ type: 'text', text: `Updated open ${currentView.kind} card (format=${oddsFormat}, tab=${ui.eventTab}, mode=${ui.slateMode}).` }] }
   },
 )
 
@@ -1531,7 +1518,7 @@ registerViewTool(
       content: [
         {
           type: 'text',
-          text: `${hit.sel.name} @ ${fmtPrice(hit.sel.price, oddsFormat)} (no-vig fair ${(fairP * 100).toFixed(1)}%, BE ${(impliedProb(dec) * 100).toFixed(1)}%): at ${(userP * 100).toFixed(1)}% win prob -> EV ${ev >= 0 ? '+' : ''}${ev.toFixed(1)}% (${edgeBps >= 0 ? '+' : ''}${edgeBps} bps), ${ui.evKellyMult}× Kelly = $${stakeAmt.toFixed(2)} (${stakePct.toFixed(2)}% of $${ui.evBankroll}), Bet Beta ${beta.toFixed(2)}×.`,
+          text: `${hit.sel.name} @ ${fmtPrice(hit.sel.price, oddsFormat)} (implied ${(fairP * 100).toFixed(1)}%, BE ${(impliedProb(dec) * 100).toFixed(1)}%): at ${(userP * 100).toFixed(1)}% win prob -> EV ${ev >= 0 ? '+' : ''}${ev.toFixed(1)}% (${edgeBps >= 0 ? '+' : ''}${edgeBps} bps), ${ui.evKellyMult}× Kelly = $${stakeAmt.toFixed(2)} (${stakePct.toFixed(2)}% of $${ui.evBankroll}), Bet Beta ${beta.toFixed(2)}×.`,
         },
       ],
     }
@@ -1563,7 +1550,7 @@ registerViewTool(
     const line = (x: typeof a) => {
       const d = decOf(x.sel.price)
       const fp = x.mq.fairProb[x.sel.id ?? x.sel.name] ?? impliedProb(d)
-      return `${x.sel.name} (${fmtPrice(x.sel.price, oddsFormat)}, fair ${(fp * 100).toFixed(1)}%, vig ${x.mq.vigPct.toFixed(1)}%, β ${betBeta(d, fp).toFixed(2)}×)`
+      return `${x.sel.name} (${fmtPrice(x.sel.price, oddsFormat)}, implied ${(fp * 100).toFixed(1)}%, β ${betBeta(d, fp).toFixed(2)}×)`
     }
     return { content: [{ type: 'text', text: `Comparing ${line(a)} vs ${line(b)}.` }] }
   },

@@ -136,7 +136,7 @@ export function evKellyCurveSvg(decimal: number, fairProb: number, userProb: num
     `<line x1="${xUser.toFixed(1)}" y1="${padT}" x2="${xUser.toFixed(1)}" y2="${H - padB}" class="svg-cursor"/>` +
     `<circle cx="${xUser.toFixed(1)}" cy="${yUser.toFixed(1)}" r="5" class="dot ${curEv >= 0 ? 'svg-pos' : 'svg-neg'}"/>` +
     `</svg>` +
-    `<div class="chart-cap"><span>Break-even <b>${(be * 100).toFixed(1)}%</b> · No-vig fair <b>${(fairProb * 100).toFixed(1)}%</b></span><span>At ${(userProb * 100).toFixed(1)}%: <b class="${curEv >= 0 ? 'pos' : 'neg'}">${curEv >= 0 ? '+' : ''}${curEv.toFixed(1)}% EV</b></span></div>` +
+    `<div class="chart-cap"><span>Break-even <b>${(be * 100).toFixed(1)}%</b> · Market implied <b>${(fairProb * 100).toFixed(1)}%</b></span><span>At ${(userProb * 100).toFixed(1)}%: <b class="${curEv >= 0 ? 'pos' : 'neg'}">${curEv >= 0 ? '+' : ''}${curEv.toFixed(1)}% EV</b></span></div>` +
     `</div>`
   )
 }
@@ -256,11 +256,11 @@ export function parlayWaterfallSvg(legs: Any[]): string {
 }
 
 /**
- * SVG Cross-Market Risk vs Reward Scatter Plot: X = No-Vig Fair Win Probability (%),
+ * SVG Cross-Market Risk vs Reward Scatter Plot: X = Implied Win Probability (%),
  * Y = Single-Bet Volatility Beta (β). Highlights selected comparison points.
  */
 export function riskRewardScatterSvg(
-  items: { id: string; name: string; probPct: number; beta: number; priceText: string; vigPct: number; picked?: boolean }[],
+  items: { id: string; name: string; probPct: number; beta: number; priceText: string; picked?: boolean }[],
 ): string {
   if (items.length < 2) return ''
   const W = 540

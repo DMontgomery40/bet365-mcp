@@ -208,7 +208,7 @@ test('the betting review card renders ROI, win rate, CLV, standouts and breakdow
   assert.match(text, /Skill Z-Score/)
 })
 
-test('quant widgets: event workbench supports fair odds, EV & Kelly lab, alt lines, line movement, fullscreen, and model context sync', async () => {
+test('quant widgets: event workbench supports implied win %, beta, EV & Kelly lab, alt lines, line movement, fullscreen, and model context sync', async () => {
   const calls: { method: string; params: Any }[] = []
   const c = card('event', (method, params) => {
     calls.push({ method, params })
@@ -262,14 +262,16 @@ test('quant widgets: event workbench supports fair odds, EV & Kelly lab, alt lin
     false,
     { 'com.bet365/oddsFormat': 'american', 'com.bet365/siteUrl': 'https://www.bet365.com' },
   )
-  // Default Markets tab shows hold/vig, implied prob bar, beta, and subtle bet365 site link
-  assert.match(plain(c.root.innerHTML), /3\.2% vig/)
+  // Default Markets tab shows implied prob bar, beta, subtle bet365 site link, and no vig badge
+  assert.doesNotMatch(plain(c.root.innerHTML), /% vig/i)
+  assert.match(plain(c.root.innerHTML), /Implied win %/)
   assert.match(plain(c.root.innerHTML), /β /)
   assert.match(c.root.innerHTML, /data-open="https:\/\/www\.bet365\.com"/)
 
-  // Toggle Fair odds comparison
-  await c.click({ act: 'toggle-fair' })
-  assert.match(plain(c.root.innerHTML), /Fair /)
+  // Switch to Compare tab -> shows Risk/Reward scatter & Profit / $100 (no vig/fair rows)
+  await c.click({ tab: 'compare' })
+  assert.match(plain(c.root.innerHTML), /Profit \/ \$100/)
+  assert.doesNotMatch(plain(c.root.innerHTML), /Market vig|No-vig fair/i)
 
   // Switch to EV & Kelly tab
   await c.click({ tab: 'ev' })
@@ -404,7 +406,7 @@ test('bidirectional View-registered App Tools, streaming partial input, compare 
   // 3. Host invokes simulate_ev_kelly directly on the live card
   const sim = await c.sendFromHost('tools/call', { name: 'simulate_ev_kelly', arguments: { selection: 'Bears', fairProbPct: 52, kellyFraction: 0.5, bankroll: 2000 } })
   assert.match(sim?.result?.content?.[0]?.text ?? '', /EV \+9\.2%/)
-  assert.match(plain(c.root.innerHTML), /Your fair win probability\s+52\.0%/)
+  assert.match(plain(c.root.innerHTML), /Your win probability\s+52\.0%/)
 
   // 4. Host invokes compare_selections -> opens scatter plot & head-to-head cards
   const cmp = await c.sendFromHost('tools/call', { name: 'compare_selections', arguments: { selectionA: 'Bears', selectionB: 'Lions' } })
