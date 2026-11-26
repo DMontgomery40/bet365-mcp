@@ -143,6 +143,7 @@ export const getPriceHistory = defineTool({
   annotations: READ,
   scope: null,
   optionalAuth: true,
+  widget: 'event',
   async run(args, ctx) {
     const { odds } = ctx.providers
     const access = await priceAccess(ctx)

@@ -187,4 +187,130 @@ test('the betting review card renders ROI, win rate, CLV, standouts and breakdow
   assert.match(text, /Longest losing run\s*6 bets/)
   assert.match(text, /Biggest win/)
   assert.match(text, /Pre-match vs in-play/)
+  assert.match(text, /Portfolio β/)
+  assert.match(text, /Skill Z-Score/)
+})
+
+test('quant widgets: event workbench supports fair odds, EV & Kelly lab, alt lines, line movement, fullscreen, and model context sync', async () => {
+  const calls: { method: string; params: Any }[] = []
+  const c = card('event', (method, params) => {
+    calls.push({ method, params })
+    if (method === 'ui/request-display-mode') return { result: { mode: params.mode } }
+    if (method === 'tools/call' && params.name === 'get_alternate_lines') {
+      return {
+        result: {
+          structuredContent: {
+            markets: [
+              { id: 's1', type: 'spread', name: 'Spread', line: -3.5, isMainLine: false, status: 'open', selections: [{ id: 'a1', name: 'Lions -3.5', label: 'Lions -3.5', price: { decimal: 1.72, american: '-139' }, status: 'open' }, { id: 'b1', name: 'Bears +3.5', label: 'Bears +3.5', price: { decimal: 2.15, american: '+115' }, status: 'open' }] },
+              { id: 's2', type: 'spread', name: 'Spread', line: -6.5, isMainLine: true, status: 'open', selections: [{ id: 'a2', name: 'Lions -6.5', label: 'Lions -6.5', price: { decimal: 1.91, american: '-110' }, status: 'open' }, { id: 'b2', name: 'Bears +6.5', label: 'Bears +6.5', price: { decimal: 1.91, american: '-110' }, status: 'open' }] },
+            ],
+          },
+        },
+      }
+    }
+    if (method === 'tools/call' && params.name === 'get_price_history') {
+      return {
+        result: {
+          structuredContent: {
+            selectionId: params.arguments.selectionId,
+            points: [
+              { at: '2026-11-26T12:00:00Z', price: { decimal: 2.1, american: '+110' } },
+              { at: '2026-11-26T14:00:00Z', price: { decimal: 1.91, american: '-110' } },
+            ],
+            summary: 'Shortened from +110 to -110.',
+          },
+        },
+      }
+    }
+    return { result: {} }
+  })
+  c.render(
+    {
+      event: { id: 'E1', name: 'Bears @ Lions', league: { name: 'NFL' }, status: 'pre_match', startsAt: '2026-11-26T18:00:00Z', kickoff: 'Thu, Nov 26, 1:00 PM EST' },
+      markets: [
+        {
+          id: 'E1:ml',
+          type: 'moneyline',
+          name: 'Money Line',
+          isMainLine: true,
+          status: 'open',
+          selections: [
+            { id: 'E1|ml|away', name: 'Bears', label: 'Bears to win', price: { decimal: 2.1, american: '+110', fractional: '11/10' }, status: 'open' },
+            { id: 'E1|ml|home', name: 'Lions', label: 'Lions to win', price: { decimal: 1.8, american: '-125', fractional: '4/5' }, status: 'open' },
+          ],
+        },
+      ],
+      priceRegion: 'bet365 NJ',
+    },
+    false,
+    { 'com.bet365/oddsFormat': 'american', 'com.bet365/siteUrl': 'https://www.bet365.com' },
+  )
+  // Default Markets tab shows hold/vig, implied prob bar, beta, and subtle bet365 site link
+  assert.match(plain(c.root.innerHTML), /3\.2% vig/)
+  assert.match(plain(c.root.innerHTML), /β /)
+  assert.match(c.root.innerHTML, /data-open="https:\/\/www\.bet365\.com"/)
+
+  // Toggle Fair odds comparison
+  await c.click({ act: 'toggle-fair' })
+  assert.match(plain(c.root.innerHTML), /Fair /)
+
+  // Switch to EV & Kelly tab
+  await c.click({ tab: 'ev' })
+  assert.match(plain(c.root.innerHTML), /Expected Value/)
+  assert.match(plain(c.root.innerHTML), /Kelly Stake/)
+  assert.match(plain(c.root.innerHTML), /Bet Beta \(β\)/)
+  assert.match(c.root.innerHTML, /<svg viewBox=/)
+
+  // Switch to Alt Lines tab -> calls get_alternate_lines and renders SVG ladder
+  await c.click({ tab: 'alts' })
+  assert.ok(calls.some((x) => x.method === 'tools/call' && x.params.name === 'get_alternate_lines'))
+  assert.match(c.root.innerHTML, /<svg viewBox=/)
+  assert.match(plain(c.root.innerHTML), /Lions -3\.5/)
+
+  // Switch to Line Move tab -> calls get_price_history and renders SVG movement chart
+  await c.click({ tab: 'move' })
+  assert.ok(calls.some((x) => x.method === 'tools/call' && x.params.name === 'get_price_history'))
+  assert.match(plain(c.root.innerHTML), /Open\s+\+110/)
+})
+
+test('events slate compare mode and betting review equity curve & dimension tabs render cleanly', async () => {
+  const s = card('events')
+  s.render({
+    events: [
+      { id: 'E1', name: 'Bears @ Lions', league: { name: 'NFL' }, status: 'pre_match', startsAt: '2026-11-26T18:00:00Z', headline: [{ type: 'moneyline', selections: [{ id: 'a', name: 'Bears', label: 'Bears', price: { decimal: 2.1, american: '+110' }, status: 'open' }, { id: 'h', name: 'Lions', label: 'Lions', price: { decimal: 1.8, american: '-125' }, status: 'open' }] }] },
+    ],
+    priceRegion: 'bet365 NJ',
+  })
+  await s.click({ mode: 'compare' })
+  assert.match(s.root.innerHTML, /<table class="q-tbl">/)
+  assert.match(plain(s.root.innerHTML), /Dog β/)
+
+  const rev = card('bets')
+  rev.render({
+    review: {
+      from: '2026-07-01T00:00:00Z',
+      to: '2026-11-24T23:59:59Z',
+      bets: 40,
+      staked: { minor: 40_000, currency: 'USD', display: '$400.00' },
+      returned: { minor: 46_000, currency: 'USD', display: '$460.00' },
+      net: { minor: 6_000, currency: 'USD', display: '$60.00' },
+      won: 22,
+      lost: 18,
+      void: 0,
+      cashedOut: 0,
+      longestLosingRun: 3,
+      breakdown: [
+        { by: 'month', label: 'Sep 2026', bets: 15, staked: { minor: 15_000, display: '$150.00' }, returned: { minor: 19_000, display: '$190.00' }, net: { minor: 4_000, display: '$40.00' }, won: 9, lost: 6 },
+        { by: 'month', label: 'Oct 2026', bets: 12, staked: { minor: 12_000, display: '$120.00' }, returned: { minor: 10_000, display: '$100.00' }, net: { minor: -2_000, display: '-$20.00' }, won: 5, lost: 7 },
+        { by: 'month', label: 'Nov 2026', bets: 13, staked: { minor: 13_000, display: '$130.00' }, returned: { minor: 17_000, display: '$170.00' }, net: { minor: 4_000, display: '$40.00' }, won: 8, lost: 5 },
+        { by: 'odds', label: '2.00 up to 3.00', bets: 40, staked: { minor: 40_000, display: '$400.00' }, returned: { minor: 46_000, display: '$460.00' }, net: { minor: 6_000, display: '$60.00' }, won: 22, lost: 18 },
+      ],
+      saferGamblingUrl: 'https://www.bet365.com',
+    },
+  })
+  assert.match(rev.root.innerHTML, /aria-label="Cumulative P&L equity curve"/)
+  assert.match(plain(rev.root.innerHTML), /Max Drawdown\s+-\$20\.00/)
+  await rev.click({ filter: 'odds' })
+  assert.match(plain(rev.root.innerHTML), /By Odds/)
+  assert.match(plain(rev.root.innerHTML), /2\.00 up to 3\.00/)
 })

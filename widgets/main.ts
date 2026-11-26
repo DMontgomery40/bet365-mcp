@@ -1,60 +1,136 @@
-// Single MCP Apps view renderer bundled into every `ui://bet365/*.html` card (`data-widget` picks
-// the view). Receives each tool's `CallToolResult` (`structuredContent`, `isError`, `_meta`) from
-// the host via `ui/notifications/tool-result` and talks back through `./bridge.ts` (`tools/call`,
-// `ui/open-link`, `ui/message`). Cards display data and link out; they never place bets or take
-// payment (Claude also does not support purchases in interactive views as of November 2026).
-// - `ui/notifications/tool-result`:
-//   https://github.com/modelcontextprotocol/ext-apps/blob/298e884ec3f02daba085acdb02042d73bd00b355/specification/2026-01-26/apps.mdx#L1145-L1155
-// - Claude interactive connectors FAQ: https://support.claude.com/en/articles/13454812-use-interactive-connectors-in-claude
-import { callTool, connect, on, openLink, sendMessage } from './bridge'
+// Interactive MCP Apps view renderer bundled into every `ui://bet365/*.html` card (`data-widget`
+// selects the active view). Uses `io.modelcontextprotocol/ui` (`2026-01-26` + draft extensions):
+// host-proxied `tools/call` for live drilldowns/alt-lines/line-movement/cash-out/review timeframes,
+// `ui/request-display-mode` for fullscreen expansion, `ui/update-model-context` for live assistant
+// state sync, `ui/download-file` for CSV exports, `ui/open-link` for subtle bet365 deep links,
+// and `ui/message` for customer-sent chat prompts. Cards display, analyze, and link out; they
+// never place bets or take payment.
+import { callTool, connect, downloadTextFile, hostState, on, onHostChange, openLink, requestDisplayMode, sendMessage, updateModelContext } from './bridge'
+import { type Any, type OddsFmt, analyzeMarket, analyzePortfolio, betBeta, decOf, evPct, fmtMinor, fmtPrice, impliedProb, kellyFrac, toCsv } from './quant'
+import { equityCurveSvg, evKellyCurveSvg, lineLadderSvg, lineMoveSvg, parlayWaterfallSvg, probSplitBar } from './charts'
 
-type Any = Record<string, any>
 const root = document.getElementById('root')!
 const kind = document.body.dataset.widget ?? 'event'
-
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+const brandLogo = '__BET365_LOGO_DATA__'
+
+const FORMAT_KEY = 'com.bet365/oddsFormat'
+const ERROR_KEY = 'com.bet365/error'
+const CARD_KEY = 'com.bet365/card'
+const SITE_KEY = 'com.bet365/siteUrl'
+
+let oddsFormat: OddsFmt = 'decimal'
+let siteUrl = ''
+let currentView: { kind: string; data: Any | undefined; isError?: boolean; meta?: Any; result?: Any } = { kind, data: undefined }
+let slateSnapshot: { data: Any | undefined; meta?: Any; result?: Any } | null = null
+
+// Interactive UI state (preserved across re-renders of the active card)
+const ui = {
+  fair: false,
+  // Events slate state
+  slateFilter: 'all' as string,
+  slateSort: 'time' as 'time' | 'vig' | 'closest' | 'dog',
+  slateMode: 'cards' as 'cards' | 'compare',
+  // Event workbench state
+  eventTab: 'markets' as 'markets' | 'alts' | 'ev' | 'move',
+  altType: 'spread' as 'spread' | 'total',
+  altCache: {} as Record<string, { loading?: boolean; error?: string; markets?: Any[] }>,
+  moveCache: {} as Record<string, { loading?: boolean; error?: string; points?: Any[]; summary?: string }>,
+  evSelId: '' as string,
+  evProbPct: null as number | null,
+  evBankroll: 1000,
+  evKellyMult: 0.5,
+  moveSelId: '' as string,
+  // Props state
+  propStat: 'all' as string,
+  // Slip simulator state
+  slipMult: 1,
+  slipProbPct: null as number | null,
+  // Betting review state
+  reviewDim: 'core' as string,
+  reviewSort: 'net' as 'net' | 'roi' | 'bets',
+  reviewMonthIdx: undefined as number | undefined,
+  reviewPeriod: '1y' as '30d' | '90d' | '1y',
+  reviewLoading: false,
+  // My bets state
+  betsFilter: 'all' as 'all' | 'open' | 'won' | 'lost',
+  cashOuts: {} as Record<string, { loading?: boolean; offer?: Any; error?: string }>,
+  // Transient status toast
+  toast: '' as string,
+}
+
 const when = (e: Any) =>
   e.status === 'in_play'
     ? `<span class="live">LIVE${e.inPlay?.score ? ` ${esc(e.inPlay.score.away)}-${esc(e.inPlay.score.home)}` : ''}</span>`
     : esc(e.kickoff ?? new Date(e.startsAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))
 
-// Prices arrive in `structuredContent` in all three formats; `src/server.ts` tells the card which
-// one this customer reads via `_meta["com.bet365/oddsFormat"]` (outside `outputSchema`; see
-// `src/oddsFormat.ts`). Error details arrive in `_meta["com.bet365/error"]` because error
-// results carry no `structuredContent`. Decimal until told: it reads the same everywhere.
-let oddsFormat = 'decimal'
-const FORMAT_KEY = 'com.bet365/oddsFormat'
-const ERROR_KEY = 'com.bet365/error'
-// The sports card's markets, prices, price region, notes and help line (`CardData` in
-// src/tools/lookup.ts) travel here, never in `structuredContent`, which the model reads.
-const CARD_KEY = 'com.bet365/card'
-const odds = (p?: Any) => {
-  if (!p) return ''
-  if (oddsFormat === 'american' && p.american) return esc(p.american)
-  if (oddsFormat === 'fractional' && p.fractional) return esc(p.fractional)
-  const s = String(p.decimal)
-  return esc(/\.\d{2,}$/.test(s) ? s : Number(p.decimal).toFixed(2))
-}
-
-const pill = (s: Any) =>
-  `<button class="pill${s.status !== 'open' ? ' off' : ''}" data-say="${esc(s.label)}" ${s.status !== 'open' ? 'disabled' : ''}><span>${esc(s.name)}</span><b>${odds(s.price)}</b></button>`
-
-const market = (m: Any) => `<section class="market"><h3>${esc(m.name)}${m.status !== 'open' ? ' <em>suspended</em>' : ''}</h3><div class="pills">${m.selections.map(pill).join('')}</div></section>`
-
-const brandLogo = '__BET365_LOGO_DATA__'
-const header = (title: string, sub = '') => `<header><div class="logo"><img src="${brandLogo}" alt="bet365" width="91" height="20"></div><div><div class="title">${title}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></header>`
-
+const odds = (p?: Any) => esc(fmtPrice(p, oddsFormat))
+const money = (m?: Any) => esc(m?.display ?? '')
 const notes = (a?: Any) => (a?.reasons?.length ? `<p class="notice">${a.reasons.map(esc).join(' ')}</p>` : '')
 
-const region = (r?: string) => (r ? `<footer>Prices: ${esc(r)}. Odds can change.</footer>` : '')
+const canFullscreen = () => hostState.availableDisplayModes.includes('fullscreen') || window.parent === window
+const fsBtn = () =>
+  canFullscreen()
+    ? `<button class="chip icon-chip" data-act="toggle-fs" title="${hostState.displayMode === 'fullscreen' ? 'Exit fullscreen' : 'Expand view'}" aria-label="${hostState.displayMode === 'fullscreen' ? 'Exit fullscreen' : 'Expand view'}">${hostState.displayMode === 'fullscreen' ? '⤡' : '⤢'}</button>`
+    : ''
+
+const fmtToggle = () =>
+  `<div class="seg-group" role="group" aria-label="Odds format">${(['american', 'decimal', 'fractional'] as const)
+    .map((f) => `<button class="seg-btn${oddsFormat === f ? ' on' : ''}" data-fmt="${f}">${f === 'american' ? 'US' : f === 'decimal' ? 'DEC' : 'FRAC'}</button>`)
+    .join('')}</div>`
+
+const sitePill = (label = 'bet365 ↗', url = siteUrl) =>
+  url ? `<button class="site-link" data-open="${esc(url)}">${esc(label)}</button>` : ''
+
+const header = (title: string, sub = '', right = '') =>
+  `<header><div class="head-left"><div class="logo"><img src="${brandLogo}" alt="bet365" width="91" height="20"></div><div><div class="title">${title}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></div>${right ? `<div class="head-right">${right}</div>` : ''}</header>`
+
+const regionFoot = (r?: string, allowSite = true) =>
+  r || (allowSite && siteUrl)
+    ? `<footer class="foot-row"><span>${r ? `Prices: ${esc(r)}. Odds can change.` : ''}</span>${allowSite ? sitePill() : ''}</footer>`
+    : ''
+
+const pricesFoot = (d: Any, allowSite = true) =>
+  d.pricesWithheld?.message ? `<p class="notice">${esc(d.pricesWithheld.message)}</p>` : regionFoot(d.priceRegion, allowSite && !d.pricesWithheld) + notes(d.availability)
 
 /**
- * Where prices may not be shown (`pricesWithheld`, src/prices.ts) the result has no markets and
- * says why: the card shows that reason in place of the prices line and the availability notes.
+ * Plain selection pill (used on sports_lookup where test regex checks `Raiders +450 Broncos -625`).
  */
-const pricesFoot = (d: Any) => (d.pricesWithheld?.message ? `<p class="notice">${esc(d.pricesWithheld.message)}</p>` : region(d.priceRegion) + notes(d.availability))
+const simplePill = (s: Any) =>
+  `<button class="pill${s.status !== 'open' ? ' off' : ''}" data-say="${esc(s.label)}" ${s.status !== 'open' ? 'disabled' : ''}><span>${esc(s.name)}</span><b>${odds(s.price)}</b></button>`
 
-const money = (m?: Any) => esc(m?.display ?? '')
+/**
+ * Quant-enriched selection pill for Event / Props cards: shows price, implied probability %,
+ * single-bet volatility Beta, and optional de-vigged fair price when `ui.fair` is active.
+ */
+function quantPill(s: Any, mq: ReturnType<typeof analyzeMarket>): string {
+  const d = decOf(s.price)
+  const k = s.id ?? s.name
+  const p = mq.fairProb[k] ?? impliedProb(d)
+  const fairD = mq.fairDecimal[k]
+  const beta = d > 1 ? betBeta(d, p) : 0
+  const metaParts: string[] = []
+  if (p > 0) metaParts.push(`${(p * 100).toFixed(1)}%`)
+  if (ui.fair && mq.complete && fairD > 1) metaParts.push(`Fair ${fmtPrice(fairD, oddsFormat)}`)
+  else if (beta > 0) metaParts.push(`β ${beta.toFixed(2)}`)
+  return `<button class="pill q-pill${s.status !== 'open' ? ' off' : ''}" data-say="${esc(s.label)}" ${s.status !== 'open' ? 'disabled' : ''}><div class="pill-main"><span>${esc(s.name)}</span><b>${odds(s.price)}</b></div>${metaParts.length ? `<div class="pill-meta">${metaParts.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}</button>`
+}
+
+function quantMarket(m: Any, showProbBar = true): string {
+  const mq = analyzeMarket(m)
+  const vigTag = mq.complete ? `<span class="tag vig">${mq.vigPct.toFixed(1)}% vig</span>` : ''
+  const bar = showProbBar && mq.complete && m.selections?.length <= 3 ? probSplitBar(m.selections, mq.fairProb) : ''
+  return (
+    `<section class="market">` +
+    `<div class="m-head"><h3>${esc(m.name)}${m.status !== 'open' ? ' <em>suspended</em>' : ''}</h3>${vigTag}</div>` +
+    bar +
+    `<div class="pills">${(m.selections ?? []).map((s: Any) => quantPill(s, mq)).join('')}</div>` +
+    `</section>`
+  )
+}
+
+const simpleMarket = (m: Any) =>
+  `<section class="market"><h3>${esc(m.name)}${m.status !== 'open' ? ' <em>suspended</em>' : ''}</h3><div class="pills">${(m.selections ?? []).map(simplePill).join('')}</div></section>`
 
 /**
  * What a bet's status at bet365 means for the customer. Mirrors `betOutcome` in
@@ -65,30 +141,27 @@ const betOutcome = (b: Any): { status: string; title: string; text: string } =>
   : b.status === 'pending' ? { status: 'pending_acceptance', title: 'Not accepted yet', text: `Bet ${b.reference} is with bet365 and not accepted yet. It isn't placed until bet365 accepts it.` }
   : { status: 'placed', title: 'Bet placed', text: `Placed: reference ${b.reference}.` }
 
-/** Sent to bet365 with the answer lost: say exactly that, never "pending" or "nothing happened". */
 const notConfirmed = (d: Any) =>
   header('Not confirmed') + `<p class="notice">${esc(d.message)}</p>` + (d.approveUrl ? `<button class="go" data-open="${esc(d.approveUrl)}">Open approval page</button>` : '')
 
-/** What a cash-out style request asked for (the result's `kind`), for the card's title. */
-const ASKED: Any = { cash_out: ['Approve cash out', 'Cashed out', 'Cash out'], edit: ['Approve edit', 'Bet edited', 'Edit bet'], auto_cash_out: ['Approve Auto Cash Out', 'Auto Cash Out', 'Auto Cash Out'] }
+const ASKED: Any = {
+  cash_out: ['Approve cash out', 'Cashed out', 'Cash out'],
+  edit: ['Approve edit', 'Bet edited', 'Edit bet'],
+  auto_cash_out: ['Approve Auto Cash Out', 'Auto Cash Out', 'Auto Cash Out'],
+}
 
-/**
- * The sports card (sports_lookup). It leads with the answer to the question (the fixture and its
- * start time, or LIVE with the score and clock), then bet365's markets from `_meta[CARD_KEY]`. With
- * no card data the markets were held back (src/sportsCards.ts): the card then shows the fixture and
- * the score only, with no logo, no prices and nothing else about betting.
- */
+// ── Sports Card (sports_lookup) — strict compliance-first rendering ──────────────────────────────
 function sportsView(d: Any, meta?: Any): string {
   const c: Any | undefined = meta?.[CARD_KEY]
   const markets: Any = c?.markets ?? {}
-  const top = (title: string, sub = '') => (c ? header(title, sub) : `<header><div><div class="title">${title}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></header>`)
+  const top = (title: string, sub = '') =>
+    c ? header(title, sub) : `<header><div class="head-left"><div><div class="title">${title}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></div></header>`
   const f: Any | undefined = d.fixture
   const list: Any[] = d.fixtures ?? []
   const asked = d.matched?.name ? esc(d.matched.name) : ''
   if (!f && !list.length)
     return top(asked || 'No game found') + `<p>${d.didYouMean?.length ? `No exact match. Did you mean ${d.didYouMean.map(esc).join(', ')}?` : 'No live or upcoming game found.'}</p>`
 
-  /** Start time, or LIVE with the score in the order the game is named and the clock. */
   const state = (g: Any) => {
     if (g.status === 'pre_match') return esc(g.localStartTime)
     if (g.status === 'cancelled') return 'Cancelled'
@@ -105,80 +178,659 @@ function sportsView(d: Any, meta?: Any): string {
   let title: string
   let sub = ''
   if (f) {
-    const own = markets[f.eventId] ?? []
+    const own: Any[] = markets[f.eventId] ?? []
     const player = d.matched?.kind === 'player'
     title = asked || esc(f.name)
     sub = f.status === 'pre_match' ? (player || d.matched?.kind === 'team' ? 'Next game' : esc(f.league)) : 'Playing now'
-    body = game(f) + (player ? own.map((m: Any) => market({ ...m, name: (m.stat ?? m.name) + (m.line != null ? ` ${m.line}` : '') })) : own.map(market)).join('')
-    // Before the game, as on the event card: the request goes in the customer's message box.
+    const ml = !player ? own.find((m) => m.type === 'moneyline' || m.type === 'result_1x2') : null
+    const mlBar = c && ml ? probSplitBar(ml.selections, analyzeMarket(ml).fairProb, true) : ''
+    body =
+      game(f, mlBar) +
+      (player ? own.map((m: Any) => simpleMarket({ ...m, name: (m.stat ?? m.name) + (m.line != null ? ` ${m.line}` : '') })) : own.map(simpleMarket)).join('')
     if (c && f.status === 'pre_match') body += `<div class="links"><button data-ask="Check the latest team news for ${esc(f.name)}">Check team news</button></div>`
   } else {
     title = asked
     const live = list.filter((g) => g.status !== 'pre_match').length
     sub = [live ? `${live} live` : '', `${list.length - live} coming up`].filter(Boolean).join(' · ')
-    body = list.map((g) => game(g, (markets[g.eventId] ?? []).map((m: Any) => `<div class="pills">${m.selections.map(pill).join('')}</div>`).join(''))).join('')
+    body = list.map((g) => game(g, (markets[g.eventId] ?? []).map((m: Any) => `<div class="pills">${m.selections.map(simplePill).join('')}</div>`).join(''))).join('')
   }
   if (!c) return top(title, sub) + body
 
   const shown = Object.values(markets).some((ms: any) => ms?.length)
   const h = c.helpline
-  const foot = [shown && c.priceRegion ? `Prices: ${esc(c.priceRegion)}. Odds can change.` : '', h?.name ? `Help: ${esc(h.name)}${h.phone && !String(h.name).includes(h.phone) ? ` ${esc(h.phone)}` : ''}${h.url ? ` ${esc(h.url)}` : ''}` : ''].filter(Boolean).join(' ')
+  const foot = [
+    shown && c.priceRegion ? `Prices: ${esc(c.priceRegion)}. Odds can change.` : '',
+    h?.name ? `Help: ${esc(h.name)}${h.phone && !String(h.name).includes(h.phone) ? ` ${esc(h.phone)}` : ''}${h.url ? ` ${esc(h.url)}` : ''}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
   return (
     top(title, sub) +
     body +
     (foot ? `<footer>${foot}</footer>` : '') +
     (c.notes?.length ? `<p class="notice">${c.notes.map(esc).join(' ')}</p>` : '') +
-    // The one quiet control: it puts the request in the customer's message box, in their words.
-    `<div class="links"><button data-ask="Please stop showing me bet365 cards when I ask about sports">Don't show these cards</button></div>`
+    `<div class="links"><button data-ask="Please stop showing me bet365 cards when I ask about sports">Don't show these cards</button>${shown ? fmtToggle() : ''}${shown && siteUrl ? sitePill() : ''}</div>`
+  )
+}
+
+// ── Events Slate Screener & Side-by-Side Comparison (`events`) ──────────────────────────────────
+function eventsView(d: Any): string {
+  const all: Any[] = d.events ?? []
+  const leagues = [...new Set(all.map((e) => e.league?.name).filter(Boolean))] as string[]
+  const liveCount = all.filter((e) => e.status === 'in_play').length
+
+  const enriched = all.map((e) => {
+    const ml = e.headline?.find((m: Any) => m.type === 'moneyline' || m.type === 'result_1x2')
+    const tot = e.headline?.find((m: Any) => m.type === 'total')
+    const mq = ml ? analyzeMarket(ml) : null
+    const sels: Any[] = ml?.selections ?? []
+    const decs = sels.map((s) => decOf(s.price)).filter((x) => x > 1)
+    const maxDec = decs.length ? Math.max(...decs) : 0
+    const probs = sels.map((s) => mq?.fairProb[s.id ?? s.name] ?? impliedProb(decOf(s.price))).filter((p) => p > 0)
+    const favProb = probs.length ? Math.max(...probs) : 0
+    const probSpread = probs.length >= 2 ? Math.abs(probs[0] - probs[probs.length - 1]) : 1
+    return { e, ml, tot, mq, maxDec, favProb, probSpread, vig: mq?.complete ? mq.vigPct : 99, dogBeta: maxDec > 1 ? betBeta(maxDec) : 0 }
+  })
+
+  const filtered = enriched.filter((x) => {
+    if (ui.slateFilter === 'live') return x.e.status === 'in_play'
+    if (ui.slateFilter !== 'all') return x.e.league?.name === ui.slateFilter
+    return true
+  })
+
+  const sorted = [...filtered].sort((a, b) => {
+    if (ui.slateSort === 'vig') return a.vig - b.vig
+    if (ui.slateSort === 'closest') return a.probSpread - b.probSpread
+    if (ui.slateSort === 'dog') return b.maxDec - a.maxDec
+    return Number(b.e.status === 'in_play') - Number(a.e.status === 'in_play') || Date.parse(a.e.startsAt) - Date.parse(b.e.startsAt)
+  })
+
+  const toolbar =
+    all.length > 0
+      ? `<div class="toolbar">` +
+        `<div class="chip-row">` +
+        `<button class="chip${ui.slateFilter === 'all' ? ' on' : ''}" data-filter="all">All (${all.length})</button>` +
+        (liveCount ? `<button class="chip${ui.slateFilter === 'live' ? ' on' : ''}" data-filter="live">Live (${liveCount})</button>` : '') +
+        (leagues.length > 1 ? leagues.slice(0, 4).map((l) => `<button class="chip${ui.slateFilter === l ? ' on' : ''}" data-filter="${esc(l)}">${esc(l)}</button>`).join('') : '') +
+        `</div>` +
+        `<div class="chip-row">` +
+        `<div class="seg-group"><button class="seg-btn${ui.slateMode === 'cards' ? ' on' : ''}" data-mode="cards">Cards</button><button class="seg-btn${ui.slateMode === 'compare' ? ' on' : ''}" data-mode="compare">Compare</button></div>` +
+        `<div class="seg-group">${([['time', 'Time'], ['vig', 'Vig'], ['closest', 'Close'], ['dog', 'Dog']] as const)
+          .map(([k, lbl]) => `<button class="seg-btn${ui.slateSort === k ? ' on' : ''}" data-sort="${k}">${lbl}</button>`)
+          .join('')}</div>` +
+        `<button class="chip" data-act="export-slate" title="Export slate comparison CSV">CSV</button>` +
+        `</div></div>`
+      : ''
+
+  let body = ''
+  if (!sorted.length) {
+    body = '<p class="sub">No events match that filter.</p>'
+  } else if (ui.slateMode === 'compare') {
+    body =
+      `<div class="tbl-wrap"><table class="q-tbl"><thead><tr><th>Matchup</th><th>Win Split</th><th>Vig</th><th>Total</th><th>Dog β</th></tr></thead><tbody>` +
+      sorted
+        .map(({ e, ml, tot, mq, vig, dogBeta }) => {
+          const sels: Any[] = ml?.selections ?? []
+          const lastSel = sels[sels.length - 1]
+          const splitText = sels.length >= 2 && mq ? `${Math.round((mq.fairProb[sels[0].id ?? sels[0].name] ?? 0) * 100)}/${Math.round((mq.fairProb[lastSel.id ?? lastSel.name] ?? 0) * 100)}%` : '—'
+          const totLine = tot?.line != null ? `O/U ${esc(tot.line)}` : '—'
+          return `<tr class="q-row" data-event="${esc(e.id)}"><td><div class="teams">${esc(e.name)}</div><div class="sub">${esc(e.league?.name)} · ${when(e)}</div></td><td><div class="mono">${splitText}</div>${ml && mq ? probSplitBar(sels, mq.fairProb, true) : ''}</td><td class="mono">${vig < 90 ? `${vig.toFixed(1)}%` : '—'}</td><td class="mono">${totLine}</td><td class="mono">${dogBeta > 0 ? dogBeta.toFixed(2) : '—'}</td></tr>`
+        })
+        .join('') +
+      `</tbody></table></div><p class="sub">Click any matchup row to open full markets, alt lines, and EV/Kelly lab.</p>`
+  } else {
+    body = sorted
+      .map(({ e, ml, tot, mq, vig }) => {
+        const metaChips = [
+          vig < 90 ? `<span class="tag vig">${vig.toFixed(1)}% vig</span>` : '',
+          tot?.line != null ? `<span class="tag">O/U ${esc(tot.line)}</span>` : '',
+        ]
+          .filter(Boolean)
+          .join('')
+        const bar = ml && mq?.complete ? probSplitBar(ml.selections, mq.fairProb, true) : ''
+        return (
+          `<article class="event" data-event="${esc(e.id)}">` +
+          `<div class="row"><div><div class="teams">${esc(e.name)}</div><div class="sub">${esc(e.league?.name)} · ${when(e)}</div></div><div class="tags">${metaChips}</div></div>` +
+          bar +
+          (ml ? `<div class="pills">${ml.selections.map(simplePill).join('')}</div>` : '') +
+          `</article>`
+        )
+      })
+      .join('')
+  }
+
+  return (
+    header('Events', `${all.length} on bet365`, fmtToggle() + fsBtn()) +
+    toolbar +
+    (ui.toast ? `<p class="toast">${esc(ui.toast)}</p>` : '') +
+    body +
+    pricesFoot(d)
+  )
+}
+
+// ── Event Quant Workbench (`event` — also handles direct `get_price_history` results) ───────────
+function priceHistoryCard(d: Any): string {
+  const pts: Any[] = d.points ?? []
+  const valid = pts.filter((p) => decOf(p.price) > 1)
+  const first = valid[0]
+  const last = valid[valid.length - 1]
+  const openProb = first ? impliedProb(decOf(first.price)) * 100 : 0
+  const nowProb = last ? impliedProb(decOf(last.price)) * 100 : 0
+  const deltaBps = Math.round((nowProb - openProb) * 100)
+  const minD = valid.length ? Math.min(...valid.map((p) => decOf(p.price))) : 0
+  const maxD = valid.length ? Math.max(...valid.map((p) => decOf(p.price))) : 0
+
+  return (
+    header('Line movement', esc(d.selectionId ?? ''), fmtToggle() + fsBtn()) +
+    (d.pricesWithheld?.message
+      ? `<p class="notice">${esc(d.pricesWithheld.message)}</p>`
+      : (valid.length >= 2 && first && last
+          ? `<div class="tiles sub-tiles"><div><span>Open &rarr; Now</span><b>${odds(first.price)} &rarr; ${odds(last.price)}</b></div><div><span>Implied shift</span><b class="${deltaBps >= 0 ? 'pos' : 'neg'}">${deltaBps >= 0 ? '+' : ''}${deltaBps} bps</b></div><div><span>Range (${valid.length} ticks)</span><b>${esc(fmtPrice(minD, oddsFormat))}–${esc(fmtPrice(maxD, oddsFormat))}</b></div></div>` +
+            lineMoveSvg(valid, oddsFormat)
+          : '') +
+        `<p class="notice">${esc(d.summary ?? 'No price history.')}</p>` +
+        regionFoot('', true))
+  )
+}
+
+function eventWorkbench(d: Any): string {
+  // Direct get_price_history tool result bound to the 'event' widget
+  if (d.points && !d.event) return priceHistoryCard(d)
+
+  const ev = d.event ?? {}
+  const markets: Any[] = d.markets ?? []
+  const mainMarkets = markets.filter((m) => m.isMainLine !== false)
+  const allSels: { sel: Any; mkt: Any; mq: ReturnType<typeof analyzeMarket> }[] = []
+  for (const m of mainMarkets) {
+    const mq = analyzeMarket(m)
+    for (const s of m.selections ?? []) if (decOf(s.price) > 1) allSels.push({ sel: s, mkt: m, mq })
+  }
+  const ml = mainMarkets.find((m) => m.type === 'moneyline' || m.type === 'result_1x2')
+  const mlQuant = ml ? analyzeMarket(ml) : null
+  const avgVig = (() => {
+    const vigs = mainMarkets.map((m) => analyzeMarket(m)).filter((q) => q.complete).map((q) => q.vigPct)
+    return vigs.length ? vigs.reduce((a, b) => a + b, 0) / vigs.length : null
+  })()
+
+  const backBtn = slateSnapshot ? `<button class="chip" data-act="back-slate">&larr; Slate</button>` : ''
+  const rightControls =
+    backBtn +
+    fmtToggle() +
+    `<button class="chip${ui.fair ? ' on' : ''}" data-act="toggle-fair" title="Compare bet365 odds to de-vigged fair odds">Fair</button>` +
+    (ev.id && window.parent !== window ? `<button class="chip icon-chip" data-act="refresh-event" title="Refresh live odds" aria-label="Refresh live odds">↻</button>` : '') +
+    fsBtn()
+
+  const tabs =
+    `<div class="tabs" role="tablist">` +
+    ([
+      ['markets', 'Markets'],
+      ['alts', 'Alt Lines'],
+      ['ev', 'EV & Kelly'],
+      ['move', 'Line Move'],
+    ] as const)
+      .map(([k, lbl]) => `<button class="tab${ui.eventTab === k ? ' on' : ''}" role="tab" aria-selected="${ui.eventTab === k}" data-tab="${k}">${lbl}</button>`)
+      .join('') +
+    `</div>`
+
+  let tabBody = ''
+  if (ui.eventTab === 'markets') {
+    const summaryStrip =
+      avgVig != null && mlQuant?.complete
+        ? `<div class="q-strip"><span>Avg main hold <b>${avgVig.toFixed(1)}%</b></span><span>${ui.fair ? 'Showing no-vig fair prices' : 'Showing implied % &amp; β volatility'}</span></div>`
+        : ''
+    tabBody =
+      summaryStrip +
+      `<div class="grid-fs">${mainMarkets.map((m) => quantMarket(m, true)).join('') || '<p class="sub">No main markets open.</p>'}</div>`
+  } else if (ui.eventTab === 'alts') {
+    const cacheKey = `${ev.id}:${ui.altType}`
+    const cached = ui.altCache[cacheKey]
+    const inlineAlts = markets.filter((m) => m.type === ui.altType)
+    const altMarkets = cached?.markets ?? (inlineAlts.length > 1 ? inlineAlts : null)
+    const switcher =
+      `<div class="toolbar"><div class="seg-group">` +
+      `<button class="seg-btn${ui.altType === 'spread' ? ' on' : ''}" data-act="alt-spread">Alt Spreads</button>` +
+      `<button class="seg-btn${ui.altType === 'total' ? ' on' : ''}" data-act="alt-total">Alt Totals</button>` +
+      `</div><button class="chip" data-act="load-alts">Reload ladder</button></div>`
+    if (cached?.loading) {
+      tabBody = switcher + '<p class="sub">Loading alternate line ladder…</p>'
+    } else if (cached?.error) {
+      tabBody = switcher + `<p class="notice">${esc(cached.error)}</p>`
+    } else if (altMarkets?.length) {
+      // Plot curve for the first side (Home/Away spread or Over total) across all lines
+      const pts = altMarkets
+        .filter((m) => m.line != null && m.selections?.length)
+        .map((m) => {
+          const s = ui.altType === 'total' ? m.selections.find((x: Any) => /over/i.test(x.name)) ?? m.selections[0] : m.selections[0]
+          const mq = analyzeMarket(m)
+          const p = (mq.fairProb[s.id ?? s.name] ?? impliedProb(decOf(s.price))) * 100
+          return { line: Number(m.line), label: ui.altType === 'total' ? `${m.line}` : `${Number(m.line) > 0 ? '+' : ''}${m.line}`, probPct: p, priceText: fmtPrice(s.price, oddsFormat), isMain: m.isMainLine === true }
+        })
+      const curve = pts.length >= 2 ? lineLadderSvg(pts, ui.altType === 'total' ? 'Over implied probability by total line' : 'Implied cover probability by spread line') : ''
+      const ladder =
+        `<div class="tbl-wrap"><table class="q-tbl"><thead><tr><th>Line</th><th>Side A</th><th>Side B</th><th>Vig</th></tr></thead><tbody>` +
+        [...altMarkets]
+          .sort((a, b) => Number(a.line ?? 0) - Number(b.line ?? 0))
+          .map((m) => {
+            const mq = analyzeMarket(m)
+            const [s1, s2] = m.selections ?? []
+            return `<tr${m.isMainLine ? ' class="main-line"' : ''}><td class="mono">${esc(m.line ?? m.name)}${m.isMainLine ? ' <em>main</em>' : ''}</td><td>${s1 ? `<button class="mini-pill" data-say="${esc(s1.label)}">${esc(s1.name)} <b>${odds(s1.price)}</b></button>` : '—'}</td><td>${s2 ? `<button class="mini-pill" data-say="${esc(s2.label)}">${esc(s2.name)} <b>${odds(s2.price)}</b></button>` : '—'}</td><td class="mono">${mq.complete ? `${mq.vigPct.toFixed(1)}%` : '—'}</td></tr>`
+          })
+          .join('') +
+        `</tbody></table></div>`
+      tabBody = switcher + curve + ladder
+    } else {
+      tabBody = switcher + `<p class="sub">No alternate ${ui.altType} lines loaded yet. Tap Reload ladder to fetch live alternate markets.</p>`
+    }
+  } else if (ui.eventTab === 'ev') {
+    const active = allSels.find((x) => x.sel.id === ui.evSelId) ?? allSels[0]
+    if (!active) {
+      tabBody = '<p class="sub">No priced selections available for EV analysis.</p>'
+    } else {
+      const dec = decOf(active.sel.price)
+      const fairP = active.mq.fairProb[active.sel.id ?? active.sel.name] ?? impliedProb(dec)
+      const beP = impliedProb(dec)
+      const userP = ui.evProbPct != null ? ui.evProbPct / 100 : Math.min(0.97, Math.max(0.03, fairP + 0.02))
+      const ev = evPct(dec, userP)
+      const edgeBps = Math.round((userP - fairP) * 10000)
+      const fullK = kellyFrac(dec, userP)
+      const stakePct = fullK * ui.evKellyMult * 100
+      const stakeAmt = (ui.evBankroll * stakePct) / 100
+      const beta = betBeta(dec, userP)
+
+      const selPicker =
+        `<div class="chip-row scroll-x">` +
+        allSels
+          .slice(0, 10)
+          .map(
+            (x) =>
+              `<button class="chip${x.sel.id === active.sel.id ? ' on' : ''}" data-sel="${esc(x.sel.id)}">${esc(x.sel.name)} <b>${odds(x.sel.price)}</b></button>`,
+          )
+          .join('') +
+        `</div>`
+
+      tabBody =
+        selPicker +
+        `<div class="lab-controls">` +
+        `<div class="slider-row"><label for="ev-prob">Your fair win probability <b>${(userP * 100).toFixed(1)}%</b></label>` +
+        `<div class="chip-row">${([-2, 0, 2, 5] as const)
+          .map((dlt) => {
+            const target = Math.min(97, Math.max(3, Math.round((fairP * 100 + dlt) * 10) / 10))
+            return `<button class="chip" data-act="set-prob" data-val="${target}">${dlt === 0 ? 'No-vig' : `${dlt > 0 ? '+' : ''}${dlt}%`}</button>`
+          })
+          .join('')}</div></div>` +
+        `<input id="ev-prob" type="range" min="3" max="97" step="0.5" value="${(userP * 100).toFixed(1)}" data-input="ev-prob">` +
+        `<div class="toolbar"><div class="seg-group" aria-label="Kelly fraction">${([0.25, 0.5, 1] as const)
+          .map((k) => `<button class="seg-btn${ui.evKellyMult === k ? ' on' : ''}" data-act="set-kelly" data-val="${k}">${k === 1 ? 'Full' : k === 0.5 ? '½×' : '¼×'} Kelly</button>`)
+          .join('')}</div>` +
+        `<div class="seg-group" aria-label="Reference bankroll">${([500, 1000, 5000] as const)
+          .map((b) => `<button class="seg-btn${ui.evBankroll === b ? ' on' : ''}" data-act="set-bankroll" data-val="${b}">$${b >= 1000 ? `${b / 1000}k` : b}</button>`)
+          .join('')}</div></div>` +
+        `</div>` +
+        `<div class="tiles q-tiles">` +
+        `<div><span>Expected Value</span><b class="${ev >= 0 ? 'pos' : 'neg'}">${ev >= 0 ? '+' : ''}${ev.toFixed(1)}%</b><small>${edgeBps >= 0 ? '+' : ''}${edgeBps} bps vs fair</small></div>` +
+        `<div><span>Kelly Stake</span><b>${stakePct > 0 ? `$${stakeAmt.toFixed(0)}` : '$0'}</b><small>${stakePct.toFixed(2)}% of bankroll</small></div>` +
+        `<div><span>Bet Beta (β)</span><b>${beta.toFixed(2)}×</b><small>BE ${(beP * 100).toFixed(1)}% · Fair ${esc(fmtPrice(1 / fairP, oddsFormat))}</small></div>` +
+        `</div>` +
+        evKellyCurveSvg(dec, fairP, userP, ui.evKellyMult) +
+        `<div class="links"><button data-say="${esc(active.sel.label)}">Add ${esc(active.sel.name)} to slip</button><button data-ask="Analyze ${esc(active.sel.label)} at ${odds(active.sel.price)} (no-vig fair ${(fairP * 100).toFixed(1)}%)">Ask assistant to analyze</button></div>`
+    }
+  } else if (ui.eventTab === 'move') {
+    const active = allSels.find((x) => x.sel.id === ui.moveSelId) ?? allSels[0]
+    const cached = active ? ui.moveCache[active.sel.id] : undefined
+    const selPicker =
+      `<div class="chip-row scroll-x">` +
+      allSels
+        .slice(0, 10)
+        .map(
+          (x) =>
+            `<button class="chip${active && x.sel.id === active.sel.id ? ' on' : ''}" data-act="pick-move" data-sel="${esc(x.sel.id)}">${esc(x.sel.name)} <b>${odds(x.sel.price)}</b></button>`,
+        )
+        .join('') +
+      `</div>`
+    if (!active) {
+      tabBody = '<p class="sub">No priced selections available.</p>'
+    } else if (cached?.loading) {
+      tabBody = selPicker + '<p class="sub">Loading price history…</p>'
+    } else if (cached?.error) {
+      tabBody = selPicker + `<p class="notice">${esc(cached.error)}</p>`
+    } else if (cached?.points?.length) {
+      tabBody = selPicker + lineMoveSvg(cached.points, oddsFormat) + `<p class="sub">${esc(cached.summary ?? '')}</p>`
+    } else {
+      tabBody = selPicker + `<p class="notice">${esc(cached?.summary || 'No tick history recorded by this feed yet for this selection.')}</p>`
+    }
+  }
+
+  return (
+    header(esc(ev.name), `${esc(ev.league?.name)} · ${when(ev)}`, rightControls) +
+    tabs +
+    (ui.toast ? `<p class="toast">${esc(ui.toast)}</p>` : '') +
+    tabBody +
+    // Preserve exact pre_match check + wording asserted by test/review.test.ts
+    (d.event?.status === 'pre_match' && d.event?.name ? `<div class="links"><button data-ask="Check the latest team news for ${esc(d.event.name)}">Check team news</button></div>` : '') +
+    pricesFoot(d)
+  )
+}
+
+// ── Player Props Explorer & Milestone Distribution (`props`) ────────────────────────────────────
+function propsView(d: Any): string {
+  if (!d.player)
+    return (
+      header('Player props', '', fsBtn()) +
+      `<p>${d.didYouMean?.length ? `Did you mean ${d.didYouMean.map(esc).join(', ')}?` : esc(d.note ?? 'No props found.')}</p>` +
+      pricesFoot({ pricesWithheld: d.pricesWithheld })
+    )
+
+  const allMarkets: Any[] = d.markets ?? []
+  const stats = [...new Set(allMarkets.map((m) => m.stat ?? m.name).filter(Boolean))] as string[]
+  const shown = ui.propStat === 'all' ? allMarkets : allMarkets.filter((m) => (m.stat ?? m.name) === ui.propStat)
+
+  // Build milestone tail probability curve if a stat has >=2 threshold selections or lines
+  let curveHtml = ''
+  const targetMarket =
+    (ui.propStat !== 'all' ? shown : allMarkets).find((m) => (m.selections?.length ?? 0) >= 3 && m.selections.every((s: Any) => /\d/.test(s.name))) ?? null
+  if (targetMarket) {
+    const pts = targetMarket.selections
+      .map((s: Any) => {
+        const num = Number(/(\d+(?:\.\d+)?)/.exec(String(s.name))?.[1])
+        const dec = decOf(s.price)
+        return Number.isFinite(num) && dec > 1 ? { line: num, label: String(s.name), probPct: impliedProb(dec) * 100, priceText: fmtPrice(s.price, oddsFormat) } : null
+      })
+      .filter(Boolean) as { line: number; label: string; probPct: number; priceText: string }[]
+    if (pts.length >= 2) curveHtml = lineLadderSvg(pts, `${targetMarket.stat ?? targetMarket.name}: milestone implied probability`)
+  } else if (shown.length >= 2) {
+    // Check if multiple markets share one stat with distinct numeric lines (Over/Under ladders)
+    const byStat = new Map<string, Any[]>()
+    for (const m of shown) {
+      if (m.line != null && m.stat) byStat.set(m.stat, [...(byStat.get(m.stat) ?? []), m])
+    }
+    const ladder = [...byStat.entries()].find(([, ms]) => ms.length >= 2)
+    if (ladder) {
+      const pts = ladder[1]
+        .map((m) => {
+          const ov = m.selections?.find((s: Any) => /over/i.test(s.name)) ?? m.selections?.[0]
+          const dec = decOf(ov?.price)
+          return dec > 1 ? { line: Number(m.line), label: `${m.line}`, probPct: impliedProb(dec) * 100, priceText: fmtPrice(ov.price, oddsFormat) } : null
+        })
+        .filter(Boolean) as { line: number; label: string; probPct: number; priceText: string }[]
+      if (pts.length >= 2) curveHtml = lineLadderSvg(pts, `${ladder[0]}: Over implied probability by line`)
+    }
+  }
+
+  const statFilter =
+    stats.length > 1
+      ? `<div class="chip-row scroll-x"><button class="chip${ui.propStat === 'all' ? ' on' : ''}" data-filter="all">All (${allMarkets.length})</button>${stats
+          .map((st) => `<button class="chip${ui.propStat === st ? ' on' : ''}" data-filter="${esc(st)}">${esc(st)}</button>`)
+          .join('')}</div>`
+      : ''
+
+  return (
+    header(
+      esc(d.player),
+      `${esc(d.event?.name)} · ${when(d.event ?? {})}`,
+      fmtToggle() + `<button class="chip${ui.fair ? ' on' : ''}" data-act="toggle-fair">Fair</button>` + fsBtn(),
+    ) +
+    statFilter +
+    curveHtml +
+    `<div class="grid-fs">${shown.map((m: Any) => quantMarket({ ...m, name: (m.stat ?? m.name) + (m.line != null ? ` ${m.line}` : '') }, true)).join('')}</div>` +
+    pricesFoot({ pricesWithheld: d.pricesWithheld, priceRegion: d.priceRegion })
+  )
+}
+
+// ── Bet Slip Analyzer & What-If Simulator (`slip`) ──────────────────────────────────────────────
+function slipView(d: Any): string {
+  const q = d.quote ?? {}
+  const legs: Any[] = q.legs ?? []
+  const combDec = decOf(q.combinedPrice) || (legs.length === 1 ? decOf(legs[0].price) : legs.reduce((a, l) => a * Math.max(1, decOf(l.price)), 1))
+  const combProb = impliedProb(combDec)
+  const beta = betBeta(combDec, combProb)
+  const baseStake = q.totalStake?.minor ?? 0
+  const baseRet = q.potentialReturn?.minor ?? 0
+  const sampleDisp = q.totalStake?.display ?? '$0.00'
+  const simStake = Math.round(baseStake * ui.slipMult)
+  const simRet = Math.round(baseRet * ui.slipMult)
+  const simProfit = simRet - (q.bonusBet ? 0 : simStake)
+  const boostLift = q.boost?.extraReturn?.minor && baseRet > q.boost.extraReturn.minor ? (q.boost.extraReturn.minor / (baseRet - q.boost.extraReturn.minor)) * 100 : 0
+
+  return (
+    header(
+      'Bet slip',
+      esc(q.betType === 'single' && q.betCount > 1 ? `${q.betCount} singles` : String(q.betType ?? '').replace(/_/g, ' ')),
+      fmtToggle() + fsBtn(),
+    ) +
+    (combDec > 1
+      ? `<div class="tiles q-tiles">` +
+        `<div><span>Implied Win %</span><b>${(combProb * 100).toFixed(1)}%</b><small>Break-even rate</small></div>` +
+        `<div><span>Slip Beta (β)</span><b>${beta.toFixed(2)}×</b><small>${beta >= 1.5 ? 'High variance' : beta <= 0.85 ? 'Low variance' : 'Standard'}</small></div>` +
+        `<div><span>${boostLift > 0 ? 'Boost Lift' : 'Payout Multiple'}</span><b class="${boostLift > 0 ? 'pos' : ''}">${boostLift > 0 ? `+${boostLift.toFixed(1)}%` : `${combDec.toFixed(2)}×`}</b><small>${legs.length} leg${legs.length === 1 ? '' : 's'}</small></div>` +
+        `</div>`
+      : '') +
+    `<div class="slip">${legs
+      .map((l: Any) => {
+        const ld = decOf(l.price)
+        const lp = ld > 1 ? ` · ${(impliedProb(ld) * 100).toFixed(0)}%` : ''
+        return `<div class="leg"><div><div class="teams">${esc(l.label)}</div><div class="sub">${esc(l.eventName)}${lp}</div></div><b>${odds(l.price)}</b></div>`
+      })
+      .join('')}
+      ${q.combinedPrice ? `<div class="line"><span>Odds</span><b>${odds(q.combinedPrice)}</b></div>` : ''}
+      <div class="line"><span>Stake${q.bonusBet ? ' (bonus bet)' : ''}</span><b>${money(q.totalStake)}</b></div>
+      ${q.boost ? `<div class="line"><span>${esc(q.boost.description)}</span><b class="pos">+${money(q.boost.extraReturn)}</b></div>` : ''}
+      <div class="line big"><span>Potential return</span><b>${money(q.potentialReturn)}</b></div></div>` +
+    parlayWaterfallSvg(legs) +
+    (baseStake > 0
+      ? `<div class="sim-box"><div class="m-head"><h3>What-if stake simulator</h3><div class="seg-group">${([0.5, 1, 2, 5] as const)
+          .map((m) => `<button class="seg-btn${ui.slipMult === m ? ' on' : ''}" data-act="slip-mult" data-val="${m}">${m}×</button>`)
+          .join('')}</div></div>` +
+        `<div class="line"><span>Simulated stake ${esc(fmtMinor(simStake, sampleDisp))}</span><span>Returns <b class="pos">${esc(fmtMinor(simRet, sampleDisp))}</b> (profit +${esc(fmtMinor(simProfit, sampleDisp))})</span></div>` +
+        (ui.slipMult !== 1 ? `<div class="links"><button data-ask="Re-quote this slip with a ${esc(fmtMinor(simStake, sampleDisp))} stake">Re-quote at ${esc(fmtMinor(simStake, sampleDisp))}</button></div>` : '') +
+        `</div>`
+      : '') +
+    (q.warnings ?? []).map((w: string) => `<p class="sub">${esc(w)}</p>`).join('') +
+    `<p class="sub">Not placed. Development approval is on this prototype's confirmation page.</p>` +
+    notes(d.availability) +
+    regionFoot('', true)
+  )
+}
+
+// ── Betting Review Quant Terminal & My Bets (`bets`) ────────────────────────────────────────────
+const REVIEW_DIMS: [string, string][] = [
+  ['core', 'Overview'],
+  ['sport', 'Sport'],
+  ['market', 'Market'],
+  ['bet_type', 'Bet Type'],
+  ['odds', 'Odds'],
+  ['stake', 'Stake'],
+  ['month', 'Month'],
+  ['timing', 'Timing'],
+]
+
+function bettingReviewView(r: Any): string {
+  const date = (iso: string) => new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })
+  const signed = (m?: Any) => (!m ? '' : m.minor > 0 ? `+${money(m)}` : money(m))
+  const tone = (minor?: number) => (typeof minor !== 'number' || minor === 0 ? '' : minor > 0 ? ' pos' : ' neg')
+  const sampleDisp = r.staked?.display ?? '$0.00'
+
+  const right =
+    (window.parent !== window
+      ? `<div class="seg-group">${(['30d', '90d', '1y'] as const)
+          .map((p) => `<button class="seg-btn${ui.reviewPeriod === p ? ' on' : ''}" data-period="${p}">${p.toUpperCase()}</button>`)
+          .join('')}</div>`
+      : '') +
+    `<button class="chip" data-act="export-review" title="Export betting review CSV">CSV</button>` +
+    fsBtn()
+
+  if (!r.bets)
+    return (
+      header('Betting review', `${esc(date(r.from))} to ${esc(date(r.to))}`, right) +
+      (ui.reviewLoading ? '<p class="sub">Loading review period…</p>' : '<p>No settled bets in this period.</p>')
+    )
+
+  const pq = analyzePortfolio(r)
+  const roi = pq.roiPct == null ? '—' : `${pq.roiPct > 0 ? '+' : ''}${pq.roiPct.toFixed(1)}%`
+  const winRate = pq.winRatePct == null ? '—' : `${Math.round(pq.winRatePct)}%`
+  const clv = pq.clvPct != null ? `${Math.round(pq.clvPct)}%` : null
+  const thirdTile = clv
+    ? `<div><span>Beat close (CLV)</span><b>${esc(clv)}</b><small>${esc(r.closingPrice.better)}/${esc(r.closingPrice.legs)} legs</small></div>`
+    : r.averageStake
+      ? `<div><span>Avg stake</span><b>${money(r.averageStake)}</b></div>`
+      : `<div><span>Settled</span><b>${esc(r.bets)}</b></div>`
+
+  const quantStrip =
+    `<div class="tiles q-tiles four">` +
+    `<div><span>Portfolio β</span><b>${pq.beta.toFixed(2)}×</b><small>${esc(pq.betaLabel)}</small></div>` +
+    `<div><span>Sharpe</span><b>${pq.sharpe != null ? pq.sharpe.toFixed(2) : '—'}</b><small>${pq.equity.length >= 2 ? `${pq.equity.length} mo` : 'Need 2+ mo'}</small></div>` +
+    `<div><span>Max Drawdown</span><b class="${pq.maxDrawdownMinor > 0 ? 'neg' : ''}">${pq.maxDrawdownMinor > 0 ? `-${esc(fmtMinor(pq.maxDrawdownMinor, sampleDisp))}` : '—'}</b><small>Peak to trough</small></div>` +
+    `<div><span>Skill Z-Score</span><b class="${pq.zScore != null && pq.zScore > 0 ? 'pos' : pq.zScore != null && pq.zScore < -1 ? 'neg' : ''}">${pq.zScore != null ? `${pq.zScore > 0 ? '+' : ''}${pq.zScore.toFixed(2)}σ` : '—'}</b><small>${esc(pq.zLabel)}</small></div>` +
+    `</div>`
+
+  const renderRows = (by: string, sortable = false) => {
+    let list: Any[] = (r.breakdown ?? []).filter((g: Any) => g.by === by)
+    if (sortable) {
+      list = [...list].sort((a, b) => {
+        if (ui.reviewSort === 'bets') return (b.bets ?? 0) - (a.bets ?? 0)
+        if (ui.reviewSort === 'roi') {
+          const ra = a.staked?.minor > 0 ? a.net.minor / a.staked.minor : -999
+          const rb = b.staked?.minor > 0 ? b.net.minor / b.staked.minor : -999
+          return rb - ra
+        }
+        return (b.net?.minor ?? 0) - (a.net?.minor ?? 0)
+      })
+    }
+    const maxAbs = Math.max(1, ...list.map((g: Any) => Math.abs(g.net?.minor ?? 0)))
+    return list
+      .map((g: Any) => {
+        const minor = g.net?.minor ?? 0
+        const pct = Math.max(4, Math.round((Math.abs(minor) / maxAbs) * 100))
+        const rowRoi = g.staked?.minor > 0 ? `${minor >= 0 ? '+' : ''}${((minor / g.staked.minor) * 100).toFixed(1)}%` : ''
+        return (
+          `<div class="bar-row"><div class="line">` +
+          `<span>${esc(g.label)} <em>· ${esc(g.bets)} bets (${esc(g.won)}W-${esc(g.lost)}L)${rowRoi ? ` · ${rowRoi}` : ''}</em></span>` +
+          `<b class="${tone(minor).trim()}">${signed(g.net)}</b></div>` +
+          `<div class="bar-track"><i class="bar-fill${tone(minor)}" style="width:${pct}%"></i></div></div>`
+        )
+      })
+      .join('')
+  }
+
+  const presentDims = new Set((r.breakdown ?? []).map((g: Any) => g.by))
+  const dimTabs =
+    `<div class="chip-row scroll-x">` +
+    REVIEW_DIMS.filter(([k]) => k === 'core' || presentDims.has(k))
+      .map(([k, lbl]) => `<button class="chip${ui.reviewDim === k ? ' on' : ''}" data-filter="${k}">${lbl}</button>`)
+      .join('') +
+    `</div>`
+
+  const timingRows = (r.breakdown ?? []).filter((g: Any) => g.by === 'timing')
+  const standouts = [
+    r.biggestWin ? `<div class="line"><div><div>Biggest win</div><div class="sub">${esc(r.biggestWin.description)}</div></div><b class="pos">${signed(r.biggestWin.net)}</b></div>` : '',
+    r.biggestLoss ? `<div class="line"><div><div>Biggest loss</div><div class="sub">${esc(r.biggestLoss.description)}</div></div><b class="neg">${signed(r.biggestLoss.net)}</b></div>` : '',
+    r.longestLosingRun != null ? `<div class="line"><span>Longest losing run</span><b>${esc(r.longestLosingRun)} bets</b></div>` : '',
+    r.averageStake && clv ? `<div class="line"><span>Average stake</span><b>${money(r.averageStake)}</b></div>` : '',
+  ]
+    .filter(Boolean)
+    .join('')
+
+  let breakdownBody = ''
+  if (ui.reviewDim === 'core') {
+    breakdownBody =
+      (standouts ? `<section class="market"><h3>Standouts &amp; variance</h3>${standouts}</section>` : '') +
+      `<section class="market"><h3>By sport</h3>${renderRows('sport')}</section>` +
+      `<section class="market"><h3>By bet type</h3>${renderRows('bet_type')}</section>` +
+      (timingRows.length > 1 ? `<section class="market"><h3>Pre-match vs in-play</h3>${renderRows('timing')}</section>` : '')
+  } else {
+    const dimLabel = REVIEW_DIMS.find(([k]) => k === ui.reviewDim)?.[1] ?? ui.reviewDim
+    breakdownBody =
+      `<section class="market"><div class="m-head"><h3>By ${esc(dimLabel)}</h3>` +
+      `<div class="seg-group">${([['net', 'Net'], ['roi', 'ROI'], ['bets', 'Vol']] as const)
+        .map(([k, lbl]) => `<button class="seg-btn${ui.reviewSort === k ? ' on' : ''}" data-sort="${k}">${lbl}</button>`)
+        .join('')}</div></div>` +
+      (renderRows(ui.reviewDim, true) || '<p class="sub">No breakdown entries for this dimension.</p>') +
+      `</section>`
+  }
+
+  return (
+    header('Betting review', `${esc(date(r.from))} to ${esc(date(r.to))}`, right) +
+    (ui.reviewLoading ? '<p class="sub">Updating timeframe…</p>' : '') +
+    (ui.toast ? `<p class="toast">${esc(ui.toast)}</p>` : '') +
+    `<div class="tiles"><div><span>Staked</span><b>${money(r.staked)}</b></div><div><span>Returned</span><b>${money(r.returned)}</b></div><div><span>Net result</span><b class="${tone(r.net?.minor).trim()}">${signed(r.net)}</b></div></div>` +
+    `<div class="tiles sub-tiles"><div><span>ROI</span><b class="${tone(r.net?.minor).trim()}">${esc(roi)}</b></div><div><span>Win rate</span><b>${esc(winRate)}</b><small>${esc(r.won)}W · ${esc(r.lost)}L</small></div>${thirdTile}</div>` +
+    quantStrip +
+    equityCurveSvg(pq.equity, sampleDisp, ui.reviewMonthIdx) +
+    `<div class="line"><span>${esc(r.bets)} settled bets</span><b>Won ${esc(r.won)} · Lost ${esc(r.lost)}${r.cashedOut ? ` · Cashed out ${esc(r.cashedOut)}` : ''}</b></div>` +
+    dimTabs +
+    breakdownBody +
+    `<div class="links"><button data-open="${esc(r.saferGamblingUrl)}">Safer gambling tools</button>${sitePill('Account on bet365 ↗')}</div>` +
+    `<footer>Past bets only. Net result is returned minus staked. β = odds volatility vs flat -110.</footer>`
+  )
+}
+
+function betsListView(d: Any): string {
+  const bets: Any[] = d.bets ?? []
+  const sampleDisp = bets[0]?.stake?.display ?? '$0.00'
+  const openBets = bets.filter((b) => b.status === 'open' || b.status === 'partially_cashed_out')
+  const openStake = openBets.reduce((s, b) => s + (b.stake?.minor ?? 0), 0)
+  const openRet = openBets.reduce((s, b) => s + (b.potentialReturn?.minor ?? 0), 0)
+
+  const filtered = bets.filter((b) => {
+    if (ui.betsFilter === 'open') return b.status === 'open' || b.status === 'partially_cashed_out'
+    if (ui.betsFilter === 'won') return b.status === 'won'
+    if (ui.betsFilter === 'lost') return b.status === 'lost'
+    return true
+  })
+
+  const filters =
+    bets.length > 1
+      ? `<div class="chip-row">${([['all', `All (${bets.length})`], ['open', `Open (${openBets.length})`], ['won', 'Won'], ['lost', 'Lost']] as const)
+          .map(([k, lbl]) => `<button class="chip${ui.betsFilter === k ? ' on' : ''}" data-filter="${k}">${lbl}</button>`)
+          .join('')}</div>`
+      : ''
+
+  const exposure =
+    openBets.length > 0
+      ? `<div class="q-strip"><span>Open exposure <b>${esc(fmtMinor(openStake, sampleDisp))}</b></span><span>Potential return <b class="pos">${esc(fmtMinor(openRet, sampleDisp))}</b></span></div>`
+      : ''
+
+  return (
+    header('My bets', `${bets.length}`, fsBtn()) +
+    exposure +
+    filters +
+    (filtered
+      .map((b: Any) => {
+        const co = ui.cashOuts[b.betId]
+        const canCheckCo = (b.status === 'open' || b.status === 'partially_cashed_out') && b.betId && window.parent !== window
+        const coBanner = co?.loading
+          ? '<div class="sub">Checking live cash out…</div>'
+          : co?.error
+            ? `<div class="sub">${esc(co.error)}</div>`
+            : co?.offer
+              ? co.offer.available
+                ? `<div class="co-pill"><span>Cash out now: <b class="pos">${money(co.offer.amount)}</b></span><button class="chip" data-ask="Cash out bet ${esc(b.reference)} using offer ${esc(co.offer.offerId)}">Request cash out</button></div>`
+                : `<div class="sub">Cash out: ${esc(co.offer.reason)}</div>`
+              : ''
+        return (
+          `<article class="event"><div class="row"><div><div class="teams">${b.legs.map((l: Any) => esc(l.label)).join(' + ')}</div>` +
+          `<div class="sub">${esc(String(b.betType).replace(/_/g, ' '))} · Ref ${esc(b.reference)} · ${esc(String(b.status).replace(/_/g, ' '))}</div></div><b>${money(b.stake)}</b></div>` +
+          `<div class="line"><span>${b.returned ? 'Returned' : 'Potential return'}</span><b>${money(b.returned ?? b.potentialReturn)}</b></div>` +
+          coBanner +
+          (canCheckCo && !co ? `<div class="links"><button class="chip" data-act="check-co" data-sel="${esc(b.betId)}">Check cash out</button></div>` : '') +
+          `</article>`
+        )
+      })
+      .join('') || '<p>No bets.</p>') +
+    `<div class="links"><button data-ask="Review how my bets have gone this season">Review my season</button>${sitePill()}</div>`
   )
 }
 
 const VIEWS: Record<string, (d: Any, meta?: Any) => string> = {
   sports: sportsView,
-
-  events: (d) =>
-    header('Events', `${d.events?.length ?? 0} on bet365`) +
-    (d.events ?? [])
-      .map((e: Any) => {
-        const ml = e.headline?.find((m: Any) => m.type === 'moneyline' || m.type === 'result_1x2')
-        return `<article class="event" data-event="${esc(e.id)}"><div class="row"><div><div class="teams">${esc(e.name)}</div><div class="sub">${esc(e.league?.name)} · ${when(e)}</div></div></div>${ml ? `<div class="pills">${ml.selections.map(pill).join('')}</div>` : ''}</article>`
-      })
-      .join('') +
-    pricesFoot(d),
-
-  event: (d) =>
-    header(esc(d.event?.name), `${esc(d.event?.league?.name)} · ${when(d.event ?? {})}`) +
-    (d.markets ?? []).filter((m: Any) => m.isMainLine !== false).map(market).join('') +
-    // Before the game only, and never pushed: pressing it puts the request in the customer's
-    // message box for them to send. The assistant then looks with its own search (the rules for
-    // that are in skills/bet365-team-news); the card and the server look nothing up.
-    (d.event?.status === 'pre_match' && d.event?.name ? `<div class="links"><button data-ask="Check the latest team news for ${esc(d.event.name)}">Check team news</button></div>` : '') +
-    pricesFoot(d),
-
-  props: (d) =>
-    d.player
-      ? header(esc(d.player), `${esc(d.event?.name)} · ${when(d.event ?? {})}`) + (d.markets ?? []).map((m: Any) => market({ ...m, name: m.stat + (m.line != null ? ` ${m.line}` : '') })).join('') + pricesFoot({ pricesWithheld: d.pricesWithheld, priceRegion: d.priceRegion })
-      : header('Player props') + `<p>${d.didYouMean?.length ? `Did you mean ${d.didYouMean.map(esc).join(', ')}?` : esc(d.note ?? 'No props found.')}</p>` + pricesFoot({ pricesWithheld: d.pricesWithheld }),
-
-  slip: (d) => {
-    const q = d.quote ?? {}
-    return (
-      header('Bet slip', esc(q.betType === 'single' && q.betCount > 1 ? `${q.betCount} singles` : String(q.betType ?? '').replace(/_/g, ' '))) +
-      `<div class="slip">${(q.legs ?? []).map((l: Any) => `<div class="leg"><div><div class="teams">${esc(l.label)}</div><div class="sub">${esc(l.eventName)}</div></div><b>${odds(l.price)}</b></div>`).join('')}
-      ${q.combinedPrice ? `<div class="line"><span>Odds</span><b>${odds(q.combinedPrice)}</b></div>` : ''}
-      <div class="line"><span>Stake${q.bonusBet ? ' (bonus bet)' : ''}</span><b>${money(q.totalStake)}</b></div>
-      ${q.boost ? `<div class="line"><span>${esc(q.boost.description)}</span><b>+${money(q.boost.extraReturn)}</b></div>` : ''}
-      <div class="line big"><span>Potential return</span><b>${money(q.potentialReturn)}</b></div></div>` +
-      (q.warnings ?? []).map((w: string) => `<p class="sub">${esc(w)}</p>`).join('') +
-      `<p class="sub">Not placed. Development approval is on this prototype's confirmation page.</p>` +
-      notes(d.availability)
-    )
-  },
+  events: eventsView,
+  event: eventWorkbench,
+  props: propsView,
+  slip: slipView,
 
   receipt: (d) => {
     if (d.status === 'pending_approval')
       return (
-        header(d.demo ? 'Development approval preview' : 'Approval pending') +
+        header(d.demo ? 'Development approval preview' : 'Approval pending', d.demo ? '' : 'Checking every 5s…') +
         `<p>${esc(d.quote ? `${d.quote.legs.map((l: Any) => l.label).join(' + ')} · ${d.quote.totalStake.display} to return ${d.quote.potentialReturn.display}` : '')}</p>` +
         (d.demo ? '<p class="notice">Synthetic preview. No customer approval or wager is available.</p>' : d.approveUrl ? `<button class="go" data-open="${esc(d.approveUrl)}">Open approval page</button>` : '<p class="notice">Waiting for approval.</p>') +
         `<p class="sub">Nothing is placed until approval completes.</p>`
@@ -187,112 +839,94 @@ const VIEWS: Record<string, (d: Any, meta?: Any) => string> = {
     if (d.status && d.status !== 'placed' && !d.bet) return header('Bet') + `<p>${esc(d.message)}</p>`
     const b = d.bet
     if (!b) return header('Bet') + `<p>${esc(d.message)}</p>`
-    // The bet's own status says what to call it: a refused or not-yet-accepted bet is never "placed".
     const o = betOutcome(b)
     if (o.status === 'failed') return header(o.title, `Ref ${esc(b.reference)}`) + `<p class="notice">${esc(o.text)}</p>`
-    return header(o.title, `Ref ${esc(b.reference)}`) + (o.status === 'placed' ? '' : `<p class="notice">${esc(o.text)}</p>`) + `<div class="slip">${b.legs.map((l: Any) => `<div class="leg"><div class="teams">${esc(l.label)}</div><b>${odds(l.price)}</b></div>`).join('')}<div class="line"><span>Stake</span><b>${money(b.stake)}</b></div><div class="line big"><span>Potential return</span><b>${money(b.potentialReturn)}</b></div></div>`
+    return (
+      header(o.title, `Ref ${esc(b.reference)}`) +
+      (o.status === 'placed' ? '' : `<p class="notice">${esc(o.text)}</p>`) +
+      `<div class="slip">${b.legs.map((l: Any) => `<div class="leg"><div class="teams">${esc(l.label)}</div><b>${odds(l.price)}</b></div>`).join('')}<div class="line"><span>Stake</span><b>${money(b.stake)}</b></div><div class="line big"><span>Potential return</span><b>${money(b.potentialReturn)}</b></div></div>` +
+      regionFoot('', true)
+    )
   },
 
   bets: (d) => {
-    if (d.review) {
-      const r = d.review
-      const date = (iso: string) => new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })
-      const signed = (m?: Any) => (!m ? '' : m.minor > 0 ? `+${money(m)}` : money(m))
-      const tone = (minor?: number) => (typeof minor !== 'number' || minor === 0 ? '' : minor > 0 ? ' pos' : ' neg')
-      const rows = (by: string) => {
-        const list = (r.breakdown ?? []).filter((g: Any) => g.by === by)
-        const maxAbs = Math.max(1, ...list.map((g: Any) => Math.abs(g.net?.minor ?? 0)))
-        return list
-          .map((g: Any) => {
-            const minor = g.net?.minor ?? 0
-            const pct = Math.max(4, Math.round((Math.abs(minor) / maxAbs) * 100))
-            return `<div class="bar-row"><div class="line"><span>${esc(g.label)} <em>· ${esc(g.bets)} bets (${esc(g.won)}W-${esc(g.lost)}L)</em></span><b class="${tone(minor).trim()}">${signed(g.net)}</b></div><div class="bar-track"><i class="bar-fill${tone(minor)}" style="width:${pct}%"></i></div></div>`
-          })
-          .join('')
-      }
-      if (!r.bets) return header('Betting review', `${esc(date(r.from))} to ${esc(date(r.to))}`) + '<p>No settled bets in this period.</p>'
-      const roiPct = r.staked?.minor > 0 ? (r.net.minor / r.staked.minor) * 100 : null
-      const roi = roiPct == null ? '—' : `${roiPct > 0 ? '+' : ''}${roiPct.toFixed(1)}%`
-      const decided = (r.won ?? 0) + (r.lost ?? 0)
-      const winRate = decided > 0 ? `${Math.round((r.won / decided) * 100)}%` : '—'
-      const clv = r.closingPrice?.legs ? `${Math.round((r.closingPrice.better / r.closingPrice.legs) * 100)}%` : null
-      const thirdTile = clv
-        ? `<div><span>Beat close (CLV)</span><b>${esc(clv)}</b><small>${esc(r.closingPrice.better)}/${esc(r.closingPrice.legs)} legs</small></div>`
-        : r.averageStake
-          ? `<div><span>Avg stake</span><b>${money(r.averageStake)}</b></div>`
-          : `<div><span>Settled</span><b>${esc(r.bets)}</b></div>`
-      const timingRows = (r.breakdown ?? []).filter((g: Any) => g.by === 'timing')
-      const standouts = [
-        r.biggestWin ? `<div class="line"><div><div>Biggest win</div><div class="sub">${esc(r.biggestWin.description)}</div></div><b class="pos">${signed(r.biggestWin.net)}</b></div>` : '',
-        r.biggestLoss ? `<div class="line"><div><div>Biggest loss</div><div class="sub">${esc(r.biggestLoss.description)}</div></div><b class="neg">${signed(r.biggestLoss.net)}</b></div>` : '',
-        r.longestLosingRun != null ? `<div class="line"><span>Longest losing run</span><b>${esc(r.longestLosingRun)} bets</b></div>` : '',
-        r.averageStake && clv ? `<div class="line"><span>Average stake</span><b>${money(r.averageStake)}</b></div>` : '',
-      ].filter(Boolean).join('')
+    if (d.review) return bettingReviewView(d.review)
+    if (d.offer)
       return (
-        header('Betting review', `${esc(date(r.from))} to ${esc(date(r.to))}`) +
-        `<div class="tiles"><div><span>Staked</span><b>${money(r.staked)}</b></div><div><span>Returned</span><b>${money(r.returned)}</b></div><div><span>Net result</span><b class="${tone(r.net?.minor).trim()}">${signed(r.net)}</b></div></div>` +
-        `<div class="tiles sub-tiles"><div><span>ROI</span><b class="${tone(r.net?.minor).trim()}">${esc(roi)}</b></div><div><span>Win rate</span><b>${esc(winRate)}</b><small>${esc(r.won)}W · ${esc(r.lost)}L</small></div>${thirdTile}</div>` +
-        `<div class="line"><span>${esc(r.bets)} settled bets</span><b>Won ${esc(r.won)} · Lost ${esc(r.lost)}${r.cashedOut ? ` · Cashed out ${esc(r.cashedOut)}` : ''}</b></div>` +
-        (standouts ? `<section class="market"><h3>Standouts &amp; variance</h3>${standouts}</section>` : '') +
-        `<section class="market"><h3>By sport</h3>${rows('sport')}</section><section class="market"><h3>By bet type</h3>${rows('bet_type')}</section>` +
-        (timingRows.length > 1 ? `<section class="market"><h3>Pre-match vs in-play</h3>${rows('timing')}</section>` : '') +
-        `<div class="links"><button data-open="${esc(r.saferGamblingUrl)}">Safer gambling tools</button></div>` +
-        `<footer>Past bets only. Net result is returned minus staked.</footer>`
+        header('Cash out', '') +
+        (d.offer.available ? `<div class="line big"><span>Cash out now</span><b>${money(d.offer.amount)}</b></div><p class="sub">Offers change with the game.</p>` : `<p>${esc(d.offer.reason)}</p>`)
       )
-    }
-    if (d.offer) return header('Cash out', '') + (d.offer.available ? `<div class="line big"><span>Cash out now</span><b>${money(d.offer.amount)}</b></div><p class="sub">Offers change with the game.</p>` : `<p>${esc(d.offer.reason)}</p>`)
-    // Named for what was asked: a cash out, an Edit Bet or an Auto Cash Out change.
     const asked = ASKED[d.kind] ?? ASKED.cash_out
     if (d.status === 'pending_approval') return header(asked[0]) + `<p>${esc(d.message)}</p>${d.approveUrl ? `<button class="go" data-open="${esc(d.approveUrl)}">Open approval page</button>` : ''}`
     if (d.status === 'unresolved') return notConfirmed(d)
     if (d.bet) return header(d.status === 'cashed_out' || d.status === 'edited' || d.status === 'set' ? asked[1] : asked[2], `Ref ${esc(d.bet.reference)}`) + `<p>${esc(d.message)}</p>`
     if (d.status && d.message && !d.bets) return header(asked[2]) + `<p>${esc(d.message)}</p>`
-    return (
-      header('My bets', `${d.bets?.length ?? 0}`) +
-      ((d.bets ?? []).map((b: Any) => `<article class="event"><div class="row"><div><div class="teams">${b.legs.map((l: Any) => esc(l.label)).join(' + ')}</div><div class="sub">${esc(String(b.betType).replace(/_/g, ' '))} · Ref ${esc(b.reference)} · ${esc(String(b.status).replace(/_/g, ' '))}</div></div><b>${money(b.stake)}</b></div><div class="line"><span>${b.returned ? 'Returned' : 'Potential return'}</span><b>${money(b.returned ?? b.potentialReturn)}</b></div></article>`).join('') || '<p>No bets.</p>') +
-      // Always there and never pushed: the customer presses it if they want it. It puts the
-      // request in their message box; nothing is sent or looked up until they send it.
-      `<div class="links"><button data-ask="Review how my bets have gone this season">Review my season</button></div>`
-    )
+    return betsListView(d)
   },
 
   balance: (d) => {
-    // get_account with view allowance: the allowance alone, with no balance to show.
+    const meter = (used: number, total: number) => {
+      if (!(total > 0)) return ''
+      const pct = Math.min(100, Math.max(0, Math.round((used / total) * 100)))
+      return `<div class="bar-track"><i class="bar-fill${pct >= 85 ? ' neg' : ' pos'}" style="width:${pct}%"></i></div>`
+    }
     if (d.allowance) {
       const a = d.allowance
       return (
         header('Assistant allowance') +
         `<div class="line"><span>Betting through assistants</span><b>${!a.enabled ? 'Off' : a.paused ? 'Paused' : `${money(a.remainingToday)} left today`}</b></div>` +
-        (a.enabled ? `<div class="line"><span>Per slip</span><b>${money(a.perBet)}</b></div><div class="line"><span>Per day</span><b>${money(a.perDay)}</b></div><div class="line"><span>Used today</span><b>${money(a.usedToday)}</b></div>` : '') +
+        (a.enabled
+          ? `<div class="line"><span>Per slip</span><b>${money(a.perBet)}</b></div><div class="line"><span>Per day</span><b>${money(a.perDay)}</b></div><div class="line"><span>Used today</span><b>${money(a.usedToday)}</b></div>${meter(a.usedToday?.minor ?? 0, a.perDay?.minor ?? 0)}`
+          : '') +
         `<footer>Set by the customer in bet365. Every bet is approved on bet365.</footer>`
       )
     }
     if (d.status && !d.balance) {
       const s = d.status
-      return header('Safer gambling') + (s.limits.length ? s.limits.map((l: Any) => `<div class="line"><span>${esc(({ day: 'Daily', week: 'Weekly', month: 'Monthly' } as Any)[l.period] ?? l.period)} ${esc(l.type)} limit</span><b>${money(l.amount)}</b></div>`).join('') : '<p>No limits set.</p>') + (s.timeOutUntil ? `<p class="notice">Time-out until ${esc(new Date(s.timeOutUntil).toLocaleString())}</p>` : '') + `<footer>${esc(s.helpline?.name)} ${esc(s.helpline?.phone ?? '')}</footer>`
+      return (
+        header('Safer gambling') +
+        (s.limits.length
+          ? s.limits
+              .map((l: Any) => {
+                const used = l.amount?.minor && l.remaining?.minor != null ? l.amount.minor - l.remaining.minor : 0
+                return `<div class="bar-row"><div class="line"><span>${esc(({ day: 'Daily', week: 'Weekly', month: 'Monthly' } as Any)[l.period] ?? l.period)} ${esc(l.type)} limit</span><b>${money(l.amount)}</b></div>${l.remaining ? meter(used, l.amount?.minor ?? 0) : ''}</div>`
+              })
+              .join('')
+          : '<p>No limits set.</p>') +
+        (s.timeOutUntil ? `<p class="notice">Time-out until ${esc(new Date(s.timeOutUntil).toLocaleString())}</p>` : '') +
+        `<footer>${esc(s.helpline?.name)} ${esc(s.helpline?.phone ?? '')}</footer>`
+      )
     }
     const b = d.balance ?? {}
+    const al = d.assistantAllowance
     return (
       header('Balance', esc(d.account?.jurisdiction ?? '')) +
       `<div class="tiles"><div><span>Balance</span><b>${money(b.total)}</b></div><div><span>Withdrawable</span><b>${money(b.withdrawable)}</b></div><div><span>Bonus bets</span><b>${money(b.bonusBets)}</b></div></div>` +
-      (d.assistantAllowance
-        ? `<div class="line"><span>Assistant allowance</span><b>${d.assistantAllowance.enabled && !d.assistantAllowance.paused ? `${money(d.assistantAllowance.remainingToday)} left today` : d.assistantAllowance.paused ? 'Paused' : 'Off'}</b></div>`
+      (al
+        ? `<div class="bar-row"><div class="line"><span>Assistant allowance</span><b>${al.enabled && !al.paused ? `${money(al.remainingToday)} left today` : al.paused ? 'Paused' : 'Off'}</b></div>${al.enabled && !al.paused && al.perDay?.minor ? meter(al.usedToday?.minor ?? 0, al.perDay.minor) : ''}</div>`
         : '') +
       (d.links ? `<div class="links"><button data-open="${esc(d.links.deposit)}">Deposit</button><button data-open="${esc(d.links.withdraw)}">Withdraw</button><button data-open="${esc(d.links.saferGambling)}">Safer gambling</button></div>` : '') +
       notes(d.availability)
     )
   },
 
-  // Bound to list_promotions (`promotions`, `bonusBets`; with promotionId, `promotion`), opt_in_promotion
-  // (`promotion`, and the opt-in's `message`), get_bet_boosts (`boosts`) and list_bonus_bets
-  // (`bonusBets`). It says there is nothing only when nothing came back and no reason was given.
   promos: (d) => {
     const promo = (p: Any) => `<article class="event"><div class="teams">${esc(p.title)}${p.optInRequired ? ` <em>${p.optedIn ? 'opted in' : 'opt-in'}</em>` : ''}</div><div class="sub">${esc(p.terms?.summary)}</div></article>`
-    const boost = (b: Any) => `<article class="event"><div class="teams">${esc(b.label)}</div><div class="sub">${esc(b.eventName)} · ${odds(b.price)} boosted to <b>${odds(b.boostedPrice)}</b></div></article>`
-    const shown = [...(d.promotions ?? []).map(promo), ...(d.promotion ? [promo(d.promotion)] : []), ...(d.boosts ?? []).map(boost), ...(d.bonusBets ?? []).map((b: Any) => `<div class="line"><span>Bonus bet</span><b>${money(b.amount)}</b></div>`)]
+    const boost = (b: Any) => {
+      const d0 = decOf(b.price)
+      const d1 = decOf(b.boostedPrice)
+      const lift = d0 > 1 && d1 > d0 ? `<span class="tag good">+${(((d1 - d0) / d0) * 100).toFixed(1)}% lift</span>` : ''
+      return `<article class="event"><div class="row"><div><div class="teams">${esc(b.label)}</div><div class="sub">${esc(b.eventName)} · ${odds(b.price)} boosted to <b>${odds(b.boostedPrice)}</b></div></div>${lift}</div></article>`
+    }
+    const shown = [
+      ...(d.promotions ?? []).map(promo),
+      ...(d.promotion ? [promo(d.promotion)] : []),
+      ...(d.boosts ?? []).map(boost),
+      ...(d.bonusBets ?? []).map((b: Any) => `<div class="line"><span>Bonus bet</span><b>${money(b.amount)}</b></div>`),
+    ]
     const none = d.boosts ? 'No boosts right now.' : d.bonusBets && !d.promotions ? 'No bonus bets.' : 'No promotions right now.'
     return (
-      header('Promotions') +
+      header('Promotions', '', d.boosts?.length ? fmtToggle() : '') +
       shown.join('') +
       (d.message ? `<p class="notice">${esc(d.message)}</p>` : '') +
       (shown.length || d.message || d.pricesWithheld ? '' : `<p>${none}</p>`) +
@@ -302,41 +936,32 @@ const VIEWS: Record<string, (d: Any, meta?: Any) => string> = {
   },
 }
 
-/** The tool result's plain text blocks, joined by newlines. */
 const resultText = (r?: Any) => (r?.content ?? []).map((c: Any) => c?.text ?? '').filter(Boolean).join('\n').trim()
-
-/** What a failed call said, without its leading error code: "QUOTE_EXPIRED: The quote expired." */
 const errorText = (r?: Any) => resultText(r).replace(/^[A-Z][A-Z_]+: /, '')
 
-function render(data: Any | undefined, isError?: boolean, meta?: Any, result?: Any) {
-  if (meta?.[FORMAT_KEY]) oddsFormat = meta[FORMAT_KEY]
-  // A failed call has no structured result. What went wrong is in `_meta` (fail() in
-  // src/tools/define.ts), and in the result's text for a host that does not pass `_meta` on.
+function paint() {
+  const { kind: activeKind, data, isError, meta, result } = currentView
   if (isError || meta?.[ERROR_KEY]) {
     root.innerHTML = header('bet365') + `<p class="notice">${esc(meta?.[ERROR_KEY]?.message || errorText(result) || 'Something went wrong.')}</p>`
     return
   }
-  // If a host mounts the card without passing `structuredContent` (e.g. a host that delivers only
-  // `content` TextContent), show the result's own text rather than rendering an empty view that
-  // would falsely say "No game found", "No bets." or "No promotions right now."
   if (data === undefined) {
     const text = resultText(result)
-    root.innerHTML = (kind === 'sports' && !meta?.[CARD_KEY] ? '' : header('bet365')) + `<p class="plain">${esc(text || 'No details returned.')}</p>`
+    root.innerHTML = (activeKind === 'sports' && !meta?.[CARD_KEY] ? '' : header('bet365')) + `<p class="plain">${esc(text || 'No details returned.')}</p>`
     return
   }
-  root.innerHTML = (VIEWS[kind] ?? VIEWS.event)(data, meta ?? {})
+  root.innerHTML = (VIEWS[activeKind] ?? VIEWS.event)(data, meta ?? {})
+}
+
+function render(data: Any | undefined, isError?: boolean, meta?: Any, result?: Any) {
+  if (meta?.[FORMAT_KEY]) oddsFormat = meta[FORMAT_KEY] as OddsFmt
+  if (meta?.[SITE_KEY]) siteUrl = String(meta[SITE_KEY])
+  currentView = { kind, data, isError, meta, result }
+  paint()
   if (kind === 'receipt' && data && STILL_OPEN.includes(data.status) && data.quote?.quoteId && !data.demo) watchApproval(data.quote.quoteId)
 }
 
-/** Receipt states that can still change by themselves, so the card keeps checking them. */
 const STILL_OPEN = ['pending_approval', 'unresolved', 'pending_acceptance']
-
-// A bet waiting for approval is approved out-of-band (on bet365). The card polls `get_bet_status`
-// via bridge `tools/call` (forwarded by the host with the user's token; requires
-// `openai/widgetAccessible: true` in `src/platforms/chatgpt.ts` for legacy ChatGPT compatibility)
-// and updates to the receipt or failure reason automatically. It keeps checking while the answer
-// can still change: waiting for approval, sent with no answer yet (the server looks again on each
-// check), or with bet365 and not accepted yet.
 let approvalTimer: ReturnType<typeof setInterval> | undefined
 function watchApproval(quoteId: string) {
   if (window.parent === window) return
@@ -344,7 +969,6 @@ function watchApproval(quoteId: string) {
   let checks = 0
   approvalTimer = setInterval(async () => {
     if (++checks > 36) {
-      // Three minutes; quotes last two. What's on screen can't be trusted from here, so say so.
       clearInterval(approvalTimer)
       root.innerHTML = header('Bet') + `<p class="notice">This card has stopped checking this bet. Ask for the bet's status to see whether it was placed.</p>`
       return
@@ -352,8 +976,6 @@ function watchApproval(quoteId: string) {
     try {
       const r = await callTool('get_bet_status', { quoteId })
       if (r.isError) {
-        // The card can no longer tell (signed out, say). It must not go on saying "pending" about a
-        // bet that may by now be placed: stop, and send the customer to ask.
         clearInterval(approvalTimer)
         root.innerHTML = header('Bet') + `<p class="notice">This card can't check this bet any more. Ask for the bet's status to see whether it was placed.</p>`
         return
@@ -361,51 +983,276 @@ function watchApproval(quoteId: string) {
       const s = (r.structuredContent ?? {}) as Any
       if (!s.status || s.status === 'pending_approval') return
       if (STILL_OPEN.includes(s.status)) {
-        // Show where it stands now and go on checking (render() would start the count again).
-        if (r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY]
-        root.innerHTML = VIEWS.receipt(s)
+        if (r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY] as OddsFmt
+        currentView = { kind: 'receipt', data: s, isError: false, meta: r._meta, result: r }
+        paint()
         return
       }
       clearInterval(approvalTimer)
       render(s, false, r._meta, r)
     } catch {
-      // A check that fails just means we try again at the next one.
+      // Retry on next tick.
     }
   }, 5000)
 }
 
-/** A failed lookup leaves what was on screen, with the reason above it. */
+function flashToast(msg: string) {
+  ui.toast = msg
+  paint()
+  setTimeout(() => {
+    if (ui.toast === msg) {
+      ui.toast = ''
+      paint()
+    }
+  }, 2400)
+}
+
+async function loadAlts(eventId: string, type: 'spread' | 'total') {
+  const key = `${eventId}:${type}`
+  ui.altCache[key] = { loading: true }
+  paint()
+  try {
+    const r = await callTool('get_alternate_lines', { eventId, type })
+    if (r.isError || !r.structuredContent?.markets) {
+      ui.altCache[key] = { error: r?._meta?.[ERROR_KEY]?.message || errorText(r) || `No alternate ${type} lines available.` }
+    } else {
+      ui.altCache[key] = { markets: r.structuredContent.markets }
+      updateModelContext(`Customer opened alternate ${type} lines (${r.structuredContent.markets.length} lines) in the bet365 card.`)
+    }
+  } catch {
+    ui.altCache[key] = { error: `Could not load alternate ${type} lines.` }
+  }
+  paint()
+}
+
+async function loadMove(selectionId: string) {
+  ui.moveSelId = selectionId
+  ui.moveCache[selectionId] = { loading: true }
+  paint()
+  try {
+    const r = await callTool('get_price_history', { selectionId })
+    if (r.isError) {
+      ui.moveCache[selectionId] = { error: r?._meta?.[ERROR_KEY]?.message || errorText(r) || 'Price history is not available from this odds feed.' }
+    } else {
+      ui.moveCache[selectionId] = { points: r.structuredContent?.points ?? [], summary: r.structuredContent?.summary }
+    }
+  } catch {
+    ui.moveCache[selectionId] = { error: 'Price history could not be loaded.' }
+  }
+  paint()
+}
+
 const showFailure = (r?: Any) => root.insertAdjacentHTML('afterbegin', `<p class="notice">${esc(r?._meta?.[ERROR_KEY]?.message || errorText(r) || 'That event could not be opened.')}</p>`)
 
 root.addEventListener('click', (e) => {
-  const t = (e.target as HTMLElement).closest('[data-open],[data-say],[data-ask],[data-event]') as HTMLElement | null
+  const t = (e.target as HTMLElement)?.closest?.('[data-open],[data-say],[data-ask],[data-event],[data-tab],[data-fmt],[data-act],[data-sort],[data-filter],[data-sel],[data-period],[data-mode],[data-month]') as HTMLElement | null
   if (!t) return
-  if (t.dataset.open) void openLink(t.dataset.open)
-  // A request in the customer's own words, for them to send: the card never acts on it itself.
-  else if (t.dataset.ask) void sendMessage(t.dataset.ask)
-  // Tapping a price asks the assistant about it, in the customer's own words; it never bets.
-  else if (t.dataset.say) void sendMessage(`Add ${t.dataset.say} to a bet slip`)
-  else if (t.dataset.event && kind === 'events')
-    void callTool('get_event_markets', { eventId: t.dataset.event }).then(
+  const ds = t.dataset
+  if (ds.open) return void openLink(ds.open)
+  if (ds.ask) return void sendMessage(ds.ask)
+  if (ds.say) return void sendMessage(`Add ${ds.say} to a bet slip`)
+  if (ds.fmt) {
+    oddsFormat = ds.fmt as OddsFmt
+    updateModelContext(`Customer switched bet365 card odds format to ${oddsFormat}.`)
+    return paint()
+  }
+  if (ds.month != null && currentView.kind === 'bets') {
+    const idx = Number(ds.month)
+    ui.reviewMonthIdx = ui.reviewMonthIdx === idx ? undefined : idx
+    return paint()
+  }
+  if (ds.mode && currentView.kind === 'events') {
+    ui.slateMode = ds.mode as 'cards' | 'compare'
+    updateModelContext(`Customer switched events slate to ${ui.slateMode} view.`)
+    return paint()
+  }
+  if (ds.sort) {
+    if (currentView.kind === 'events') ui.slateSort = ds.sort as typeof ui.slateSort
+    else if (currentView.kind === 'bets') ui.reviewSort = ds.sort as typeof ui.reviewSort
+    return paint()
+  }
+  if (ds.filter) {
+    if (currentView.kind === 'events') ui.slateFilter = ds.filter
+    else if (currentView.kind === 'props') ui.propStat = ds.filter
+    else if (currentView.kind === 'bets') {
+      if (currentView.data?.review) ui.reviewDim = ds.filter
+      else ui.betsFilter = ds.filter as typeof ui.betsFilter
+    }
+    return paint()
+  }
+  if (ds.period && currentView.kind === 'bets' && currentView.data?.review) {
+    const p = ds.period as '30d' | '90d' | '1y'
+    ui.reviewPeriod = p
+    ui.reviewLoading = true
+    paint()
+    const days = p === '30d' ? 30 : p === '90d' ? 90 : 365
+    const from = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10)
+    void callTool('get_betting_review', { from }).then(
       (r) => {
-        if (r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY]
-        // A failed lookup leaves the list of events on screen, with the reason above it.
-        if (r.isError || !r.structuredContent?.event) return showFailure(r)
-        root.innerHTML = VIEWS.event(r.structuredContent as Any)
+        ui.reviewLoading = false
+        if (!r.isError && r.structuredContent?.review) {
+          currentView = { kind: 'bets', data: r.structuredContent, isError: false, meta: r._meta, result: r }
+          ui.reviewMonthIdx = undefined
+          updateModelContext(`Customer switched Betting Review card to ${p} window (${r.structuredContent.review.bets} bets, net ${r.structuredContent.review.net?.display}).`)
+        }
+        paint()
       },
-      // The host refused the call, or it timed out: the same, with the general reason.
+      () => {
+        ui.reviewLoading = false
+        paint()
+      },
+    )
+    return
+  }
+  if (ds.tab && currentView.kind === 'event') {
+    ui.eventTab = ds.tab as typeof ui.eventTab
+    const evId = currentView.data?.event?.id
+    if (ui.eventTab === 'alts' && evId && !ui.altCache[`${evId}:${ui.altType}`] && window.parent !== window) void loadAlts(evId, ui.altType)
+    else if (ui.eventTab === 'move' && window.parent !== window) {
+      const firstSel = currentView.data?.markets?.[0]?.selections?.[0]?.id
+      const targetId = ui.moveSelId || firstSel
+      if (targetId && !ui.moveCache[targetId]) void loadMove(targetId)
+      else paint()
+    } else paint()
+    return
+  }
+  if (ds.act === 'toggle-fs') return void requestDisplayMode(hostState.displayMode === 'fullscreen' ? 'inline' : 'fullscreen')
+  if (ds.act === 'toggle-fair') {
+    ui.fair = !ui.fair
+    return paint()
+  }
+  if (ds.act === 'back-slate' && slateSnapshot) {
+    currentView = { kind: 'events', ...slateSnapshot }
+    slateSnapshot = null
+    return paint()
+  }
+  if (ds.act === 'refresh-event' && currentView.data?.event?.id) {
+    const eventId = currentView.data.event.id
+    void callTool('get_event_markets', { eventId }).then(
+      (r) => {
+        if (r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY] as OddsFmt
+        if (!r.isError && r.structuredContent?.event) {
+          currentView = { kind: 'event', data: r.structuredContent, isError: false, meta: r._meta, result: r }
+          flashToast('Live odds refreshed')
+        }
+      },
+      () => flashToast('Could not refresh odds'),
+    )
+    return
+  }
+  if (ds.act === 'alt-spread' || ds.act === 'alt-total') {
+    ui.altType = ds.act === 'alt-spread' ? 'spread' : 'total'
+    const evId = currentView.data?.event?.id
+    if (evId && !ui.altCache[`${evId}:${ui.altType}`] && window.parent !== window) return void loadAlts(evId, ui.altType)
+    return paint()
+  }
+  if (ds.act === 'load-alts' && currentView.data?.event?.id) return void loadAlts(currentView.data.event.id, ui.altType)
+  if (ds.act === 'set-prob' && ds.val) {
+    ui.evProbPct = Number(ds.val)
+    return paint()
+  }
+  if (ds.act === 'set-kelly' && ds.val) {
+    ui.evKellyMult = Number(ds.val)
+    return paint()
+  }
+  if (ds.act === 'set-bankroll' && ds.val) {
+    ui.evBankroll = Number(ds.val)
+    return paint()
+  }
+  if (ds.act === 'slip-mult' && ds.val) {
+    ui.slipMult = Number(ds.val)
+    return paint()
+  }
+  if (ds.act === 'pick-move' && ds.sel) return void loadMove(ds.sel)
+  if (ds.act === 'check-co' && ds.sel) {
+    const betId = ds.sel
+    ui.cashOuts[betId] = { loading: true }
+    paint()
+    void callTool('get_cash_out_offer', { betId }).then(
+      (r) => {
+        ui.cashOuts[betId] = r.isError ? { error: errorText(r) || 'Cash out unavailable.' } : { offer: r.structuredContent?.offer }
+        paint()
+      },
+      () => {
+        ui.cashOuts[betId] = { error: 'Could not check cash out.' }
+        paint()
+      },
+    )
+    return
+  }
+  if (ds.act === 'export-review' && currentView.data?.review) {
+    const r = currentView.data.review
+    const csv = toCsv(
+      ['Dimension', 'Label', 'Bets', 'Won', 'Lost', 'Staked', 'Returned', 'Net', 'ROI %'],
+      (r.breakdown ?? []).map((g: Any) => [
+        g.by,
+        g.label,
+        g.bets,
+        g.won,
+        g.lost,
+        g.staked?.display ?? '',
+        g.returned?.display ?? '',
+        g.net?.display ?? '',
+        g.staked?.minor > 0 ? ((g.net.minor / g.staked.minor) * 100).toFixed(1) : '',
+      ]),
+    )
+    void downloadTextFile('bet365-review.csv', 'text/csv', csv).then((res) => flashToast(res === 'downloaded' ? 'Exported bet365-review.csv' : res === 'copied' ? 'Review CSV copied' : 'Export unsupported by host'))
+    return
+  }
+  if (ds.act === 'export-slate' && currentView.data?.events) {
+    const csv = toCsv(
+      ['Event', 'League', 'Status', 'Kickoff', 'Selection A', 'Odds A', 'Selection B', 'Odds B', 'Vig %'],
+      (currentView.data.events as Any[]).map((ev) => {
+        const ml = ev.headline?.find((m: Any) => m.type === 'moneyline' || m.type === 'result_1x2')
+        const mq = ml ? analyzeMarket(ml) : null
+        const [a, b] = ml?.selections ?? []
+        return [ev.name, ev.league?.name, ev.status, ev.kickoff ?? ev.startsAt, a?.name ?? '', a ? fmtPrice(a.price, oddsFormat) : '', b?.name ?? '', b ? fmtPrice(b.price, oddsFormat) : '', mq?.complete ? mq.vigPct.toFixed(2) : '']
+      }),
+    )
+    void downloadTextFile('bet365-slate.csv', 'text/csv', csv).then((res) => flashToast(res === 'downloaded' ? 'Exported bet365-slate.csv' : res === 'copied' ? 'Slate CSV copied' : 'Export unsupported by host'))
+    return
+  }
+  if (ds.sel && currentView.kind === 'event') {
+    ui.evSelId = ds.sel
+    ui.evProbPct = null
+    return paint()
+  }
+  if (ds.event && currentView.kind === 'events') {
+    const prev = { data: currentView.data, meta: currentView.meta, result: currentView.result }
+    void callTool('get_event_markets', { eventId: ds.event }).then(
+      (r) => {
+        if (r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY] as OddsFmt
+        if (r.isError || !r.structuredContent?.event) return showFailure(r)
+        slateSnapshot = prev
+        ui.eventTab = 'markets'
+        ui.evSelId = ''
+        ui.evProbPct = null
+        currentView = { kind: 'event', data: r.structuredContent, isError: false, meta: r._meta, result: r }
+        paint()
+      },
       () => showFailure(),
     )
+  }
 })
 
-// Register `tool-result` before calling `connect()` so the host's first notification (sent once
-// `ui/notifications/initialized` arrives) is never missed.
-on('ui/notifications/tool-result', (r: Any) => render(r?.structuredContent, r?.isError, r?._meta, r))
-// The sports card may turn out to be one with its markets held back, so it doesn't open on the logo.
-root.innerHTML = kind === 'sports' ? '<p class="sub">Loading…</p>' : header('bet365', 'Loading…')
-if (window.parent !== window) void connect({ name: 'bet365', version: '0.1.0' }).catch(() => {})
+root.addEventListener('input', (e) => {
+  const el = e.target as HTMLInputElement | null
+  if (el?.dataset?.input === 'ev-prob') {
+    ui.evProbPct = Number(el.value)
+    paint()
+    const evName = currentView.data?.event?.name ?? ''
+    updateModelContext(`Customer is simulating EV/Kelly on ${evName} with fair win probability ${ui.evProbPct}%.`)
+  }
+})
 
-// The website's gallery renders cards from sample data without a host. A sample is a tool's
-// structured content or, for a card that also reads `_meta` (the sports card), the whole result.
+onHostChange(() => {
+  if (currentView.data !== undefined) paint()
+})
+
+// Register `tool-result` before calling `connect()` so the host's first notification is never missed.
+on('ui/notifications/tool-result', (r: Any) => render(r?.structuredContent, r?.isError, r?._meta, r))
+root.innerHTML = kind === 'sports' ? '<p class="sub">Loading…</p>' : header('bet365', 'Loading…')
+if (window.parent !== window) void connect({ name: 'bet365', version: '0.2.0' }).catch(() => {})
+
 ;(window as unknown as { bet365Render?: typeof render }).bet365Render = (data, isError, meta, result) =>
   meta === undefined && data && typeof data === 'object' && 'structuredContent' in data ? render(data.structuredContent, isError, data._meta, data) : render(data, isError, meta, result)

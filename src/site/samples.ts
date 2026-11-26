@@ -23,8 +23,19 @@ export const SAMPLES: Record<string, unknown> = {
     player: 'Bo Nix',
     event: ev,
     markets: [
+      {
+        name: 'Bo Nix Passing Yards Milestones',
+        stat: 'Passing Yards',
+        status: 'open',
+        selections: [
+          sel('py1', '200+', 'Bo Nix 200+ Passing Yards', 1.44),
+          sel('py2', '225+', 'Bo Nix 225+ Passing Yards', 1.77),
+          sel('py3', '250+', 'Bo Nix 250+ Passing Yards', 2.35),
+          sel('py4', '275+', 'Bo Nix 275+ Passing Yards', 3.4),
+          sel('py5', '300+', 'Bo Nix 300+ Passing Yards', 5.25),
+        ],
+      },
       { name: 'Bo Nix TD Passes', stat: 'TD Passes', line: 1.5, status: 'open', selections: [sel('p1', 'Over 1.5', 'Bo Nix Over 1.5 TD Passes', 1.8), sel('p2', 'Under 1.5', 'Bo Nix Under 1.5 TD Passes', 2.0)] },
-      { name: 'Bo Nix Passing Yards', stat: 'Passing Yards', line: 222.5, status: 'open', selections: [sel('p3', 'Over 222.5', 'Bo Nix Over 222.5 Passing Yards', 1.86), sel('p4', 'Under 222.5', 'Bo Nix Under 222.5 Passing Yards', 1.95)] },
     ],
     priceRegion: 'Synthetic demo',
   },

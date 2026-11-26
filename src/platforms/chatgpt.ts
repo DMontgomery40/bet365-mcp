@@ -116,7 +116,16 @@ export const chatgpt: PlatformProfile = {
   },
 }
 
-const CARD_CALLS = new Set(['get_event_markets', 'get_bet_status'])
+const CARD_CALLS = new Set([
+  'get_event_markets',
+  'get_alternate_lines',
+  'get_player_props',
+  'get_price_history',
+  'quote_bet_slip',
+  'get_bet_status',
+  'get_cash_out_offer',
+  'get_betting_review',
+])
 
 /**
  * What each tool that works signed out reads once the customer is signed in, for its `oauth2`

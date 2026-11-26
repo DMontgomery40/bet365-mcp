@@ -10,7 +10,7 @@ import { CLIENT_CAPABILITIES_META_KEY, McpServer, getOAuthProtectedResourceMetad
 import { EXTENSION_ID } from '@modelcontextprotocol/ext-apps/server'
 import { ALL_SCOPES } from './auth/scopes'
 import { Bet365Error } from './canonical/errors'
-import { config, getProviders } from './config'
+import { bet365Links, config, getProviders } from './config'
 import { getStore } from './store'
 import { TOOLS } from './tools'
 import { describeTool, fail, oddsFormatFor, type InputRequired, type ToolContext, type ToolResult } from './tools/define'
@@ -183,7 +183,12 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
           const result = truncate(r as ToolResult, platform.limits.maxResultChars, platform, def.annotations.readOnlyHint)
           // A card reads prices from `structuredContent`, which holds all three formats; tell it
           // which format this customer uses via vendor-prefixed `_meta` (see `src/oddsFormat.ts`).
-          return uri ? { ...result, _meta: { ...result._meta, [ODDS_FORMAT_META_KEY]: await oddsFormatFor(ctx) } } : result
+          // Also pass bet365's site URL for subtle deep links, except when a sports card is held back
+          // (no `com.bet365/card`) or prices are withheld.
+          const withheld = !!(result.structuredContent as Record<string, unknown> | undefined)?.pricesWithheld
+          const heldSports = def.widget === 'sports' && !(result._meta as Record<string, unknown> | undefined)?.['com.bet365/card']
+          const siteMeta = !withheld && !heldSports ? { 'com.bet365/siteUrl': bet365Links().account } : {}
+          return uri ? { ...result, _meta: { ...result._meta, [ODDS_FORMAT_META_KEY]: await oddsFormatFor(ctx), ...siteMeta } } : result
         } catch (e) {
           // A tool handler can only produce HTTP 200 results; thrown exceptions become `isError: true`
           // tool results (https://ts.sdk.modelcontextprotocol.io/v2/servers/errors#choose-between-tool-error-and-protocol-error).
@@ -211,7 +216,15 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
     for (const w of WIDGETS) {
       const uri = widgetUri(w.name)
       const ui = { csp: { connectDomains: [], resourceDomains: platform.id === 'gemini' ? ['data:'] : [] }, prefersBorder: true }
-      const openai = platform.id === 'chatgpt' ? { 'openai/widgetDescription': w.description, 'openai/widgetPrefersBorder': true, 'openai/widgetCSP': { connect_domains: [], resource_domains: [], redirect_domains: w.redirectDomains() } } : {}
+      const openai =
+        platform.id === 'chatgpt'
+          ? {
+              'openai/widgetDescription': w.description,
+              'openai/widgetPrefersBorder': true,
+              'openai/ui': { availableDisplayModes: ['inline', 'fullscreen'] },
+              'openai/widgetCSP': { connect_domains: [], resource_domains: [], redirect_domains: w.redirectDomains() },
+            }
+          : {}
       // ChatGPT also reads `_meta.ui.domain` on the resource contents: the "Dedicated origin for
       // hosted components (required when submitting a plugin with UI; must be unique per plugin)"
       // (https://developers.openai.com/plugins/reference). bet365 chooses it (`CHATGPT_UI_DOMAIN`);
