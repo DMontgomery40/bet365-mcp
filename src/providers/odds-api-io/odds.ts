@@ -547,7 +547,8 @@ export class OddsApiIoOdds implements OddsProvider {
       for (const st of statuses) {
         // For general upcoming slates, keep live lookups focused on league-less live or matching league
         const params: Record<string, string> = { sport: t.apiSport, status: st, limit: st === 'live' ? '30' : '40' }
-        if (st === 'pending') params.from = new Date(Date.now() - 15 * 60_000).toISOString()
+        // Round `from` to 5-minute buckets so repeated calls within EVENTS_TTL_MS hit the cache.
+        if (st === 'pending') params.from = new Date(Math.floor((Date.now() - 15 * 60_000) / 300_000) * 300_000).toISOString()
         if (t.league) params.league = t.league
         calls.push(this.fetchEvents(params, st === 'live' ? LIVE_TTL_MS : EVENTS_TTL_MS))
       }

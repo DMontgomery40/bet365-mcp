@@ -145,6 +145,14 @@ test('OddsApiIoOdds batches concurrent getMarkets into /v3/odds/multi and resolv
   const resolved = await cold.resolveSelections(['73697026|ml|home', '73697026|prop:Tyrese Maxey:Points:24.5|over'])
   assert.equal(resolved.get('73697026|ml|home')?.selection.price.decimal, 1.84)
   assert.equal(resolved.get('73697026|prop:Tyrese Maxey:Points:24.5|over')?.selection.name, '25+')
+
+  // Repeated searchEvents within the cache TTL hits the in-memory cache (no second HTTP fetch)
+  const beforeCalls = urls.length
+  await p.searchEvents({ sport: 'basketball', status: 'pre_match', limit: 5 })
+  const afterFirst = urls.length
+  assert.ok(afterFirst > beforeCalls)
+  await p.searchEvents({ sport: 'basketball', status: 'pre_match', limit: 5 })
+  assert.equal(urls.length, afterFirst, 'second searchEvents call hits cache')
 })
 
 test('stale pending events from hours ago are treated as finished rather than stuck LIVE', () => {
