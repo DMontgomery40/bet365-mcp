@@ -1,0 +1,182 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { OddsApiIoOdds, buildOddsApiMarkets } from '../src/providers/odds-api-io/odds'
+import { config, configProblems, getProviders, setProviders } from '../src/config'
+
+const future = new Date(Date.now() + 86_400_000).toISOString()
+
+const nbaEvent = {
+  id: 73697026,
+  home: 'Philadelphia 76ers',
+  away: 'Miami Heat',
+  date: future,
+  status: 'pending',
+  sport: { name: 'Basketball', slug: 'basketball' },
+  league: { name: 'USA - NBA', slug: 'usa-nba' },
+  bookmakers: {
+    'bet365 NJ': [
+      { name: 'ML', odds: [{ home: '1.84', away: '1.99' }] },
+      {
+        name: 'Spread',
+        odds: [
+          { hdp: 6.5, home: '1.35', away: '3.05' },
+          { hdp: -1.5, home: '1.93', away: '1.88' },
+          { hdp: -4.5, home: '2.35', away: '1.62' },
+        ],
+      },
+      {
+        name: 'Totals',
+        odds: [
+          { hdp: 229.5, over: '1.38', under: '2.80' },
+          { hdp: 237.5, over: '1.90', under: '1.91' },
+        ],
+      },
+      { name: 'Team Total Home', odds: [{ hdp: 119.5, over: '1.86', under: '1.86' }] },
+      {
+        name: 'Player Props',
+        odds: [
+          { label: 'Tyrese Maxey (Points)', hdp: 19.5, over: '1.15' },
+          { label: 'Tyrese Maxey (Points)', hdp: 24.5, over: '1.55' },
+          { label: 'Tyrese Maxey (Points)', hdp: 29.5, over: '2.40' },
+          { label: 'Tyrese Maxey (3 Point FG)', hdp: 1.5, over: '1.32' },
+          { label: 'Tyrese Maxey (3 Point FG)', hdp: 2.5, over: '1.95' },
+          { label: 'Joel Embiid (Rebounds)', hdp: 9.5, over: '1.85', under: '1.95' },
+        ],
+      },
+    ],
+  },
+}
+
+const eplEvent = {
+  id: 72221428,
+  home: 'Nottingham Forest',
+  away: 'Chelsea FC',
+  date: future,
+  status: 'pending',
+  sport: { name: 'Football', slug: 'football' },
+  league: { name: 'England - Premier League', slug: 'england-premier-league' },
+  bookmakers: {
+    'bet365 NJ': [
+      { name: 'ML', odds: [{ home: '2.550', draw: '3.400', away: '2.625' }] },
+      { name: 'Both Teams To Score', odds: [{ yes: '1.615', no: '2.200' }] },
+      { name: 'Anytime Goalscorer', odds: [{ label: 'Cole Palmer', hdp: 0.5, over: '2.40' }] },
+    ],
+  },
+}
+
+test('buildOddsApiMarkets maps NBA ML, home-handicap spread, main total, team total, and grouped milestone props', () => {
+  const mkts = buildOddsApiMarkets(nbaEvent, nbaEvent.bookmakers['bet365 NJ'])
+  const ml = mkts.find((m) => m.type === 'moneyline')!
+  assert.deepEqual(
+    ml.selections.map((s) => [s.name, s.price.decimal]),
+    [['Heat', 1.99], ['76ers', 1.84]],
+  )
+
+  const spreads = mkts.filter((m) => m.type === 'spread')
+  assert.equal(spreads.length, 3)
+  const mainSpread = spreads.find((m) => m.isMainLine)!
+  assert.equal(mainSpread.line, -1.5)
+  assert.deepEqual(
+    mainSpread.selections.map((s) => [s.name, s.line, s.price.decimal]),
+    [['76ers -1.5', -1.5, 1.93], ['Heat +1.5', 1.5, 1.88]],
+  )
+
+  const mainTotal = mkts.find((m) => m.type === 'total' && m.isMainLine)!
+  assert.equal(mainTotal.line, 237.5)
+
+  const teamTotal = mkts.find((m) => m.type === 'team_total')!
+  assert.equal(teamTotal.name, '76ers Team Total')
+  assert.equal(teamTotal.line, 119.5)
+
+  const maxeyPts = mkts.find((m) => m.type === 'player_prop' && m.player?.name === 'Tyrese Maxey' && m.stat === 'Points')!
+  assert.deepEqual(
+    maxeyPts.selections.map((s) => [s.name, s.label, s.price.decimal]),
+    [
+      ['20+', 'Tyrese Maxey 20+ Points', 1.15],
+      ['25+', 'Tyrese Maxey 25+ Points', 1.55],
+      ['30+', 'Tyrese Maxey 30+ Points', 2.4],
+    ],
+  )
+
+  const embiidReb = mkts.find((m) => m.type === 'player_prop' && m.player?.name === 'Joel Embiid')!
+  assert.equal(embiidReb.line, 9.5)
+  assert.deepEqual(
+    embiidReb.selections.map((s) => s.name),
+    ['Over 9.5', 'Under 9.5'],
+  )
+})
+
+test('buildOddsApiMarkets maps soccer 3-way 1X2, BTTS, and standalone goalscorer props', () => {
+  const mkts = buildOddsApiMarkets(eplEvent, eplEvent.bookmakers['bet365 NJ'])
+  const ft = mkts.find((m) => m.type === 'result_1x2')!
+  assert.deepEqual(
+    ft.selections.map((s) => [s.side, s.price.decimal]),
+    [['home', 2.55], ['draw', 3.4], ['away', 2.625]],
+  )
+  const btts = mkts.find((m) => m.type === 'both_teams_to_score')!
+  assert.deepEqual(
+    btts.selections.map((s) => [s.name, s.price.decimal]),
+    [['Yes', 1.615], ['No', 2.2]],
+  )
+  const scorer = mkts.find((m) => m.type === 'player_prop' && m.player?.name === 'Cole Palmer')!
+  assert.equal(scorer.stat, 'Anytime Goalscorer')
+  assert.equal(scorer.selections[0].name, 'Anytime')
+})
+
+test('OddsApiIoOdds batches concurrent getMarkets into /v3/odds/multi and resolves selections cold-start', async () => {
+  const urls: string[] = []
+  const fetcher: typeof fetch = async (input) => {
+    const u = String(input)
+    urls.push(u)
+    if (u.includes('/v3/odds/multi')) return Response.json([nbaEvent, eplEvent])
+    if (u.includes('/v3/odds?')) return Response.json(nbaEvent)
+    if (u.includes('/v3/events')) return Response.json([nbaEvent, eplEvent])
+    return new Response('not found', { status: 404 })
+  }
+
+  const p = new OddsApiIoOdds('test-key', 'bet365 NJ', fetcher)
+  const [m1, m2] = await Promise.all([p.getMarkets('73697026'), p.getMarkets('72221428')])
+  assert.ok(m1.some((m) => m.type === 'moneyline'))
+  assert.ok(m2.some((m) => m.type === 'result_1x2'))
+  assert.equal(urls.filter((u) => u.includes('/v3/odds/multi')).length, 1, 'coalesced into one multi request')
+
+  // Fresh provider resolves selections cold-start in one call
+  const cold = new OddsApiIoOdds('test-key', 'bet365 NJ', fetcher)
+  const resolved = await cold.resolveSelections(['73697026|ml|home', '73697026|prop:Tyrese Maxey:Points:24.5|over'])
+  assert.equal(resolved.get('73697026|ml|home')?.selection.price.decimal, 1.84)
+  assert.equal(resolved.get('73697026|prop:Tyrese Maxey:Points:24.5|over')?.selection.name, '25+')
+})
+
+test('config auto-selects odds-api-io when ODDS_API_KEY is set and reports missing key when forced', () => {
+  const saved = {
+    prov: process.env.BET365_ODDS_PROVIDER,
+    k1: process.env.ODDS_API_KEY,
+    k2: process.env.ODDS_API_IO_KEY,
+    k3: process.env.UPDATED_ODDS_KEY,
+  }
+  try {
+    delete process.env.BET365_ODDS_PROVIDER
+    delete process.env.ODDS_API_IO_KEY
+    delete process.env.UPDATED_ODDS_KEY
+    process.env.ODDS_API_KEY = 'demo-key'
+    setProviders(null)
+    assert.equal(config.oddsProvider, 'odds-api-io')
+    assert.ok(getProviders().odds instanceof OddsApiIoOdds)
+
+    process.env.BET365_ODDS_PROVIDER = 'odds-api-io'
+    delete process.env.ODDS_API_KEY
+    setProviders(null)
+    assert.ok(configProblems().some((p) => p.includes('ODDS_API_KEY')))
+  } finally {
+    for (const [k, v] of [
+      ['BET365_ODDS_PROVIDER', saved.prov],
+      ['ODDS_API_KEY', saved.k1],
+      ['ODDS_API_IO_KEY', saved.k2],
+      ['UPDATED_ODDS_KEY', saved.k3],
+    ] as const) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+    setProviders(null)
+  }
+})

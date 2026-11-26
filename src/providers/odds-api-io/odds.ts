@@ -1,0 +1,654 @@
+// Direct Odds-API.io v3 odds provider: live bet365 prices straight from api.odds-api.io/v3
+// (money lines, 3-way soccer, spreads + alternates, totals + alternates, team totals, BTTS,
+// live scores, and full player prop ladders with exact hdp thresholds).
+import { Bet365Error } from '../../canonical/errors'
+import { price as mkPrice } from '../../canonical/price'
+import type { Event, EventStatus, Market, MarketType, Price, Selection, Sport } from '../../canonical/schemas'
+import { matchName, norm, teamMatches } from '../../lib/names'
+import type { EventQuery, OddsProvider, PlayerPropsMatch, ResolvedSelection } from '../types'
+
+const API_BASE = 'https://api.odds-api.io/v3'
+const EVENTS_TTL_MS = 60_000
+const LIVE_TTL_MS = 15_000
+const ODDS_TTL_MS = 30_000
+const BATCH_MAX = 10
+
+interface ApiEvent {
+  id: number | string
+  home: string
+  away: string
+  date: string
+  status?: string
+  sport?: { name?: string; slug?: string }
+  league?: { name?: string; slug?: string }
+  scores?: { home?: number; away?: number; periods?: Record<string, unknown> } | null
+  bookmakers?: Record<string, ApiMarket[]>
+}
+
+interface ApiMarket {
+  name: string
+  updatedAt?: string
+  odds?: ApiOddsRow[]
+}
+
+interface ApiOddsRow {
+  label?: string
+  hdp?: number | string | null
+  home?: string | number
+  away?: string | number
+  draw?: string | number
+  over?: string | number
+  under?: string | number
+  yes?: string | number
+  no?: string | number
+}
+
+interface SportCfg {
+  sport: Sport
+  apiSport: string
+  draw: boolean
+  unit: string
+  defaultLeagues: string[]
+}
+
+const SPORT_CFGS: SportCfg[] = [
+  { sport: 'basketball', apiSport: 'basketball', draw: false, unit: 'Points', defaultLeagues: ['usa-nba'] },
+  { sport: 'american_football', apiSport: 'american-football', draw: false, unit: 'Points', defaultLeagues: ['usa-nfl'] },
+  { sport: 'ice_hockey', apiSport: 'ice-hockey', draw: false, unit: 'Goals', defaultLeagues: ['usa-nhl'] },
+  { sport: 'soccer', apiSport: 'football', draw: true, unit: 'Goals', defaultLeagues: ['england-premier-league', 'international-clubs-uefa-champions-league'] },
+  { sport: 'baseball', apiSport: 'baseball', draw: false, unit: 'Runs', defaultLeagues: ['usa-mlb'] },
+  { sport: 'tennis', apiSport: 'tennis', draw: false, unit: 'Games', defaultLeagues: [] },
+  { sport: 'mma', apiSport: 'mixed-martial-arts', draw: false, unit: 'Rounds', defaultLeagues: [] },
+  { sport: 'boxing', apiSport: 'boxing', draw: false, unit: 'Rounds', defaultLeagues: [] },
+  { sport: 'cricket', apiSport: 'cricket', draw: false, unit: 'Runs', defaultLeagues: [] },
+  { sport: 'rugby_union', apiSport: 'rugby', draw: true, unit: 'Points', defaultLeagues: [] },
+  { sport: 'darts', apiSport: 'darts', draw: false, unit: 'Legs', defaultLeagues: [] },
+  { sport: 'esports', apiSport: 'esports', draw: false, unit: 'Maps', defaultLeagues: [] },
+]
+
+const CORE_SLATES: { apiSport: string; league: string }[] = [
+  { apiSport: 'basketball', league: 'usa-nba' },
+  { apiSport: 'ice-hockey', league: 'usa-nhl' },
+  { apiSport: 'american-football', league: 'usa-nfl' },
+  { apiSport: 'football', league: 'england-premier-league' },
+]
+
+const BY_SPORT = new Map(SPORT_CFGS.map((c) => [c.sport, c]))
+const BY_API_SPORT = new Map(SPORT_CFGS.map((c) => [c.apiSport, c]))
+
+const LEAGUE_HINTS: [RegExp, { apiSport: string; league?: string }][] = [
+  [/\bnba\b/, { apiSport: 'basketball', league: 'usa-nba' }],
+  [/\bncaa.*basket|\bncaab\b|\bcollege basket/, { apiSport: 'basketball', league: 'usa-ncaa' }],
+  [/\bnfl\b/, { apiSport: 'american-football', league: 'usa-nfl' }],
+  [/\bncaa.*foot|\bncaaf\b|\bcollege foot/, { apiSport: 'american-football', league: 'usa-ncaa' }],
+  [/\bnhl\b/, { apiSport: 'ice-hockey', league: 'usa-nhl' }],
+  [/\bpremier league\b|\bepl\b/, { apiSport: 'football', league: 'england-premier-league' }],
+  [/\bchampions league\b|\bucl\b/, { apiSport: 'football', league: 'international-clubs-uefa-champions-league' }],
+  [/\bla ?liga\b/, { apiSport: 'football', league: 'spain-laliga' }],
+  [/\bserie a\b/, { apiSport: 'football', league: 'italy-serie-a' }],
+  [/\bbundesliga\b/, { apiSport: 'football', league: 'germany-bundesliga' }],
+  [/\bmls\b/, { apiSport: 'football', league: 'usa-mls' }],
+  [/\bmlb\b/, { apiSport: 'baseball', league: 'usa-mlb' }],
+  [/\bufc\b|\bmma\b/, { apiSport: 'mixed-martial-arts' }],
+  [/\batp\b|\bwta\b|\btennis\b/, { apiSport: 'tennis' }],
+]
+
+const num = (v: unknown): number | null => {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null
+  if (typeof v === 'string' && v.trim() !== '') {
+    const n = Number(v)
+    return Number.isFinite(n) ? n : null
+  }
+  return null
+}
+
+function toPrice(v: unknown): Price | null {
+  const d = num(v)
+  if (d == null || d <= 1) return null
+  return mkPrice(d)
+}
+
+function cleanLeagueName(raw: string | undefined, fallback: string): string {
+  if (!raw) return fallback
+  return raw
+    .replace(/^USA\s*-\s*/i, '')
+    .replace(/^England\s*-\s*/i, '')
+    .replace(/^International Clubs\s*-\s*/i, '')
+    .trim() || fallback
+}
+
+function nickname(team: string, draw: boolean): string {
+  if (draw) return team
+  const parts = team.trim().split(/\s+/)
+  return parts.length > 1 ? parts[parts.length - 1] : team
+}
+
+function mapStatus(startsAt: string, raw?: string): EventStatus {
+  const s = norm(raw)
+  if (s === 'settled' || s === 'finished' || s === 'ended' || s === 'final' || s === 'closed') return 'finished'
+  if (s === 'live' || s === 'inplay' || s === 'in play' || s === 'in progress') return 'in_play'
+  if (s === 'cancelled' || s === 'canceled' || s === 'postponed' || s === 'abandoned') return 'cancelled'
+  return Date.parse(startsAt) <= Date.now() ? 'in_play' : 'pre_match'
+}
+
+export function toCanonicalEvent(e: ApiEvent): Event {
+  const cfg = BY_API_SPORT.get(e.sport?.slug ?? '') ?? { sport: 'other' as Sport, apiSport: e.sport?.slug ?? 'other', draw: false, unit: 'Points', defaultLeagues: [] }
+  const id = String(e.id)
+  const startsAt = e.date ?? new Date().toISOString()
+  const status = mapStatus(startsAt, e.status)
+  const leagueName = cleanLeagueName(e.league?.name, e.sport?.name ?? cfg.sport)
+  const score =
+    e.scores && typeof e.scores.home === 'number' && typeof e.scores.away === 'number' && status !== 'pre_match'
+      ? { home: e.scores.home, away: e.scores.away }
+      : undefined
+  return {
+    id,
+    sport: cfg.sport,
+    league: { id: e.league?.slug, name: leagueName },
+    name: cfg.draw ? `${e.home} v ${e.away}` : `${e.away} @ ${e.home}`,
+    home: { name: e.home, shortName: nickname(e.home, cfg.draw) },
+    away: { name: e.away, shortName: nickname(e.away, cfg.draw) },
+    startsAt,
+    status,
+    inPlay: score ? { score } : undefined,
+  }
+}
+
+const fmtHandicap = (n: number) => (n > 0 ? `+${n}` : `${n}`)
+
+function milestoneDisplay(hdp: number): string {
+  if (hdp >= 0 && Math.abs((hdp % 1) - 0.5) < 1e-6) return `${Math.ceil(hdp)}+`
+  return `Over ${hdp}`
+}
+
+const STANDALONE_PLAYER_MARKETS = new Set([
+  'Anytime Goalscorer',
+  'First Goalscorer',
+  'Last Goalscorer',
+  'To Score 2+ Goals',
+  'To Score 3+ Goals',
+  'Anytime Touchdown Scorer',
+  'First Touchdown Scorer',
+  'Player First Rebound',
+  'Player First Assist',
+  'Player First Basket',
+])
+
+/** Build canonical bet365 markets from one Odds-API.io v3 event + bookmaker market array. */
+export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] | undefined): Market[] {
+  const event = toCanonicalEvent(apiEvent)
+  const cfg = BY_API_SPORT.get(apiEvent.sport?.slug ?? '') ?? { sport: event.sport, apiSport: apiEvent.sport?.slug ?? 'other', draw: event.sport === 'soccer', unit: event.sport === 'soccer' || event.sport === 'ice_hockey' ? 'Goals' : 'Points', defaultLeagues: [] }
+  const started = event.status !== 'pre_match'
+  const status: Market['status'] = started ? 'suspended' : 'open'
+  const markets: Market[] = []
+  const raw = rawMarkets ?? []
+
+  const makeSel = (marketId: string, key: string, name: string, label: string, rawPrice: unknown, side?: Selection['side'], line?: number): Selection | null => {
+    const pr = toPrice(rawPrice)
+    return pr ? { id: `${event.id}|${key}`, marketId, eventId: event.id, name, label, side, line, price: pr, status } : null
+  }
+
+  const push = (m: Omit<Market, 'selections' | 'eventId' | 'status' | 'inPlay' | 'period'> & { period?: Market['period'] }, sels: (Selection | null)[]) => {
+    const selections = sels.filter((s): s is Selection => !!s)
+    if (selections.length) markets.push({ period: 'full_game', ...m, eventId: event.id, status, inPlay: false, selections })
+  }
+
+  // 1. Money Line / Full Time Result (1X2)
+  const mlRaw = raw.find((m) => m.name === 'ML' || m.name === 'Moneyline' || m.name === 'Match Result')
+  if (mlRaw?.odds?.[0]) {
+    const row = mlRaw.odds[0]
+    const hasDraw = row.draw != null && toPrice(row.draw) !== null
+    const id = `${event.id}:ml`
+    push(
+      { id, type: hasDraw ? 'result_1x2' : 'moneyline', name: hasDraw ? 'Full Time Result' : 'Money Line', isMainLine: true, cashOutEligible: true, sameGameParlayEligible: true },
+      hasDraw
+        ? [
+            makeSel(id, 'ml|home', event.home.shortName ?? event.home.name, `${event.home.name} to win`, row.home, 'home'),
+            makeSel(id, 'ml|draw', 'Draw', `${event.name}: draw`, row.draw, 'draw'),
+            makeSel(id, 'ml|away', event.away.shortName ?? event.away.name, `${event.away.name} to win`, row.away, 'away'),
+          ]
+        : [
+            makeSel(id, 'ml|away', event.away.shortName ?? event.away.name, `${event.away.name} to win`, row.away, 'away'),
+            makeSel(id, 'ml|home', event.home.shortName ?? event.home.name, `${event.home.name} to win`, row.home, 'home'),
+          ],
+    )
+  }
+
+  // 2. Spread / Handicap (`hdp` on Odds-API.io v3 is always the HOME team's handicap)
+  const spreadRaw = raw.find((m) => m.name === 'Spread' || m.name === 'Asian Handicap' || m.name === 'Handicap')
+  if (spreadRaw?.odds?.length) {
+    const byLine = new Map<number, ApiOddsRow>()
+    for (const row of spreadRaw.odds) {
+      const hdp = num(row.hdp)
+      if (hdp == null || !toPrice(row.home) || !toPrice(row.away)) continue
+      if (!byLine.has(hdp)) byLine.set(hdp, row)
+    }
+    const candidates = [...byLine.entries()].map(([hdp, row]) => ({
+      hdp,
+      row,
+      gap: Math.abs((num(row.home) ?? 99) - (num(row.away) ?? 0)),
+    }))
+    const main = candidates.reduce<(typeof candidates)[number] | null>((best, c) => (!best || c.gap < best.gap ? c : best), null)
+    const homeShort = event.home.shortName ?? event.home.name
+    const awayShort = event.away.shortName ?? event.away.name
+    for (const c of candidates.sort((a, b) => a.hdp - b.hdp)) {
+      const id = `${event.id}:spread:${c.hdp}`
+      const awayLine = c.hdp === 0 ? 0 : -c.hdp
+      push(
+        { id, type: 'spread', name: cfg.draw ? 'Handicap' : 'Spread', line: c.hdp, isMainLine: c === main, cashOutEligible: true, sameGameParlayEligible: true },
+        [
+          makeSel(id, `spread:${c.hdp}|home`, `${homeShort} ${fmtHandicap(c.hdp)}`, `${event.home.name} ${fmtHandicap(c.hdp)}`, c.row.home, 'home', c.hdp),
+          makeSel(id, `spread:${c.hdp}|away`, `${awayShort} ${fmtHandicap(awayLine)}`, `${event.away.name} ${fmtHandicap(awayLine)}`, c.row.away, 'away', awayLine),
+        ],
+      )
+    }
+  }
+
+  // 3. Totals (Totals + Goals Over/Under merged, main line = closest even split)
+  const totalMap = new Map<number, ApiOddsRow>()
+  for (const m of raw) {
+    if (m.name !== 'Totals' && m.name !== 'Goals Over/Under') continue
+    for (const row of m.odds ?? []) {
+      const hdp = num(row.hdp)
+      if (hdp == null || !toPrice(row.over) || !toPrice(row.under)) continue
+      if (!totalMap.has(hdp)) totalMap.set(hdp, row)
+    }
+  }
+  if (totalMap.size) {
+    const candidates = [...totalMap.entries()].map(([hdp, row]) => ({
+      hdp,
+      row,
+      gap: Math.abs((num(row.over) ?? 99) - (num(row.under) ?? 0)),
+    }))
+    const main = candidates.reduce<(typeof candidates)[number] | null>((best, c) => (!best || c.gap < best.gap ? c : best), null)
+    for (const c of candidates.sort((a, b) => a.hdp - b.hdp)) {
+      const id = `${event.id}:total:${c.hdp}`
+      push(
+        { id, type: 'total', name: `Total ${cfg.unit}`, line: c.hdp, isMainLine: c === main, cashOutEligible: true, sameGameParlayEligible: true },
+        [
+          makeSel(id, `total:${c.hdp}|over`, `Over ${c.hdp}`, `${event.name}: Over ${c.hdp} ${cfg.unit.toLowerCase()}`, c.row.over, 'over', c.hdp),
+          makeSel(id, `total:${c.hdp}|under`, `Under ${c.hdp}`, `${event.name}: Under ${c.hdp} ${cfg.unit.toLowerCase()}`, c.row.under, 'under', c.hdp),
+        ],
+      )
+    }
+  }
+
+  // 4. Team Totals
+  for (const [mName, side, team] of [
+    ['Team Total Home', 'home', event.home],
+    ['Team Total Away', 'away', event.away],
+  ] as const) {
+    const tt = raw.find((m) => m.name === mName)
+    if (!tt?.odds?.length) continue
+    const valid = tt.odds.filter((r) => num(r.hdp) != null && toPrice(r.over) && toPrice(r.under))
+    const best = valid.reduce<ApiOddsRow | null>((b, r) => (!b || Math.abs((num(r.over) ?? 99) - (num(r.under) ?? 0)) < Math.abs((num(b.over) ?? 99) - (num(b.under) ?? 0)) ? r : b), null)
+    for (const r of valid) {
+      const hdp = num(r.hdp)!
+      const id = `${event.id}:tt:${side}:${hdp}`
+      push(
+        { id, type: 'team_total', name: `${team.shortName ?? team.name} Team Total`, line: hdp, isMainLine: r === best, sameGameParlayEligible: true },
+        [
+          makeSel(id, `tt:${side}:${hdp}|over`, `Over ${hdp}`, `${team.name} Over ${hdp} ${cfg.unit.toLowerCase()}`, r.over, 'over', hdp),
+          makeSel(id, `tt:${side}:${hdp}|under`, `Under ${hdp}`, `${team.name} Under ${hdp} ${cfg.unit.toLowerCase()}`, r.under, 'under', hdp),
+        ],
+      )
+    }
+  }
+
+  // 5. Both Teams To Score (soccer)
+  const btts = raw.find((m) => m.name === 'Both Teams To Score')
+  if (btts?.odds?.[0]) {
+    const row = btts.odds[0]
+    const id = `${event.id}:btts`
+    push(
+      { id, type: 'both_teams_to_score', name: 'Both Teams To Score', isMainLine: true, cashOutEligible: true, sameGameParlayEligible: true },
+      [
+        makeSel(id, 'btts|yes', 'Yes', `${event.name}: Both teams to score Yes`, row.yes, 'yes'),
+        makeSel(id, 'btts|no', 'No', `${event.name}: Both teams to score No`, row.no, 'no'),
+      ],
+    )
+  }
+
+  // 6. Player Props — group milestone ladders ("Player (Stat)" over-only) into one clean market per (player, stat)
+  const ladders = new Map<string, { player: string; stat: string; rows: { hdp: number; price: unknown }[] }>()
+  const ouSeen = new Set<string>()
+  const propsRaw = raw.find((m) => m.name === 'Player Props')
+  for (const row of propsRaw?.odds ?? []) {
+    const label = String(row.label ?? '').trim()
+    const match = /^(.+?)\s*\(([^()]+)\)$/.exec(label)
+    if (!match) continue
+    const player = match[1].trim()
+    const stat = match[2].trim()
+    const hdp = num(row.hdp)
+    if (!player || !stat) continue
+
+    const hasOver = toPrice(row.over) !== null
+    const hasUnder = toPrice(row.under) !== null
+    if (hasOver && hasUnder && hdp != null) {
+      const id = `${event.id}:prop:${player}:${stat}:${hdp}`
+      if (ouSeen.has(id)) continue
+      ouSeen.add(id)
+      const key = `prop:${player}:${stat}:${hdp}`
+      push(
+        { id, type: 'player_prop', name: `${player} ${stat} ${hdp}`, line: hdp, player: { name: player }, stat, sameGameParlayEligible: true },
+        [
+          makeSel(id, `${key}|over`, `Over ${hdp}`, `${player} Over ${hdp} ${stat}`, row.over, 'over', hdp),
+          makeSel(id, `${key}|under`, `Under ${hdp}`, `${player} Under ${hdp} ${stat}`, row.under, 'under', hdp),
+        ],
+      )
+    } else if (hasOver && hdp != null) {
+      const lk = `${player}|${stat}`
+      const grp = ladders.get(lk) ?? { player, stat, rows: [] }
+      if (!grp.rows.some((r) => r.hdp === hdp)) grp.rows.push({ hdp, price: row.over })
+      ladders.set(lk, grp)
+    } else if (toPrice(row.yes) !== null || hasOver) {
+      const pVal = toPrice(row.yes) !== null ? row.yes : row.over
+      const id = `${event.id}:prop:${player}:${stat}:yes`
+      if (ouSeen.has(id)) continue
+      ouSeen.add(id)
+      push(
+        { id, type: 'player_prop', name: `${player} ${stat}`, player: { name: player }, stat, sameGameParlayEligible: true },
+        [makeSel(id, `prop:${player}:${stat}|yes`, stat, `${player} ${stat}`, pVal, 'yes')],
+      )
+    }
+  }
+
+  for (const grp of ladders.values()) {
+    grp.rows.sort((a, b) => a.hdp - b.hdp)
+    const id = `${event.id}:prop:${grp.player}:${grp.stat}`
+    push(
+      { id, type: 'player_prop', name: `${grp.player} ${grp.stat}`, player: { name: grp.player }, stat: grp.stat, sameGameParlayEligible: true },
+      grp.rows.map((r) => {
+        const pill = milestoneDisplay(r.hdp)
+        return makeSel(id, `prop:${grp.player}:${grp.stat}:${r.hdp}|over`, pill, `${grp.player} ${pill} ${grp.stat}`, r.price, 'over', r.hdp)
+      }),
+    )
+  }
+
+  // 7. Standalone player prop markets (e.g. NHL Anytime Goalscorer, To Score 2+ Goals, Player First Rebound)
+  for (const m of raw) {
+    if (!STANDALONE_PLAYER_MARKETS.has(m.name)) continue
+    for (const row of m.odds ?? []) {
+      const player = String(row.label ?? '').trim()
+      const pVal = toPrice(row.over) !== null ? row.over : toPrice(row.yes) !== null ? row.yes : null
+      if (!player || pVal == null) continue
+      const id = `${event.id}:prop:${player}:${m.name}`
+      if (ouSeen.has(id)) continue
+      ouSeen.add(id)
+      const short = m.name === 'Anytime Goalscorer' ? 'Anytime' : m.name
+      push(
+        { id, type: 'player_prop', name: `${player} ${m.name}`, player: { name: player }, stat: m.name, sameGameParlayEligible: true },
+        [makeSel(id, `prop:${player}:${m.name}|yes`, short, `${player} ${m.name}`, pVal, 'yes')],
+      )
+    }
+  }
+
+  const order: MarketType[] = ['moneyline', 'result_1x2', 'spread', 'total', 'team_total', 'both_teams_to_score', 'player_prop']
+  return markets
+    .map((m) => (m.type === 'player_prop' ? { ...m, isMainLine: undefined } : m))
+    .sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || (a.type === 'player_prop' ? a.name.localeCompare(b.name) : (a.line ?? 0) - (b.line ?? 0)))
+}
+
+export class OddsApiIoOdds implements OddsProvider {
+  readonly name = 'odds-api-io'
+  readonly priceRegion: string
+  readonly capabilities = {
+    sports: SPORT_CFGS.map((c) => c.sport),
+    inPlayPrices: false,
+    playerProps: true,
+    alternateLines: true,
+    sameGameParlayPricing: false,
+    teaserPricing: false,
+    futures: false,
+    priceHistory: false,
+    racing: false,
+  }
+
+  private cache = new Map<string, { at: number; ttl: number; data: unknown }>()
+  private eventsById = new Map<string, ApiEvent>()
+  private oddsCache = new Map<string, { at: number; event: ApiEvent }>()
+  private pendingBatch = new Map<string, { resolve: (e: ApiEvent | null) => void; reject: (err: unknown) => void }[]>()
+  private batchTimer: ReturnType<typeof setTimeout> | null = null
+
+  constructor(
+    private apiKey: string,
+    private bookmaker = 'bet365 NJ',
+    private fetcher: typeof fetch = fetch,
+    priceRegion?: string,
+  ) {
+    this.priceRegion = priceRegion || bookmaker
+  }
+
+  private async request<T>(path: string, params: Record<string, string>, ttlMs: number): Promise<T> {
+    if (!this.apiKey) throw new Bet365Error('UPSTREAM_UNAVAILABLE', 'The Odds-API.io key is not set up on this server (ODDS_API_KEY).')
+    const key = `${path}?${new URLSearchParams(params).toString()}`
+    const hit = this.cache.get(key)
+    if (hit && Date.now() - hit.at < hit.ttl) return hit.data as T
+    const u = new URL(`${API_BASE}/${path}`)
+    u.search = new URLSearchParams({ ...params, apiKey: this.apiKey }).toString()
+    let res: Response
+    try {
+      res = await this.fetcher(u.toString(), { headers: { accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(10_000) })
+    } catch (e) {
+      throw new Bet365Error('UPSTREAM_UNAVAILABLE', `Odds-API.io did not answer (${(e as Error).message}).`)
+    }
+    if (!res.ok) {
+      const detail = res.status === 401 || res.status === 403 ? 'authentication or bookmaker access failed' : res.status === 429 ? 'rate limit reached' : `HTTP ${res.status}`
+      throw new Bet365Error('UPSTREAM_UNAVAILABLE', `Odds-API.io returned ${detail}.`)
+    }
+    const data = (await res.json()) as T
+    this.cache.set(key, { at: Date.now(), ttl: ttlMs, data })
+    return data
+  }
+
+  private async fetchEvents(params: Record<string, string>, ttlMs: number): Promise<ApiEvent[]> {
+    const rows = await this.request<ApiEvent[]>('events', { bookmaker: this.bookmaker, ...params }, ttlMs)
+    const list = Array.isArray(rows) ? rows : []
+    for (const e of list) this.eventsById.set(String(e.id), e)
+    return list
+  }
+
+  private async fetchOddsBatch(ids: string[]): Promise<Map<string, ApiEvent>> {
+    const out = new Map<string, ApiEvent>()
+    const missing: string[] = []
+    const now = Date.now()
+    for (const id of ids) {
+      const hit = this.oddsCache.get(id)
+      if (hit && now - hit.at < ODDS_TTL_MS) out.set(id, hit.event)
+      else missing.push(id)
+    }
+    for (let i = 0; i < missing.length; i += BATCH_MAX) {
+      const chunk = missing.slice(i, i + BATCH_MAX)
+      if (chunk.length === 1) {
+        const single = await this.request<ApiEvent>('odds', { eventId: chunk[0], bookmakers: this.bookmaker }, ODDS_TTL_MS)
+        if (single && single.id != null) {
+          const sid = String(single.id)
+          this.oddsCache.set(sid, { at: Date.now(), event: single })
+          this.eventsById.set(sid, single)
+          out.set(sid, single)
+        }
+      } else {
+        const multi = await this.request<ApiEvent[]>('odds/multi', { eventIds: chunk.join(','), bookmakers: this.bookmaker }, ODDS_TTL_MS)
+        for (const item of Array.isArray(multi) ? multi : []) {
+          if (item && item.id != null) {
+            const sid = String(item.id)
+            this.oddsCache.set(sid, { at: Date.now(), event: item })
+            this.eventsById.set(sid, item)
+            out.set(sid, item)
+          }
+        }
+      }
+    }
+    return out
+  }
+
+  /** Coalesce concurrent getMarkets calls in the same tick into one /v3/odds/multi request. */
+  private getEventWithOdds(eventId: string): Promise<ApiEvent | null> {
+    const hit = this.oddsCache.get(eventId)
+    if (hit && Date.now() - hit.at < ODDS_TTL_MS) return Promise.resolve(hit.event)
+    return new Promise((resolve, reject) => {
+      const waiters = this.pendingBatch.get(eventId) ?? []
+      waiters.push({ resolve, reject })
+      this.pendingBatch.set(eventId, waiters)
+      if (!this.batchTimer) {
+        this.batchTimer = setTimeout(() => {
+          const batch = this.pendingBatch
+          this.pendingBatch = new Map()
+          this.batchTimer = null
+          const ids = [...batch.keys()]
+          this.fetchOddsBatch(ids).then(
+            (map) => {
+              for (const [id, list] of batch) {
+                const ev = map.get(id) ?? null
+                for (const w of list) w.resolve(ev)
+              }
+            },
+            (err) => {
+              for (const list of batch.values()) for (const w of list) w.reject(err)
+            },
+          )
+        }, 15)
+      }
+    })
+  }
+
+  private leagueTargetFor(q: EventQuery): { apiSport: string; league?: string }[] {
+    if (q.league) {
+      const l = norm(q.league)
+      for (const [re, target] of LEAGUE_HINTS) if (re.test(l)) return [target]
+    }
+    if (q.sport) {
+      const cfg = BY_SPORT.get(q.sport)
+      if (!cfg) return []
+      if (q.status === 'in_play' || !cfg.defaultLeagues.length) return [{ apiSport: cfg.apiSport }]
+      return cfg.defaultLeagues.map((league) => ({ apiSport: cfg.apiSport, league }))
+    }
+    if (q.status === 'in_play') {
+      return [
+        { apiSport: 'basketball' },
+        { apiSport: 'ice-hockey' },
+        { apiSport: 'american-football' },
+        { apiSport: 'football' },
+        { apiSport: 'tennis' },
+      ]
+    }
+    return CORE_SLATES
+  }
+
+  async searchEvents(q: EventQuery): Promise<Event[]> {
+    const statuses: ('pending' | 'live')[] = q.status === 'in_play' ? ['live'] : q.status === 'all' ? ['live', 'pending'] : ['pending', 'live']
+    const targets = this.leagueTargetFor(q)
+    const calls: Promise<ApiEvent[]>[] = []
+    for (const t of targets) {
+      for (const st of statuses) {
+        // For general upcoming slates, keep live lookups focused on league-less live or matching league
+        const params: Record<string, string> = { sport: t.apiSport, status: st, limit: st === 'live' ? '30' : '40' }
+        if (t.league) params.league = t.league
+        calls.push(this.fetchEvents(params, st === 'live' ? LIVE_TTL_MS : EVENTS_TTL_MS))
+      }
+    }
+    const settled = await Promise.allSettled(calls)
+    const ok = settled.filter((r): r is PromiseFulfilledResult<ApiEvent[]> => r.status === 'fulfilled').flatMap((r) => r.value)
+    if (!ok.length && settled.length && settled.every((r) => r.status === 'rejected')) throw settled[0].reason
+
+    const dedup = new Map<string, ApiEvent>()
+    for (const e of ok) dedup.set(String(e.id), e)
+
+    const filter = (rows: ApiEvent[]) => {
+      const from = q.from ? Date.parse(q.from) : -Infinity
+      const to = q.to ? Date.parse(q.to) : Infinity
+      return rows
+        .map(toCanonicalEvent)
+        .filter((e) => !q.sport || e.sport === q.sport)
+        .filter((e) => !q.league || norm(e.league.name).includes(norm(q.league)) || norm(e.league.id).includes(norm(q.league)))
+        .filter((e) => !q.text || teamMatches(q.text, e.home.name) || teamMatches(q.text, e.away.name) || norm(e.name).includes(norm(q.text)))
+        .filter((e) => (q.status === 'in_play' ? e.status === 'in_play' : q.status === 'all' ? true : e.status === 'pre_match' || e.status === 'in_play'))
+        .filter((e) => Date.parse(e.startsAt) >= from && Date.parse(e.startsAt) <= to)
+        .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))
+    }
+
+    let matches = filter([...dedup.values()])
+
+    // If a specific team/league query didn't match the default major leagues (e.g., college hoops, MLS, La Liga), widen to whole sport(s)
+    if (!matches.length && (q.text || q.league) && q.status !== 'in_play') {
+      const widenSports = q.sport
+        ? [BY_SPORT.get(q.sport)?.apiSport].filter((s): s is string => !!s)
+        : ['basketball', 'american-football', 'ice-hockey', 'football']
+      const extra = await Promise.allSettled(widenSports.map((apiSport) => this.fetchEvents({ sport: apiSport, status: 'pending', limit: '80' }, EVENTS_TTL_MS)))
+      for (const r of extra) if (r.status === 'fulfilled') for (const e of r.value) dedup.set(String(e.id), e)
+      matches = filter([...dedup.values()])
+    }
+
+    return matches.slice(0, q.limit ?? 25)
+  }
+
+  async getEvent(eventId: string): Promise<Event | null> {
+    const cached = this.eventsById.get(eventId)
+    if (cached) return toCanonicalEvent(cached)
+    const fetched = await this.getEventWithOdds(eventId).catch(() => null)
+    return fetched ? toCanonicalEvent(fetched) : null
+  }
+
+  async getMarkets(eventId: string, q: { types?: MarketType[]; includeAlternates?: boolean } = {}): Promise<Market[]> {
+    const ev = await this.getEventWithOdds(eventId)
+    if (!ev) return []
+    const raw = ev.bookmakers?.[this.bookmaker]
+    let markets = buildOddsApiMarkets(ev, raw)
+    if (!q.includeAlternates) markets = markets.filter((m) => m.isMainLine !== false)
+    if (q.types?.length) markets = markets.filter((m) => q.types!.includes(m.type))
+    return markets
+  }
+
+  async resolveSelections(selectionIds: string[]): Promise<Map<string, ResolvedSelection>> {
+    const out = new Map<string, ResolvedSelection>()
+    const byEvent = new Map<string, string[]>()
+    for (const id of selectionIds) {
+      const eventId = id.split('|')[0]
+      if (!eventId) continue
+      byEvent.set(eventId, [...(byEvent.get(eventId) ?? []), id])
+    }
+    const events = await this.fetchOddsBatch([...byEvent.keys()])
+    for (const [eventId, ids] of byEvent) {
+      const apiEvent = events.get(eventId)
+      if (!apiEvent) continue
+      const event = toCanonicalEvent(apiEvent)
+      const markets = buildOddsApiMarkets(apiEvent, apiEvent.bookmakers?.[this.bookmaker])
+      for (const market of markets) {
+        for (const selection of market.selections) {
+          if (ids.includes(selection.id)) out.set(selection.id, { selection, market, event })
+        }
+      }
+    }
+    return out
+  }
+
+  async findPlayerProps(q: { player: string; team?: string; eventId?: string; stat?: string }): Promise<{ matches: PlayerPropsMatch[]; didYouMean: string[] }> {
+    let eventIds: string[]
+    if (q.eventId) {
+      eventIds = [q.eventId]
+    } else {
+      const evs = await this.searchEvents({ text: q.team, status: 'pre_match', limit: 20 })
+      eventIds = evs.filter((e) => e.status === 'pre_match').slice(0, 10).map((e) => e.id)
+    }
+    const fetched = await this.fetchOddsBatch(eventIds)
+    const pool = new Map<string, PlayerPropsMatch>()
+    for (const apiEvent of fetched.values()) {
+      const event = toCanonicalEvent(apiEvent)
+      for (const m of buildOddsApiMarkets(apiEvent, apiEvent.bookmakers?.[this.bookmaker])) {
+        if (m.type !== 'player_prop' || !m.player) continue
+        const key = `${m.player.name}|${event.id}`
+        const hit = pool.get(key) ?? { player: m.player.name, event, markets: [] }
+        hit.markets.push(m)
+        pool.set(key, hit)
+      }
+    }
+    const names = [...new Set([...pool.values()].map((p) => p.player))]
+    const { name, candidates } = matchName(q.player, names)
+    if (!name) return { matches: [], didYouMean: candidates }
+    const matches = [...pool.values()]
+      .filter((p) => p.player === name)
+      .map((p) => ({ ...p, markets: q.stat ? p.markets.filter((m) => norm(m.stat).includes(norm(q.stat))) : p.markets }))
+      .sort((a, b) => Date.parse(a.event.startsAt) - Date.parse(b.event.startsAt))
+    return { matches, didYouMean: [] }
+  }
+}

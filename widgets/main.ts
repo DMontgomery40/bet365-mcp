@@ -197,13 +197,45 @@ const VIEWS: Record<string, (d: Any, meta?: Any) => string> = {
     if (d.review) {
       const r = d.review
       const date = (iso: string) => new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })
-      const rows = (by: string) => (r.breakdown ?? []).filter((g: Any) => g.by === by).map((g: Any) => `<div class="line"><span>${esc(g.label)} · ${esc(g.bets)} bets</span><b>${money(g.net)}</b></div>`).join('')
+      const signed = (m?: Any) => (!m ? '' : m.minor > 0 ? `+${money(m)}` : money(m))
+      const tone = (minor?: number) => (typeof minor !== 'number' || minor === 0 ? '' : minor > 0 ? ' pos' : ' neg')
+      const rows = (by: string) => {
+        const list = (r.breakdown ?? []).filter((g: Any) => g.by === by)
+        const maxAbs = Math.max(1, ...list.map((g: Any) => Math.abs(g.net?.minor ?? 0)))
+        return list
+          .map((g: Any) => {
+            const minor = g.net?.minor ?? 0
+            const pct = Math.max(4, Math.round((Math.abs(minor) / maxAbs) * 100))
+            return `<div class="bar-row"><div class="line"><span>${esc(g.label)} <em>· ${esc(g.bets)} bets (${esc(g.won)}W-${esc(g.lost)}L)</em></span><b class="${tone(minor).trim()}">${signed(g.net)}</b></div><div class="bar-track"><i class="bar-fill${tone(minor)}" style="width:${pct}%"></i></div></div>`
+          })
+          .join('')
+      }
       if (!r.bets) return header('Betting review', `${esc(date(r.from))} to ${esc(date(r.to))}`) + '<p>No settled bets in this period.</p>'
+      const roiPct = r.staked?.minor > 0 ? (r.net.minor / r.staked.minor) * 100 : null
+      const roi = roiPct == null ? '—' : `${roiPct > 0 ? '+' : ''}${roiPct.toFixed(1)}%`
+      const decided = (r.won ?? 0) + (r.lost ?? 0)
+      const winRate = decided > 0 ? `${Math.round((r.won / decided) * 100)}%` : '—'
+      const clv = r.closingPrice?.legs ? `${Math.round((r.closingPrice.better / r.closingPrice.legs) * 100)}%` : null
+      const thirdTile = clv
+        ? `<div><span>Beat close (CLV)</span><b>${esc(clv)}</b><small>${esc(r.closingPrice.better)}/${esc(r.closingPrice.legs)} legs</small></div>`
+        : r.averageStake
+          ? `<div><span>Avg stake</span><b>${money(r.averageStake)}</b></div>`
+          : `<div><span>Settled</span><b>${esc(r.bets)}</b></div>`
+      const timingRows = (r.breakdown ?? []).filter((g: Any) => g.by === 'timing')
+      const standouts = [
+        r.biggestWin ? `<div class="line"><div><div>Biggest win</div><div class="sub">${esc(r.biggestWin.description)}</div></div><b class="pos">${signed(r.biggestWin.net)}</b></div>` : '',
+        r.biggestLoss ? `<div class="line"><div><div>Biggest loss</div><div class="sub">${esc(r.biggestLoss.description)}</div></div><b class="neg">${signed(r.biggestLoss.net)}</b></div>` : '',
+        r.longestLosingRun != null ? `<div class="line"><span>Longest losing run</span><b>${esc(r.longestLosingRun)} bets</b></div>` : '',
+        r.averageStake && clv ? `<div class="line"><span>Average stake</span><b>${money(r.averageStake)}</b></div>` : '',
+      ].filter(Boolean).join('')
       return (
         header('Betting review', `${esc(date(r.from))} to ${esc(date(r.to))}`) +
-        `<div class="tiles"><div><span>Staked</span><b>${money(r.staked)}</b></div><div><span>Returned</span><b>${money(r.returned)}</b></div><div><span>Net result</span><b>${money(r.net)}</b></div></div>` +
-        `<div class="line"><span>${esc(r.bets)} settled bets</span><b>Won ${esc(r.won)} · Lost ${esc(r.lost)}</b></div>` +
+        `<div class="tiles"><div><span>Staked</span><b>${money(r.staked)}</b></div><div><span>Returned</span><b>${money(r.returned)}</b></div><div><span>Net result</span><b class="${tone(r.net?.minor).trim()}">${signed(r.net)}</b></div></div>` +
+        `<div class="tiles sub-tiles"><div><span>ROI</span><b class="${tone(r.net?.minor).trim()}">${esc(roi)}</b></div><div><span>Win rate</span><b>${esc(winRate)}</b><small>${esc(r.won)}W · ${esc(r.lost)}L</small></div>${thirdTile}</div>` +
+        `<div class="line"><span>${esc(r.bets)} settled bets</span><b>Won ${esc(r.won)} · Lost ${esc(r.lost)}${r.cashedOut ? ` · Cashed out ${esc(r.cashedOut)}` : ''}</b></div>` +
+        (standouts ? `<section class="market"><h3>Standouts &amp; variance</h3>${standouts}</section>` : '') +
         `<section class="market"><h3>By sport</h3>${rows('sport')}</section><section class="market"><h3>By bet type</h3>${rows('bet_type')}</section>` +
+        (timingRows.length > 1 ? `<section class="market"><h3>Pre-match vs in-play</h3>${rows('timing')}</section>` : '') +
         `<div class="links"><button data-open="${esc(r.saferGamblingUrl)}">Safer gambling tools</button></div>` +
         `<footer>Past bets only. Net result is returned minus staked.</footer>`
       )

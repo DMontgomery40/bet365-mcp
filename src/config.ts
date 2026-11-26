@@ -1,9 +1,11 @@
 // Development switches in one place. The internal providers, external token verification and
 // approval flow still require implementation before connection to bet365 services.
 //
-//   BET365_ODDS_PROVIDER      dev-feed | internal        where prices come from
-//   BET365_ACCOUNT_PROVIDER   sandbox  | internal        account, balance, bets, promos, limits, location
-//   ODDS_FEED_URL             base URL of the dev odds feed (dev-feed only)
+//   BET365_ODDS_PROVIDER      odds-api-io | dev-feed | internal   where prices come from
+//   BET365_ACCOUNT_PROVIDER   sandbox  | internal                 account, balance, bets, promos, limits, location
+//   ODDS_API_KEY              Odds-API.io v3 API key (aliases: ODDS_API_IO_KEY, UPDATED_ODDS_KEY); auto-enables odds-api-io when BET365_ODDS_PROVIDER is unset
+//   ODDS_API_BOOKMAKER        bookmaker name on Odds-API.io (default: "bet365 NJ")
+//   ODDS_FEED_URL             base URL of the legacy dev odds feed (dev-feed only)
 //   PUBLIC_BASE_URL           exact internal corporate dev origin
 //   MCP_ALLOWED_ORIGINS       hostnames of browser-based MCP clients allowed to call /mcp (see src/http/mcp.ts)
 //   AUTH_ISSUER               OAuth authorization server. Unset: the built-in development sign-in.
@@ -21,6 +23,7 @@
 //   KV_REST_API_URL / _TOKEN  approved Redis REST store for quotes, idempotency, rate limits and the sandbox
 //                             (required in production with real accounts; see configProblems)
 import { DevFeedOdds } from './providers/dev-feed/odds'
+import { OddsApiIoOdds } from './providers/odds-api-io/odds'
 import { resolveSigningSecret } from './auth/devSecret'
 import { InternalAccounts, InternalAlerts, InternalBetting, InternalLocation, InternalOdds, InternalPromotions, InternalSaferGambling } from './providers/internal'
 import { SandboxAccounts, SandboxBetting, SandboxLocation, SandboxPromotions, SandboxSaferGambling } from './providers/sandbox'
@@ -32,6 +35,7 @@ import { overridesProblem } from './jurisdiction'
 import type { AccountLinks, Providers } from './providers/types'
 
 const env = (name: string, fallback?: string) => process.env[name]?.trim() || fallback
+const oddsApiKey = () => env('ODDS_API_KEY') ?? env('ODDS_API_IO_KEY') ?? env('UPDATED_ODDS_KEY')
 
 /**
  * A stake cap from the environment, in major units of whichever currency the account holds (1000 is
@@ -58,6 +62,7 @@ function perMinute(name: string, fallback: string): number {
 
 export const config = {
   get oddsProvider() {
+    if (!process.env.BET365_ODDS_PROVIDER?.trim() && oddsApiKey()) return 'odds-api-io' as const
     return oddsProviderMode(process.env.BET365_ODDS_PROVIDER)
   },
   get accountProvider() {
@@ -160,7 +165,9 @@ export function configProblems(): string[] {
   // everything but odds (src/jurisdiction) and fails the health check, never just goes missing.
   const overrides = overridesProblem()
   if (overrides) problems.push(overrides)
-  // Only when the dev feed is what serves odds here (tests swap their own provider in).
+  // Only when the dev feed or direct Odds-API.io provider is what serves odds here (tests swap their own provider in).
+  if (config.oddsProvider === 'odds-api-io' && !oddsApiKey() && getProviders().odds instanceof OddsApiIoOdds)
+    problems.push('ODDS_API_KEY is not set and BET365_ODDS_PROVIDER is odds-api-io: every tool that needs odds answers that Odds-API.io is unavailable. See .env.example.')
   if (config.oddsProvider === 'dev-feed' && !env('ODDS_FEED_URL') && getProviders().odds instanceof DevFeedOdds)
     problems.push('ODDS_FEED_URL is not set and BET365_ODDS_PROVIDER is dev-feed: every tool that needs odds answers that the odds feed is unavailable. See .env.example.')
   if (config.usingDevAuth && config.accountProvider === 'internal')
@@ -217,7 +224,12 @@ export function getProviders(): Providers {
   if (providers) return providers
   // Without ODDS_FEED_URL the dev feed is still built, and says it is unavailable when asked for
   // odds, so the tools that need none (the calculators, harm support) keep working; health lists it.
-  const odds = config.oddsProvider === 'internal' ? new InternalOdds() : new DevFeedOdds(env('ODDS_FEED_URL') ?? '')
+  const odds =
+    config.oddsProvider === 'internal'
+      ? new InternalOdds()
+      : config.oddsProvider === 'odds-api-io'
+        ? new OddsApiIoOdds(oddsApiKey() ?? '', env('ODDS_API_BOOKMAKER', 'bet365 NJ')!, fetch, env('ODDS_FEED_LABEL'))
+        : new DevFeedOdds(env('ODDS_FEED_URL') ?? '')
   providers =
     config.accountProvider === 'internal'
       ? { odds, account: new InternalAccounts(), betting: new InternalBetting(), promotions: new InternalPromotions(), saferGambling: new InternalSaferGambling(), location: new InternalLocation(), alerts: new InternalAlerts() }

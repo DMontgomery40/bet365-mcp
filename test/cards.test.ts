@@ -149,3 +149,42 @@ test('when a host omits structuredContent, cards show the tool result text inste
   assert.doesNotMatch(held.root.innerHTML, /class="logo"/)
   assert.match(plain(held.root.innerHTML), /Raiders @ Broncos/)
 })
+
+test('the betting review card renders ROI, win rate, CLV, standouts and breakdowns', () => {
+  const c = card('bets')
+  c.render({
+    review: {
+      from: '2026-07-01T00:00:00Z',
+      to: '2026-11-24T23:59:59Z',
+      bets: 120,
+      staked: { minor: 100_000, currency: 'USD', display: '$1,000.00' },
+      returned: { minor: 108_400, currency: 'USD', display: '$1,084.00' },
+      net: { minor: 8_400, currency: 'USD', display: '$84.00' },
+      won: 58,
+      lost: 54,
+      void: 2,
+      cashedOut: 6,
+      averageStake: { minor: 833, currency: 'USD', display: '$8.33' },
+      closingPrice: { legs: 140, better: 84, worse: 56 },
+      biggestWin: { reference: 'H1001', description: 'Parlay: Broncos + Bills', net: { minor: 14_200, currency: 'USD', display: '$142.00' }, placedAt: '2026-10-12T18:00:00Z' },
+      biggestLoss: { reference: 'H1002', description: 'Single: Lakers -5.5', net: { minor: -5_000, currency: 'USD', display: '-$50.00' }, placedAt: '2026-11-01T20:00:00Z' },
+      longestLosingRun: 6,
+      breakdown: [
+        { by: 'sport', label: 'Soccer', bets: 55, staked: { minor: 50_000, display: '$500.00' }, returned: { minor: 56_000, display: '$560.00' }, net: { minor: 6_000, display: '$60.00' }, won: 29, lost: 24 },
+        { by: 'bet_type', label: 'Single', bets: 85, staked: { minor: 75_000, display: '$750.00' }, returned: { minor: 84_000, display: '$840.00' }, net: { minor: 9_000, display: '$90.00' }, won: 47, lost: 35 },
+        { by: 'timing', label: 'Pre-match', bets: 102, staked: { minor: 85_000, display: '$850.00' }, returned: { minor: 94_000, display: '$940.00' }, net: { minor: 9_000, display: '$90.00' }, won: 50, lost: 45 },
+        { by: 'timing', label: 'In-play', bets: 18, staked: { minor: 15_000, display: '$150.00' }, returned: { minor: 14_400, display: '$144.00' }, net: { minor: -600, display: '-$6.00' }, won: 8, lost: 9 },
+      ],
+      saferGamblingUrl: 'https://www.bet365.com',
+    },
+  })
+  const text = plain(c.root.innerHTML)
+  assert.equal(title(c.root.innerHTML), 'Betting review')
+  assert.match(text, /\+8\.4%/)
+  assert.match(text, /52%/)
+  assert.match(text, /Beat close \(CLV\)\s*60%/)
+  assert.match(text, /84\/140 legs/)
+  assert.match(text, /Longest losing run\s*6 bets/)
+  assert.match(text, /Biggest win/)
+  assert.match(text, /Pre-match vs in-play/)
+})
