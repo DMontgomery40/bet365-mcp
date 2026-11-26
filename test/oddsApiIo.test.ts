@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { OddsApiIoOdds, buildOddsApiMarkets } from '../src/providers/odds-api-io/odds'
+import { OddsApiIoOdds, buildOddsApiMarkets, toCanonicalEvent } from '../src/providers/odds-api-io/odds'
 import { config, configProblems, getProviders, setProviders } from '../src/config'
 
 const future = new Date(Date.now() + 86_400_000).toISOString()
@@ -145,6 +145,19 @@ test('OddsApiIoOdds batches concurrent getMarkets into /v3/odds/multi and resolv
   const resolved = await cold.resolveSelections(['73697026|ml|home', '73697026|prop:Tyrese Maxey:Points:24.5|over'])
   assert.equal(resolved.get('73697026|ml|home')?.selection.price.decimal, 1.84)
   assert.equal(resolved.get('73697026|prop:Tyrese Maxey:Points:24.5|over')?.selection.name, '25+')
+})
+
+test('stale pending events from hours ago are treated as finished rather than stuck LIVE', () => {
+  const stale = toCanonicalEvent({
+    id: 71492556,
+    home: 'Los Angeles Rams',
+    away: 'Green Bay Packers',
+    date: new Date(Date.now() - 12 * 3600_000).toISOString(),
+    status: 'pending',
+    sport: { name: 'American Football', slug: 'american-football' },
+    league: { name: 'USA - NFL', slug: 'usa-nfl' },
+  })
+  assert.equal(stale.status, 'finished')
 })
 
 test('config auto-selects odds-api-io when ODDS_API_KEY is set and reports missing key when forced', () => {

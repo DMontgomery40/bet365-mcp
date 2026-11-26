@@ -128,7 +128,11 @@ function mapStatus(startsAt: string, raw?: string): EventStatus {
   if (s === 'settled' || s === 'finished' || s === 'ended' || s === 'final' || s === 'closed') return 'finished'
   if (s === 'live' || s === 'inplay' || s === 'in play' || s === 'in progress') return 'in_play'
   if (s === 'cancelled' || s === 'canceled' || s === 'postponed' || s === 'abandoned') return 'cancelled'
-  return Date.parse(startsAt) <= Date.now() ? 'in_play' : 'pre_match'
+  const start = Date.parse(startsAt)
+  if (!Number.isFinite(start)) return 'pre_match'
+  const elapsed = Date.now() - start
+  if (elapsed > 5 * 3600_000) return 'finished'
+  return elapsed >= 0 ? 'in_play' : 'pre_match'
 }
 
 export function toCanonicalEvent(e: ApiEvent): Event {
@@ -543,6 +547,7 @@ export class OddsApiIoOdds implements OddsProvider {
       for (const st of statuses) {
         // For general upcoming slates, keep live lookups focused on league-less live or matching league
         const params: Record<string, string> = { sport: t.apiSport, status: st, limit: st === 'live' ? '30' : '40' }
+        if (st === 'pending') params.from = new Date(Date.now() - 15 * 60_000).toISOString()
         if (t.league) params.league = t.league
         calls.push(this.fetchEvents(params, st === 'live' ? LIVE_TTL_MS : EVENTS_TTL_MS))
       }

@@ -1,0 +1,5 @@
+scratch
+.env*
+!.env.example
+*.tsbuildinfo
+platform-packages/*.zip
