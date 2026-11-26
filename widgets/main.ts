@@ -5,9 +5,9 @@
 // state sync, `ui/download-file` for CSV exports, `ui/open-link` for subtle bet365 deep links,
 // and `ui/message` for customer-sent chat prompts. Cards display, analyze, and link out; they
 // never place bets or take payment.
-import { callTool, connect, downloadTextFile, hostState, on, onHostChange, openLink, requestDisplayMode, sendMessage, updateModelContext } from './bridge'
-import { type Any, type OddsFmt, analyzeMarket, analyzePortfolio, betBeta, decOf, evPct, fmtMinor, fmtPrice, impliedProb, kellyFrac, toCsv } from './quant'
-import { equityCurveSvg, evKellyCurveSvg, lineLadderSvg, lineMoveSvg, parlayWaterfallSvg, probSplitBar } from './charts'
+import { callTool, connect, downloadTextFile, hostState, on, onHostChange, onTeardown, openLink, registerViewTool, requestDisplayMode, sendMessage, updateModelContext } from './bridge'
+import { type Any, type OddsFmt, analyzeMarket, analyzePortfolio, betBeta, decOf, evPct, fmtMinor, fmtPrice, impliedProb, kellyFrac, toCsv, varianceCone } from './quant'
+import { equityCurveSvg, evKellyCurveSvg, lineLadderSvg, lineMoveSvg, parlayWaterfallSvg, probSplitBar, riskRewardScatterSvg, varianceConeSvg } from './charts'
 
 const root = document.getElementById('root')!
 const kind = document.body.dataset.widget ?? 'event'
@@ -32,7 +32,7 @@ const ui = {
   slateSort: 'time' as 'time' | 'vig' | 'closest' | 'dog',
   slateMode: 'cards' as 'cards' | 'compare',
   // Event workbench state
-  eventTab: 'markets' as 'markets' | 'alts' | 'ev' | 'move',
+  eventTab: 'markets' as 'markets' | 'compare' | 'alts' | 'ev' | 'move',
   altType: 'spread' as 'spread' | 'total',
   altCache: {} as Record<string, { loading?: boolean; error?: string; markets?: Any[] }>,
   moveCache: {} as Record<string, { loading?: boolean; error?: string; points?: Any[]; summary?: string }>,
@@ -41,6 +41,12 @@ const ui = {
   evBankroll: 1000,
   evKellyMult: 0.5,
   moveSelId: '' as string,
+  cmpIds: [] as string[],
+  livePoll: false,
+  liveTickCount: 0,
+  livePrevDec: {} as Record<string, number>,
+  liveDeltas: {} as Record<string, 'up' | 'dn'>,
+  liveTicks: {} as Record<string, { at: string; price: Any }[]>,
   // Props state
   propStat: 'all' as string,
   // Slip simulator state
@@ -52,11 +58,13 @@ const ui = {
   reviewMonthIdx: undefined as number | undefined,
   reviewPeriod: '1y' as '30d' | '90d' | '1y',
   reviewLoading: false,
+  reviewStressZero: false,
   // My bets state
   betsFilter: 'all' as 'all' | 'open' | 'won' | 'lost',
   cashOuts: {} as Record<string, { loading?: boolean; offer?: Any; error?: string }>,
   // Transient status toast
   toast: '' as string,
+  streamingHint: '' as string,
 }
 
 const when = (e: Any) =>
@@ -113,7 +121,9 @@ function quantPill(s: Any, mq: ReturnType<typeof analyzeMarket>): string {
   if (p > 0) metaParts.push(`${(p * 100).toFixed(1)}%`)
   if (ui.fair && mq.complete && fairD > 1) metaParts.push(`Fair ${fmtPrice(fairD, oddsFormat)}`)
   else if (beta > 0) metaParts.push(`β ${beta.toFixed(2)}`)
-  return `<button class="pill q-pill${s.status !== 'open' ? ' off' : ''}" data-say="${esc(s.label)}" ${s.status !== 'open' ? 'disabled' : ''}><div class="pill-main"><span>${esc(s.name)}</span><b>${odds(s.price)}</b></div>${metaParts.length ? `<div class="pill-meta">${metaParts.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}</button>`
+  const delta = ui.liveDeltas[k]
+  const tickBadge = delta === 'up' ? ' <span class="tick-up" title="Shortened since last poll">▲</span>' : delta === 'dn' ? ' <span class="tick-dn" title="Drifted since last poll">▼</span>' : ''
+  return `<button class="pill q-pill${s.status !== 'open' ? ' off' : ''}" data-say="${esc(s.label)}" ${s.status !== 'open' ? 'disabled' : ''}><div class="pill-main"><span>${esc(s.name)}</span><b>${odds(s.price)}${tickBadge}</b></div>${metaParts.length ? `<div class="pill-meta">${metaParts.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}</button>`
 }
 
 function quantMarket(m: Any, showProbBar = true): string {
@@ -353,10 +363,15 @@ function eventWorkbench(d: Any): string {
   })()
 
   const backBtn = slateSnapshot ? `<button class="chip" data-act="back-slate">&larr; Slate</button>` : ''
+  const pollBtn =
+    ev.id && window.parent !== window
+      ? `<button class="chip${ui.livePoll ? ' on' : ''}" data-act="toggle-poll" title="Auto-refresh odds every 15s and record live ticks">${ui.livePoll ? '<i class="live-dot"></i>Live 15s' : 'Live 15s'}</button>`
+      : ''
   const rightControls =
     backBtn +
     fmtToggle() +
     `<button class="chip${ui.fair ? ' on' : ''}" data-act="toggle-fair" title="Compare bet365 odds to de-vigged fair odds">Fair</button>` +
+    pollBtn +
     (ev.id && window.parent !== window ? `<button class="chip icon-chip" data-act="refresh-event" title="Refresh live odds" aria-label="Refresh live odds">↻</button>` : '') +
     fsBtn()
 
@@ -364,6 +379,7 @@ function eventWorkbench(d: Any): string {
     `<div class="tabs" role="tablist">` +
     ([
       ['markets', 'Markets'],
+      ['compare', 'Compare'],
       ['alts', 'Alt Lines'],
       ['ev', 'EV & Kelly'],
       ['move', 'Line Move'],
@@ -376,11 +392,63 @@ function eventWorkbench(d: Any): string {
   if (ui.eventTab === 'markets') {
     const summaryStrip =
       avgVig != null && mlQuant?.complete
-        ? `<div class="q-strip"><span>Avg main hold <b>${avgVig.toFixed(1)}%</b></span><span>${ui.fair ? 'Showing no-vig fair prices' : 'Showing implied % &amp; β volatility'}</span></div>`
+        ? `<div class="q-strip"><span>Avg main hold <b>${avgVig.toFixed(1)}%</b>${ui.liveTickCount ? ` · ${ui.liveTickCount} live polls` : ''}</span><span>${ui.fair ? 'Showing no-vig fair prices' : 'Showing implied % &amp; β volatility'}</span></div>`
         : ''
     tabBody =
       summaryStrip +
       `<div class="grid-fs">${mainMarkets.map((m) => quantMarket(m, true)).join('') || '<p class="sub">No main markets open.</p>'}</div>`
+  } else if (ui.eventTab === 'compare') {
+    if (allSels.length < 2) {
+      tabBody = '<p class="sub">Need at least two priced selections to compare.</p>'
+    } else {
+      const pickedIds = ui.cmpIds.filter((id) => allSels.some((x) => x.sel.id === id))
+      const pairIds = pickedIds.length >= 2 ? pickedIds.slice(0, 2) : pickedIds.length === 1 ? [pickedIds[0], allSels.find((x) => x.sel.id !== pickedIds[0])!.sel.id] : [allSels[0].sel.id, allSels[1].sel.id]
+      const scatterItems = allSels.slice(0, 12).map((x) => {
+        const d0 = decOf(x.sel.price)
+        const fp = x.mq.fairProb[x.sel.id ?? x.sel.name] ?? impliedProb(d0)
+        return {
+          id: x.sel.id,
+          name: x.sel.name,
+          probPct: fp * 100,
+          beta: betBeta(d0, fp),
+          priceText: fmtPrice(x.sel.price, oddsFormat),
+          vigPct: x.mq.vigPct,
+          picked: pairIds.includes(x.sel.id),
+        }
+      })
+      const cmpCards = pairIds
+        .map((id) => allSels.find((x) => x.sel.id === id)!)
+        .filter(Boolean)
+        .map((x) => {
+          const d0 = decOf(x.sel.price)
+          const fp = x.mq.fairProb[x.sel.id ?? x.sel.name] ?? impliedProb(d0)
+          const fairD = x.mq.fairDecimal[x.sel.id ?? x.sel.name] ?? 1 / fp
+          const beta = betBeta(d0, fp)
+          const swing100 = Math.round(Math.sqrt(fp * (1 - fp)) * d0 * 100)
+          const edge2Kelly = kellyFrac(d0, Math.min(0.98, fp + 0.02)) * 50 // half-Kelly % at +2% edge
+          return (
+            `<div class="cmp-card picked">` +
+            `<h4><span>${esc(x.sel.name)}</span><b class="pos">${odds(x.sel.price)}</b></h4>` +
+            `<div class="line"><span>Market</span><b>${esc(x.mkt.name)}</b></div>` +
+            `<div class="line"><span>No-vig fair</span><b>${esc(fmtPrice(fairD, oddsFormat))} (${(fp * 100).toFixed(1)}%)</b></div>` +
+            `<div class="line"><span>Market vig</span><b>${x.mq.complete ? `${x.mq.vigPct.toFixed(1)}%` : '—'}</b></div>` +
+            `<div class="line"><span>Bet Beta (β)</span><b>${beta.toFixed(2)}×</b></div>` +
+            `<div class="line"><span>1σ swing / $100</span><b>±$${swing100}</b></div>` +
+            `<div class="line"><span>½-Kelly @ +2% edge</span><b>${edge2Kelly.toFixed(2)}%</b></div>` +
+            `<div class="links"><button class="chip" data-say="${esc(x.sel.label)}">Add to slip</button><button class="chip" data-act="open-ev" data-sel="${esc(x.sel.id)}">EV Lab</button></div>` +
+            `</div>`
+          )
+        })
+        .join('')
+      const chips =
+        `<div class="chip-row scroll-x">` +
+        allSels
+          .slice(0, 10)
+          .map((x) => `<button class="chip${pairIds.includes(x.sel.id) ? ' on' : ''}" data-act="cmp-pick" data-sel="${esc(x.sel.id)}">${esc(x.sel.name)} <b>${odds(x.sel.price)}</b></button>`)
+          .join('') +
+        `</div>`
+      tabBody = chips + riskRewardScatterSvg(scatterItems) + `<div class="cmp-grid">${cmpCards}</div>`
+    }
   } else if (ui.eventTab === 'alts') {
     const cacheKey = `${ev.id}:${ui.altType}`
     const cached = ui.altCache[cacheKey]
@@ -477,6 +545,7 @@ function eventWorkbench(d: Any): string {
   } else if (ui.eventTab === 'move') {
     const active = allSels.find((x) => x.sel.id === ui.moveSelId) ?? allSels[0]
     const cached = active ? ui.moveCache[active.sel.id] : undefined
+    const sessionTicks = active ? ui.liveTicks[active.sel.id] ?? [] : []
     const selPicker =
       `<div class="chip-row scroll-x">` +
       allSels
@@ -491,12 +560,21 @@ function eventWorkbench(d: Any): string {
       tabBody = '<p class="sub">No priced selections available.</p>'
     } else if (cached?.loading) {
       tabBody = selPicker + '<p class="sub">Loading price history…</p>'
-    } else if (cached?.error) {
-      tabBody = selPicker + `<p class="notice">${esc(cached.error)}</p>`
-    } else if (cached?.points?.length) {
+    } else if (cached?.points?.length && cached.points.length >= 2) {
       tabBody = selPicker + lineMoveSvg(cached.points, oddsFormat) + `<p class="sub">${esc(cached.summary ?? '')}</p>`
+    } else if (sessionTicks.length >= 2) {
+      tabBody =
+        selPicker +
+        lineMoveSvg(sessionTicks, oddsFormat) +
+        `<p class="sub">Live in-session tape (${sessionTicks.length} readings captured via 15s polling).</p>`
+    } else if (cached?.error) {
+      tabBody =
+        selPicker +
+        `<p class="notice">${esc(cached.error)} ${!ui.livePoll && window.parent !== window ? 'Turn on Live 15s polling above to record real-time price ticks in this card.' : ''}</p>`
     } else {
-      tabBody = selPicker + `<p class="notice">${esc(cached?.summary || 'No tick history recorded by this feed yet for this selection.')}</p>`
+      tabBody =
+        selPicker +
+        `<p class="notice">${esc(cached?.summary || 'No tick history recorded yet.')} ${!ui.livePoll && window.parent !== window ? 'Enable Live 15s polling above to build a real-time movement chart.' : ''}</p>`
     }
   }
 
@@ -634,6 +712,7 @@ function slipView(d: Any): string {
 // ── Betting Review Quant Terminal & My Bets (`bets`) ────────────────────────────────────────────
 const REVIEW_DIMS: [string, string][] = [
   ['core', 'Overview'],
+  ['risk', 'Sim / Risk'],
   ['sport', 'Sport'],
   ['market', 'Market'],
   ['bet_type', 'Bet Type'],
@@ -714,7 +793,7 @@ function bettingReviewView(r: Any): string {
   const presentDims = new Set((r.breakdown ?? []).map((g: Any) => g.by))
   const dimTabs =
     `<div class="chip-row scroll-x">` +
-    REVIEW_DIMS.filter(([k]) => k === 'core' || presentDims.has(k))
+    REVIEW_DIMS.filter(([k]) => k === 'core' || k === 'risk' || presentDims.has(k))
       .map(([k, lbl]) => `<button class="chip${ui.reviewDim === k ? ' on' : ''}" data-filter="${k}">${lbl}</button>`)
       .join('') +
     `</div>`
@@ -730,7 +809,24 @@ function bettingReviewView(r: Any): string {
     .join('')
 
   let breakdownBody = ''
-  if (ui.reviewDim === 'core') {
+  if (ui.reviewDim === 'risk') {
+    const unitMinor = r.averageStake?.minor ?? Math.max(100, Math.round((r.staked?.minor ?? 1000) / Math.max(1, r.bets)))
+    const cone = varianceCone(pq.beta, unitMinor, pq.roiPct, 100, ui.reviewStressZero)
+    breakdownBody =
+      `<section class="market"><div class="m-head"><h3>100-bet variance &amp; drawdown model</h3>` +
+      `<div class="seg-group">` +
+      `<button class="seg-btn${!ui.reviewStressZero ? ' on' : ''}" data-act="risk-emp">Empirical ROI</button>` +
+      `<button class="seg-btn${ui.reviewStressZero ? ' on' : ''}" data-act="risk-zero">0% Stress Test</button>` +
+      `</div></div>` +
+      `<div class="tiles q-tiles">` +
+      `<div><span>P(Profit / 100 bets)</span><b class="${cone.probProfitPct >= 50 ? 'pos' : 'neg'}">${cone.probProfitPct.toFixed(1)}%</b><small>Drift ${(cone.driftUnits * 100).toFixed(1)}%/bet</small></div>` +
+      `<div><span>P(10u Drawdown)</span><b class="${cone.probDd10uPct >= 50 ? 'neg' : ''}">${cone.probDd10uPct.toFixed(1)}%</b><small>Barrier ${esc(fmtMinor(unitMinor * 10, sampleDisp))}</small></div>` +
+      `<div><span>Per-Bet Volatility</span><b>${cone.sigmaUnits.toFixed(2)}u</b><small>From Portfolio β ${pq.beta.toFixed(2)}×</small></div>` +
+      `</div>` +
+      varianceConeSvg(cone, sampleDisp) +
+      `<p class="sub">Descriptive variance cone from your historical Portfolio β and unit size. Not a prediction or staking recommendation.</p>` +
+      `</section>`
+  } else if (ui.reviewDim === 'core') {
     breakdownBody =
       (standouts ? `<section class="market"><h3>Standouts &amp; variance</h3>${standouts}</section>` : '') +
       `<section class="market"><h3>By sport</h3>${renderRows('sport')}</section>` +
@@ -956,6 +1052,8 @@ function paint() {
 function render(data: Any | undefined, isError?: boolean, meta?: Any, result?: Any) {
   if (meta?.[FORMAT_KEY]) oddsFormat = meta[FORMAT_KEY] as OddsFmt
   if (meta?.[SITE_KEY]) siteUrl = String(meta[SITE_KEY])
+  ui.streamingHint = ''
+  if (kind === 'event' && data?.markets) recordTicks(data.markets, false)
   currentView = { kind, data, isError, meta, result }
   paint()
   if (kind === 'receipt' && data && STILL_OPEN.includes(data.status) && data.quote?.quoteId && !data.demo) watchApproval(data.quote.quoteId)
@@ -963,6 +1061,75 @@ function render(data: Any | undefined, isError?: boolean, meta?: Any, result?: A
 
 const STILL_OPEN = ['pending_approval', 'unresolved', 'pending_acceptance']
 let approvalTimer: ReturnType<typeof setInterval> | undefined
+let livePollTimer: ReturnType<typeof setInterval> | undefined
+
+/** Records selection prices into an in-session tick tape and marks ▲ (shortened) / ▼ (drifted) deltas. */
+function recordTicks(markets: Any[], diffAgainstPrev: boolean) {
+  const now = new Date().toISOString()
+  for (const m of markets ?? []) {
+    for (const s of m.selections ?? []) {
+      const k = s.id ?? s.name
+      const d = decOf(s.price)
+      if (!k || d <= 1) continue
+      const prev = ui.livePrevDec[k]
+      if (diffAgainstPrev && prev && Math.abs(d - prev) > 1e-4) ui.liveDeltas[k] = d < prev ? 'up' : 'dn'
+      ui.livePrevDec[k] = d
+      const arr = ui.liveTicks[k] ?? []
+      if (!arr.length || Math.abs(decOf(arr[arr.length - 1].price) - d) > 1e-4 || diffAgainstPrev) {
+        arr.push({ at: now, price: s.price })
+        if (arr.length > 40) arr.shift()
+        ui.liveTicks[k] = arr
+      }
+    }
+  }
+}
+
+function stopLivePolling() {
+  clearInterval(livePollTimer)
+  livePollTimer = undefined
+  ui.livePoll = false
+}
+
+async function refreshEventOnce(silent = false): Promise<boolean> {
+  const eventId = currentView.data?.event?.id
+  if (!eventId || window.parent === window) return false
+  try {
+    const r = await callTool('get_event_markets', { eventId })
+    if (r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY] as OddsFmt
+    if (!r.isError && r.structuredContent?.event) {
+      recordTicks(r.structuredContent.markets ?? [], true)
+      ui.liveTickCount++
+      currentView = { kind: 'event', data: r.structuredContent, isError: false, meta: r._meta, result: r }
+      if (!silent) flashToast('Live odds refreshed')
+      else paint()
+      return true
+    }
+  } catch {
+    if (!silent) flashToast('Could not refresh odds')
+  }
+  return false
+}
+
+function startLivePolling() {
+  if (window.parent === window || !currentView.data?.event?.id) return
+  stopLivePolling()
+  ui.livePoll = true
+  let polls = 0
+  paint()
+  livePollTimer = setInterval(async () => {
+    if (++polls > 20 || currentView.kind !== 'event') {
+      stopLivePolling()
+      paint()
+      return
+    }
+    await refreshEventOnce(true)
+  }, 15_000)
+}
+
+onTeardown(() => {
+  clearInterval(approvalTimer)
+  stopLivePolling()
+})
 function watchApproval(quoteId: string) {
   if (window.parent === window) return
   clearInterval(approvalTimer)
@@ -1122,23 +1289,35 @@ root.addEventListener('click', (e) => {
     return paint()
   }
   if (ds.act === 'back-slate' && slateSnapshot) {
+    stopLivePolling()
     currentView = { kind: 'events', ...slateSnapshot }
     slateSnapshot = null
     return paint()
   }
-  if (ds.act === 'refresh-event' && currentView.data?.event?.id) {
-    const eventId = currentView.data.event.id
-    void callTool('get_event_markets', { eventId }).then(
-      (r) => {
-        if (r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY] as OddsFmt
-        if (!r.isError && r.structuredContent?.event) {
-          currentView = { kind: 'event', data: r.structuredContent, isError: false, meta: r._meta, result: r }
-          flashToast('Live odds refreshed')
-        }
-      },
-      () => flashToast('Could not refresh odds'),
-    )
-    return
+  if (ds.act === 'toggle-poll') {
+    if (ui.livePoll) {
+      stopLivePolling()
+      return paint()
+    }
+    return startLivePolling()
+  }
+  if (ds.act === 'refresh-event' && currentView.data?.event?.id) return void refreshEventOnce(false)
+  if (ds.act === 'cmp-pick' && ds.sel && currentView.kind === 'event') {
+    const id = ds.sel
+    const rest = ui.cmpIds.filter((x) => x !== id)
+    ui.cmpIds = [id, ...rest].slice(0, 2)
+    updateModelContext(`Customer selected ${id} in the bet365 head-to-head quant comparator.`)
+    return paint()
+  }
+  if (ds.act === 'open-ev' && ds.sel && currentView.kind === 'event') {
+    ui.evSelId = ds.sel
+    ui.evProbPct = null
+    ui.eventTab = 'ev'
+    return paint()
+  }
+  if (ds.act === 'risk-emp' || ds.act === 'risk-zero') {
+    ui.reviewStressZero = ds.act === 'risk-zero'
+    return paint()
   }
   if (ds.act === 'alt-spread' || ds.act === 'alt-total') {
     ui.altType = ds.act === 'alt-spread' ? 'spread' : 'total'
@@ -1249,10 +1428,221 @@ onHostChange(() => {
   if (currentView.data !== undefined) paint()
 })
 
+// ── Bidirectional View-Registered App Tools (Host -> View `tools/list` & `tools/call`) ──────────
+// Lets Claude and MCP Apps v2.1 hosts steer the ALREADY-OPEN quant workbench in place instead of
+// mounting duplicate cards. All view tools are read-only UI/analytics mutations; none place bets.
+function findEventSelections(): { sel: Any; mkt: Any; mq: ReturnType<typeof analyzeMarket> }[] {
+  const out: { sel: Any; mkt: Any; mq: ReturnType<typeof analyzeMarket> }[] = []
+  for (const m of (currentView.data?.markets ?? []).filter((x: Any) => x.isMainLine !== false)) {
+    const mq = analyzeMarket(m)
+    for (const s of m.selections ?? []) if (decOf(s.price) > 1) out.push({ sel: s, mkt: m, mq })
+  }
+  return out
+}
+
+function matchSel(sels: ReturnType<typeof findEventSelections>, query?: string) {
+  if (!query) return sels[0]
+  const q = query.toLowerCase()
+  return (
+    sels.find((x) => String(x.sel.id).toLowerCase() === q) ??
+    sels.find((x) => String(x.sel.name).toLowerCase().includes(q) || String(x.sel.label).toLowerCase().includes(q)) ??
+    sels[0]
+  )
+}
+
+const VIEW_READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+
+registerViewTool(
+  {
+    name: 'set_card_view',
+    title: 'Update open bet365 card view',
+    description: 'Steers the open bet365 card in place: switch tab, odds format, no-vig fair toggle, slate mode/sort/filter, or fullscreen.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        oddsFormat: { type: 'string', enum: ['american', 'decimal', 'fractional'] },
+        fair: { type: 'boolean', description: 'Show multiplicative no-vig fair odds alongside book prices' },
+        tab: { type: 'string', enum: ['markets', 'compare', 'alts', 'ev', 'move'] },
+        mode: { type: 'string', enum: ['cards', 'compare'], description: 'Events slate layout' },
+        sort: { type: 'string', enum: ['time', 'vig', 'closest', 'dog', 'net', 'roi', 'bets'] },
+        filter: { type: 'string' },
+        displayMode: { type: 'string', enum: ['inline', 'fullscreen'] },
+      },
+    },
+    annotations: VIEW_READ,
+  },
+  async (args) => {
+    if (args.oddsFormat) oddsFormat = args.oddsFormat as OddsFmt
+    if (typeof args.fair === 'boolean') ui.fair = args.fair
+    if (args.tab && currentView.kind === 'event') ui.eventTab = args.tab
+    if (args.mode && currentView.kind === 'events') ui.slateMode = args.mode
+    if (args.sort) {
+      if (currentView.kind === 'events') ui.slateSort = args.sort
+      else if (currentView.kind === 'bets') ui.reviewSort = args.sort
+    }
+    if (args.filter) {
+      if (currentView.kind === 'events') ui.slateFilter = args.filter
+      else if (currentView.kind === 'props') ui.propStat = args.filter
+      else if (currentView.kind === 'bets' && currentView.data?.review) ui.reviewDim = args.filter
+      else if (currentView.kind === 'bets') ui.betsFilter = args.filter
+    }
+    if (args.displayMode) await requestDisplayMode(args.displayMode)
+    paint()
+    return { content: [{ type: 'text', text: `Updated open ${currentView.kind} card (format=${oddsFormat}, fair=${ui.fair}, tab=${ui.eventTab}, mode=${ui.slateMode}).` }] }
+  },
+)
+
+registerViewTool(
+  {
+    name: 'simulate_ev_kelly',
+    title: 'Run EV and Kelly simulation in open card',
+    description: 'Opens the EV & Kelly Lab on a selection in the active event card and computes EV %, edge bps, fractional Kelly stake, and Bet Beta.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        selection: { type: 'string', description: 'Selection id or team/outcome name' },
+        fairProbPct: { type: 'number', minimum: 3, maximum: 97, description: 'Estimated true win probability (percent)' },
+        kellyFraction: { type: 'number', enum: [0.25, 0.5, 1] },
+        bankroll: { type: 'number', minimum: 10 },
+      },
+    },
+    annotations: VIEW_READ,
+  },
+  (args) => {
+    const sels = findEventSelections()
+    const hit = matchSel(sels, args.selection)
+    if (!hit) return { isError: true, content: [{ type: 'text', text: 'No priced event selections loaded in this card.' }] }
+    const dec = decOf(hit.sel.price)
+    const fairP = hit.mq.fairProb[hit.sel.id ?? hit.sel.name] ?? impliedProb(dec)
+    ui.eventTab = 'ev'
+    ui.evSelId = hit.sel.id
+    if (args.fairProbPct != null) ui.evProbPct = Number(args.fairProbPct)
+    else ui.evProbPct = Math.round(fairP * 1000) / 10
+    if (args.kellyFraction != null) ui.evKellyMult = Number(args.kellyFraction)
+    if (args.bankroll != null) ui.evBankroll = Number(args.bankroll)
+    paint()
+    const userP = (ui.evProbPct ?? fairP * 100) / 100
+    const ev = evPct(dec, userP)
+    const edgeBps = Math.round((userP - fairP) * 10000)
+    const stakePct = kellyFrac(dec, userP) * ui.evKellyMult * 100
+    const stakeAmt = (ui.evBankroll * stakePct) / 100
+    const beta = betBeta(dec, userP)
+    return {
+      content: [
+        {
+          type: 'text',
+          text: `${hit.sel.name} @ ${fmtPrice(hit.sel.price, oddsFormat)} (no-vig fair ${(fairP * 100).toFixed(1)}%, BE ${(impliedProb(dec) * 100).toFixed(1)}%): at ${(userP * 100).toFixed(1)}% win prob -> EV ${ev >= 0 ? '+' : ''}${ev.toFixed(1)}% (${edgeBps >= 0 ? '+' : ''}${edgeBps} bps), ${ui.evKellyMult}× Kelly = $${stakeAmt.toFixed(2)} (${stakePct.toFixed(2)}% of $${ui.evBankroll}), Bet Beta ${beta.toFixed(2)}×.`,
+        },
+      ],
+    }
+  },
+)
+
+registerViewTool(
+  {
+    name: 'compare_selections',
+    title: 'Compare two selections head-to-head',
+    description: 'Opens the cross-market Risk vs Reward scatter plot and locks two selections into a side-by-side quant comparison.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        selectionA: { type: 'string', description: 'First selection id or name' },
+        selectionB: { type: 'string', description: 'Second selection id or name' },
+      },
+    },
+    annotations: VIEW_READ,
+  },
+  (args) => {
+    const sels = findEventSelections()
+    if (sels.length < 2) return { isError: true, content: [{ type: 'text', text: 'Need at least two priced selections in the active event card.' }] }
+    const a = matchSel(sels, args.selectionA)
+    const b = args.selectionB ? matchSel(sels.filter((x) => x.sel.id !== a.sel.id), args.selectionB) : sels.find((x) => x.sel.id !== a.sel.id)!
+    ui.eventTab = 'compare'
+    ui.cmpIds = [a.sel.id, b.sel.id]
+    paint()
+    const line = (x: typeof a) => {
+      const d = decOf(x.sel.price)
+      const fp = x.mq.fairProb[x.sel.id ?? x.sel.name] ?? impliedProb(d)
+      return `${x.sel.name} (${fmtPrice(x.sel.price, oddsFormat)}, fair ${(fp * 100).toFixed(1)}%, vig ${x.mq.vigPct.toFixed(1)}%, β ${betBeta(d, fp).toFixed(2)}×)`
+    }
+    return { content: [{ type: 'text', text: `Comparing ${line(a)} vs ${line(b)}.` }] }
+  },
+)
+
+registerViewTool(
+  {
+    name: 'inspect_portfolio_dimension',
+    title: 'Inspect betting review dimension or risk cone',
+    description: 'Switches the open Betting Review card to a breakdown dimension (or 100-bet variance cone), sorts rows, or selects a month on the equity curve.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dimension: { type: 'string', enum: ['core', 'risk', 'sport', 'market', 'bet_type', 'odds', 'stake', 'month', 'timing'] },
+        sort: { type: 'string', enum: ['net', 'roi', 'bets'] },
+        monthIndex: { type: 'integer', minimum: 0 },
+        stressZero: { type: 'boolean', description: 'When dimension is risk, run 0% break-even stress test instead of empirical ROI' },
+      },
+    },
+    annotations: VIEW_READ,
+  },
+  (args) => {
+    const r = currentView.data?.review
+    if (!r) return { isError: true, content: [{ type: 'text', text: 'No betting review loaded in this card.' }] }
+    if (args.dimension) ui.reviewDim = args.dimension
+    if (args.sort) ui.reviewSort = args.sort
+    if (typeof args.monthIndex === 'number') ui.reviewMonthIdx = args.monthIndex
+    if (typeof args.stressZero === 'boolean') ui.reviewStressZero = args.stressZero
+    paint()
+    const pq = analyzePortfolio(r)
+    const unitMinor = r.averageStake?.minor ?? Math.max(100, Math.round((r.staked?.minor ?? 1000) / Math.max(1, r.bets)))
+    const cone = varianceCone(pq.beta, unitMinor, pq.roiPct, 100, ui.reviewStressZero)
+    return {
+      content: [
+        {
+          type: 'text',
+          text: `Review view=${ui.reviewDim}: Portfolio β=${pq.beta.toFixed(2)}× (${pq.betaLabel}), Sharpe=${pq.sharpe != null ? pq.sharpe.toFixed(2) : 'n/a'}, Z=${pq.zScore != null ? `${pq.zScore.toFixed(2)}σ` : 'n/a'}, 100-bet P(profit)=${cone.probProfitPct.toFixed(1)}%, P(10u DD)=${cone.probDd10uPct.toFixed(1)}%.`,
+        },
+      ],
+    }
+  },
+)
+
+registerViewTool(
+  {
+    name: 'toggle_live_polling',
+    title: 'Toggle live 15s odds polling',
+    description: 'Starts or stops live 15-second odds polling inside the open event card, recording price movement ticks.',
+    inputSchema: { type: 'object', properties: { enabled: { type: 'boolean' } }, required: ['enabled'] },
+    annotations: VIEW_READ,
+  },
+  (args) => {
+    if (currentView.kind !== 'event' || !currentView.data?.event?.id) return { isError: true, content: [{ type: 'text', text: 'Live polling requires an open event card.' }] }
+    if (args.enabled) startLivePolling()
+    else {
+      stopLivePolling()
+      paint()
+    }
+    return { content: [{ type: 'text', text: `Live 15s polling ${args.enabled ? 'enabled' : 'stopped'} for ${currentView.data.event.name}.` }] }
+  },
+)
+
+// Streaming partial tool arguments preview (fires while the model streams tool input JSON before tool-result arrives).
+function showStreaming(params?: Any) {
+  if (currentView.data !== undefined) return
+  const a = (params?.arguments ?? {}) as Any
+  const target = a.teamName || a.playerName || a.leagueName || a.team || a.player || a.query || a.sport || ''
+  if (!target) return
+  ui.streamingHint = String(target)
+  const msg = `Loading ${esc(ui.streamingHint)}…`
+  root.innerHTML = kind === 'sports' ? `<p class="sub">${msg}</p>` : header('bet365', msg)
+}
+on('ui/notifications/tool-input-partial', showStreaming)
+on('ui/notifications/tool-input', showStreaming)
+
 // Register `tool-result` before calling `connect()` so the host's first notification is never missed.
 on('ui/notifications/tool-result', (r: Any) => render(r?.structuredContent, r?.isError, r?._meta, r))
 root.innerHTML = kind === 'sports' ? '<p class="sub">Loading…</p>' : header('bet365', 'Loading…')
-if (window.parent !== window) void connect({ name: 'bet365', version: '0.2.0' }).catch(() => {})
+if (window.parent !== window) void connect({ name: 'bet365', version: '0.3.0' }).catch(() => {})
 
 ;(window as unknown as { bet365Render?: typeof render }).bet365Render = (data, isError, meta, result) =>
   meta === undefined && data && typeof data === 'object' && 'structuredContent' in data ? render(data.structuredContent, isError, data._meta, data) : render(data, isError, meta, result)

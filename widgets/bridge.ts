@@ -1,13 +1,32 @@
-// Hand-written MCP Apps (`io.modelcontextprotocol/ui`, spec 2026-01-26 + draft) bridge:
+// Hand-written MCP Apps (`io.modelcontextprotocol/ui`, spec 2026-01-26 + draft v2.1) bridge:
 // JSON-RPC 2.0 over `window.parent.postMessage` between the sandboxed card iframe ("View") and
-// the host. Supports theme/variable sync, display modes (`inline`/`fullscreen`), model-context
-// updates (`ui/update-model-context`), file downloads (`ui/download-file`), host-proxied tool
-// calls (`tools/call`), external links (`ui/open-link`), and chat messages (`ui/message`).
+// the host. Supports:
+// - Theme/style/displayMode/safe-area sync (`ui/initialize`, `ui/notifications/host-context-changed`)
+// - Display mode requests (`ui/request-display-mode`: `inline` / `fullscreen`)
+// - Bidirectional View-registered App Tools (Host -> View `tools/list`, `tools/call`,
+//   and View -> Host `notifications/tools/list_changed`)
+// - Streaming partial tool inputs (`ui/notifications/tool-input-partial`, `ui/notifications/tool-input`)
+// - Live model context sync (`ui/update-model-context`)
+// - Host-mediated file exports (`ui/download-file`)
+// - Proxied server tool calls (`tools/call`), external links (`ui/open-link`), chat prompts (`ui/message`)
+// - Clean resource teardown hooks (`ui/resource-teardown`)
 type Json = Record<string, any>
 const PROTOCOL = '2026-01-26'
 let nextId = 1
 const pending = new Map<number, { resolve: (v: any) => void; reject: (e: any) => void }>()
 const handlers = new Map<string, (params: any) => any>()
+const teardownHooks = new Set<() => void>()
+
+export interface ViewToolDef {
+  name: string
+  title?: string
+  description: string
+  inputSchema: Json
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean }
+}
+type ViewToolHandler = (args: Json) => Promise<Json> | Json
+const viewTools = new Map<string, { def: ViewToolDef; handler: ViewToolHandler }>()
+let initialized = false
 
 export interface HostState {
   theme?: string
@@ -39,6 +58,10 @@ export const onHostChange = (fn: (s: HostState) => void) => {
   contextListeners.add(fn)
   return () => contextListeners.delete(fn)
 }
+export const onTeardown = (fn: () => void) => {
+  teardownHooks.add(fn)
+  return () => teardownHooks.delete(fn)
+}
 
 const send = (msg: Json) => window.parent.postMessage({ jsonrpc: '2.0', ...msg }, '*')
 
@@ -52,6 +75,20 @@ export function request<T = Json>(method: string, params: Json = {}): Promise<T>
 }
 export const notify = (method: string, params: Json = {}) => send({ method, params })
 export const on = (method: string, fn: (params: any) => any) => handlers.set(method, fn)
+
+/**
+ * Registers a live view-side MCP App Tool callable by the host/assistant (Host -> View `tools/call`),
+ * letting the AI inspect or steer the open widget in place without mounting a duplicate card.
+ */
+export function registerViewTool(def: ViewToolDef, handler: ViewToolHandler) {
+  viewTools.set(def.name, { def, handler })
+  if (initialized && window.parent !== window) notify('notifications/tools/list_changed')
+}
+
+export function clearViewTools() {
+  viewTools.clear()
+  if (initialized && window.parent !== window) notify('notifications/tools/list_changed')
+}
 
 window.addEventListener('message', async (e) => {
   if (e.source !== window.parent) return
@@ -67,7 +104,11 @@ window.addEventListener('message', async (e) => {
   const fn = handlers.get(m.method)
   if (m.id != null) {
     try {
-      send({ id: m.id, result: (await fn?.(m.params)) ?? {} })
+      if (!fn) {
+        send({ id: m.id, error: { code: -32601, message: `Method not found: ${m.method}` } })
+        return
+      }
+      send({ id: m.id, result: (await fn(m.params)) ?? {} })
     } catch (err) {
       send({ id: m.id, error: { code: -32603, message: String(err) } })
     }
@@ -99,16 +140,39 @@ export function applyHostContext(ctx?: Json) {
 export const applyTheme = applyHostContext
 
 /**
- * Runs the MCP Apps handshake: declares `inline` + `fullscreen` display mode support, reads host
- * capabilities and context, applies theme/CSS vars, sends `ui/notifications/initialized`, and
- * starts ResizeObserver height notifications.
+ * Runs the MCP Apps handshake: declares `tools: { listChanged: true }` (when view tools are
+ * registered) and `availableDisplayModes: ['inline', 'fullscreen']`, reads host capabilities and
+ * context, sends `ui/notifications/initialized`, and starts ResizeObserver height notifications.
  */
 export async function connect(appInfo: { name: string; version: string }) {
   on('ui/notifications/host-context-changed', applyHostContext)
-  on('ui/resource-teardown', () => ({}))
+  on('ui/resource-teardown', () => {
+    for (const fn of teardownHooks) {
+      try {
+        fn()
+      } catch {
+        // Ignore teardown hook errors.
+      }
+    }
+    return {}
+  })
+  on('tools/list', () => ({ tools: [...viewTools.values()].map((t) => t.def) }))
+  on('tools/call', async (params: Json) => {
+    const entry = viewTools.get(String(params?.name ?? ''))
+    if (!entry) return { isError: true, content: [{ type: 'text', text: `Unknown view tool: ${params?.name}` }] }
+    try {
+      return await entry.handler(params?.arguments ?? {})
+    } catch (err) {
+      return { isError: true, content: [{ type: 'text', text: String(err) }] }
+    }
+  })
+
   const result = await request<Json>('ui/initialize', {
     appInfo,
-    appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
+    appCapabilities: {
+      ...(viewTools.size ? { tools: { listChanged: true } } : {}),
+      availableDisplayModes: ['inline', 'fullscreen'],
+    },
     protocolVersion: PROTOCOL,
   })
   const hc = result?.hostCapabilities as Json | undefined
@@ -121,6 +185,7 @@ export async function connect(appInfo: { name: string; version: string }) {
   }
   applyHostContext(result?.hostContext)
   notify('ui/notifications/initialized')
+  initialized = true
   new ResizeObserver(() => notify('ui/notifications/size-changed', { height: Math.ceil(document.documentElement.getBoundingClientRect().height) })).observe(document.body)
   return result
 }
@@ -149,6 +214,8 @@ export async function requestDisplayMode(mode: 'inline' | 'fullscreen'): Promise
 }
 
 let ctxTimer: ReturnType<typeof setTimeout> | undefined
+onTeardown(() => clearTimeout(ctxTimer))
+
 /** Silently syncs active widget state to the host's model context for the next user turn. */
 export function updateModelContext(text: string, structuredContent?: Json) {
   if (window.parent === window || !hostState.capabilities.updateModelContext) return
@@ -170,7 +237,7 @@ export async function downloadTextFile(filename: string, mimeType: string, text:
       })
       return 'downloaded'
     } catch {
-      // Fall through to clipboard/blob fallback
+      // Fall through to clipboard fallback
     }
   }
   try {

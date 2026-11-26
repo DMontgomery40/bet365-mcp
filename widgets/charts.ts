@@ -1,6 +1,6 @@
 // Pure inline SVG data visualizations for bet365 MCP Apps cards.
 // Zero external dependencies, CSP-clean (no remote URLs), adapts automatically to light/dark CSS vars.
-import { type Any, type OddsFmt, decOf, evPct, fmtMinor, fmtPrice, impliedProb, kellyFrac } from './quant'
+import { type Any, type OddsFmt, type VarianceCone, decOf, evPct, fmtMinor, fmtPrice, impliedProb, kellyFrac } from './quant'
 
 const esc = (v: unknown) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
@@ -251,6 +251,114 @@ export function parlayWaterfallSvg(legs: Any[]): string {
           `<div class="wf-row"><span class="wf-lbl">${s.idx}. ${esc(s.name)}</span><div class="wf-track"><i class="wf-fill" style="width:${Math.max(3, Math.round(s.cumProb))}%"></i></div><span class="wf-val">${s.cumProb.toFixed(1)}%</span></div>`,
       )
       .join('') +
+    `</div>`
+  )
+}
+
+/**
+ * SVG Cross-Market Risk vs Reward Scatter Plot: X = No-Vig Fair Win Probability (%),
+ * Y = Single-Bet Volatility Beta (β). Highlights selected comparison points.
+ */
+export function riskRewardScatterSvg(
+  items: { id: string; name: string; probPct: number; beta: number; priceText: string; vigPct: number; picked?: boolean }[],
+): string {
+  if (items.length < 2) return ''
+  const W = 540
+  const H = 160
+  const padL = 44
+  const padR = 18
+  const padT = 16
+  const padB = 26
+  const maxBeta = Math.max(2.2, ...items.map((x) => x.beta * 1.12))
+  const minX = Math.max(0, Math.min(...items.map((x) => x.probPct)) - 6)
+  const maxX = Math.min(100, Math.max(...items.map((x) => x.probPct)) + 6)
+  const xOf = (p: number) => padL + ((p - minX) / Math.max(10, maxX - minX)) * (W - padL - padR)
+  const yOf = (b: number) => padT + ((maxBeta - b) / Math.max(0.5, maxBeta)) * (H - padT - padB)
+  const yBase = yOf(1.0)
+  const xMid = xOf(50)
+
+  const dots = items
+    .map((it) => {
+      const cx = xOf(it.probPct)
+      const cy = yOf(it.beta)
+      const r = it.picked ? 6.5 : 4.5
+      const cls = it.picked ? 'svg-gold' : it.beta > 1.25 ? 'svg-neg' : 'svg-pos'
+      const anchor = cx > W - 90 ? 'end' : 'start'
+      const lx = anchor === 'end' ? cx - 8 : cx + 8
+      return (
+        `<g class="pt" data-act="cmp-pick" data-sel="${esc(it.id)}" role="button" tabindex="0">` +
+        `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" class="dot ${cls}"/>` +
+        `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="12" fill="transparent"/>` +
+        (it.picked ? `<text x="${lx.toFixed(1)}" y="${(cy + 3).toFixed(1)}" text-anchor="${anchor}" class="svg-lbl">${esc(it.name)} ${esc(it.priceText)}</text>` : '') +
+        `</g>`
+      )
+    })
+    .join('')
+
+  return (
+    `<div class="chart-box">` +
+    `<svg viewBox="0 0 ${W} ${H}" class="q-svg" role="img" aria-label="Cross-market win probability vs beta scatter plot">` +
+    `<line x1="${padL}" y1="${yBase.toFixed(1)}" x2="${W - padR}" y2="${yBase.toFixed(1)}" class="svg-ref"/>` +
+    (minX < 50 && maxX > 50 ? `<line x1="${xMid.toFixed(1)}" y1="${padT}" x2="${xMid.toFixed(1)}" y2="${H - padB}" class="svg-zero"/>` : '') +
+    `<text x="${padL - 6}" y="${padT + 4}" text-anchor="end" class="svg-lbl">${maxBeta.toFixed(1)}×</text>` +
+    `<text x="${padL - 6}" y="${yBase + 3}" text-anchor="end" class="svg-lbl">β 1.0</text>` +
+    `<text x="${padL - 6}" y="${H - padB}" text-anchor="end" class="svg-lbl">0×</text>` +
+    `<text x="${padL}" y="${H - 6}" text-anchor="start" class="svg-lbl">${Math.round(minX)}% dog</text>` +
+    (minX < 50 && maxX > 50 ? `<text x="${xMid.toFixed(1)}" y="${H - 6}" text-anchor="middle" class="svg-lbl">50%</text>` : '') +
+    `<text x="${W - padR}" y="${H - 6}" text-anchor="end" class="svg-lbl">${Math.round(maxX)}% fav</text>` +
+    dots +
+    `</svg>` +
+    `<div class="chart-cap"><span>Win Prob % vs Payoff Beta (β) &middot; Gold dashed = flat -110 (β 1.0×)</span><span>Tap any dot to compare head-to-head</span></div>` +
+    `</div>`
+  )
+}
+
+/** SVG Portfolio Variance Fan Chart (P10–P90 and P25–P75 outcome cones across next N bets). */
+export function varianceConeSvg(cone: VarianceCone, sampleDisplay: string): string {
+  const s = cone.steps
+  if (s.length < 2) return ''
+  const W = 540
+  const H = 148
+  const padL = 56
+  const padR = 14
+  const padT = 14
+  const padB = 24
+  const minV = Math.min(0, ...s.map((x) => x.p10))
+  const maxV = Math.max(0, ...s.map((x) => x.p90))
+  const span = Math.max(200, maxV - minV)
+  const lo = minV - span * 0.08
+  const hi = maxV + span * 0.08
+  const xOf = (n: number) => padL + (n / Math.max(1, cone.horizon)) * (W - padL - padR)
+  const yOf = (v: number) => padT + ((hi - v) / (hi - lo)) * (H - padT - padB)
+  const y0 = yOf(0)
+
+  const band = (upper: (x: (typeof s)[0]) => number, lower: (x: (typeof s)[0]) => number) =>
+    s.map((x, i) => `${i === 0 ? 'M' : 'L'}${xOf(x.n).toFixed(1)},${yOf(upper(x)).toFixed(1)}`).join(' ') +
+    ' ' +
+    [...s].reverse().map((x) => `L${xOf(x.n).toFixed(1)},${yOf(lower(x)).toFixed(1)}`).join(' ') +
+    ' Z'
+
+  const medD = s.map((x, i) => `${i === 0 ? 'M' : 'L'}${xOf(x.n).toFixed(1)},${yOf(x.p50).toFixed(1)}`).join(' ')
+  const last = s[s.length - 1]
+  const signed = (v: number) => `${v > 0 ? '+' : ''}${fmtMinor(v, sampleDisplay)}`
+  const cls = last.p50 >= 0 ? 'svg-pos' : 'svg-neg'
+
+  return (
+    `<div class="chart-box">` +
+    `<svg viewBox="0 0 ${W} ${H}" class="q-svg" role="img" aria-label="100-bet portfolio variance cone">` +
+    `<line x1="${padL}" y1="${y0.toFixed(1)}" x2="${W - padR}" y2="${y0.toFixed(1)}" class="svg-zero"/>` +
+    `<text x="${padL - 6}" y="${padT + 4}" text-anchor="end" class="svg-lbl">${esc(signed(maxV))}</text>` +
+    (minV < -100 && maxV > 100 ? `<text x="${padL - 6}" y="${y0 + 3}" text-anchor="end" class="svg-lbl">0</text>` : '') +
+    `<text x="${padL - 6}" y="${H - padB}" text-anchor="end" class="svg-lbl">${esc(signed(minV))}</text>` +
+    `<text x="${padL}" y="${H - 6}" text-anchor="start" class="svg-lbl">Now</text>` +
+    `<text x="${xOf(cone.horizon / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="svg-lbl">+${Math.round(cone.horizon / 2)} bets</text>` +
+    `<text x="${W - padR}" y="${H - 6}" text-anchor="end" class="svg-lbl">+${cone.horizon} bets</text>` +
+    `<path d="${band((x) => x.p90, (x) => x.p10)}" class="svg-cone-outer"/>` +
+    `<path d="${band((x) => x.p75, (x) => x.p25)}" class="svg-cone-inner"/>` +
+    `<path d="${medD}" class="svg-line ${cls}"/>` +
+    `<circle cx="${xOf(last.n).toFixed(1)}" cy="${yOf(last.p50).toFixed(1)}" r="4" class="dot ${cls}"/>` +
+    `</svg>` +
+    `<div class="chart-cap"><span>P10 / Median / P90: <b class="neg">${esc(signed(last.p10))}</b> / <b>${esc(signed(last.p50))}</b> / <b class="pos">${esc(signed(last.p90))}</b></span><span>Unit ${esc(fmtMinor(cone.unitMinor, sampleDisplay))} &middot; &sigma;=${cone.sigmaUnits.toFixed(2)}u/bet</span></div>` +
     `</div>`
   )
 }

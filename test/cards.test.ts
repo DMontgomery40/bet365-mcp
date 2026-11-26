@@ -24,11 +24,17 @@ function card(widget: string, host: Host = () => ({ result: {} })) {
   const timeouts: (() => void)[] = []
   const parent = {
     postMessage(msg: Any) {
+      if (msg.id != null && !msg.method) {
+        hostReplies.set(msg.id, msg)
+        return
+      }
       if (msg.id == null || !msg.method) return
       const answer = msg.method === 'ui/initialize' ? { result: {} } : host(msg.method, msg.params)
       if (answer) setImmediate(() => receive({ source: parent, data: { jsonrpc: '2.0', id: msg.id, ...answer } }))
     },
   }
+  const hostReplies = new Map<number, Any>()
+  let hostReqId = 9000
   const window: Any = { parent, addEventListener: (type: string, fn: (e: unknown) => void) => type === 'message' && (receive = fn) }
   let next = 1
   vm.runInNewContext(WIDGET_JS, {
@@ -57,6 +63,17 @@ function card(widget: string, host: Host = () => ({ result: {} })) {
       return true
     },
     expireRequests: () => timeouts.splice(0).forEach((fn) => fn()),
+    /** Sends a Host -> View JSON-RPC request (such as `tools/list`, `tools/call`, or `ui/resource-teardown`). */
+    async sendFromHost(method: string, params: Any = {}) {
+      const id = ++hostReqId
+      receive({ source: parent, data: { jsonrpc: '2.0', id, method, params } })
+      await settle()
+      return hostReplies.get(id)
+    },
+    /** Sends a Host -> View JSON-RPC notification (such as `ui/notifications/tool-input-partial`). */
+    notifyFromHost(method: string, params: Any = {}) {
+      receive({ source: parent, data: { jsonrpc: '2.0', method, params } })
+    },
     settle,
   }
 }
@@ -313,4 +330,94 @@ test('events slate compare mode and betting review equity curve & dimension tabs
   await rev.click({ filter: 'odds' })
   assert.match(plain(rev.root.innerHTML), /By Odds/)
   assert.match(plain(rev.root.innerHTML), /2\.00 up to 3\.00/)
+
+  // Sim / Risk variance cone tab
+  await rev.click({ filter: 'risk' })
+  assert.match(rev.root.innerHTML, /aria-label="100-bet portfolio variance cone"/)
+  assert.match(plain(rev.root.innerHTML), /P\(Profit \/ 100 bets\)/)
+  assert.match(plain(rev.root.innerHTML), /P\(10u Drawdown\)/)
+})
+
+test('bidirectional View-registered App Tools, streaming partial input, compare scatter, and live polling teardown work end-to-end', async () => {
+  let pollCalls = 0
+  const c = card('event', (method, params) => {
+    if (method === 'tools/call' && params.name === 'get_event_markets') {
+      pollCalls++
+      return {
+        result: {
+          structuredContent: {
+            event: { id: 'E1', name: 'Bears @ Lions', league: { name: 'NFL' }, status: 'in_play', startsAt: '2026-11-26T18:00:00Z' },
+            markets: [
+              {
+                id: 'E1:ml',
+                type: 'moneyline',
+                name: 'Money Line',
+                isMainLine: true,
+                status: 'open',
+                selections: [
+                  { id: 'E1|ml|away', name: 'Bears', label: 'Bears to win', price: { decimal: 1.95, american: '-105' }, status: 'open' },
+                  { id: 'E1|ml|home', name: 'Lions', label: 'Lions to win', price: { decimal: 1.9, american: '-111' }, status: 'open' },
+                ],
+              },
+            ],
+            priceRegion: 'bet365 NJ',
+          },
+        },
+      }
+    }
+    return { result: {} }
+  })
+  await c.settle()
+
+  // 1. Streaming partial tool input before tool-result arrives
+  c.notifyFromHost('ui/notifications/tool-input-partial', { arguments: { team: 'Lions' } })
+  assert.match(plain(c.root.innerHTML), /Loading Lions/)
+
+  // 2. Host discovers View-registered App Tools via Host -> View tools/list
+  const listed = await c.sendFromHost('tools/list')
+  const names = (listed?.result?.tools ?? []).map((t: Any) => t.name)
+  assert.ok(names.includes('set_card_view') && names.includes('simulate_ev_kelly') && names.includes('compare_selections') && names.includes('inspect_portfolio_dimension') && names.includes('toggle_live_polling'))
+
+  // Render initial event data
+  c.render(
+    {
+      event: { id: 'E1', name: 'Bears @ Lions', league: { name: 'NFL' }, status: 'in_play', startsAt: '2026-11-26T18:00:00Z' },
+      markets: [
+        {
+          id: 'E1:ml',
+          type: 'moneyline',
+          name: 'Money Line',
+          isMainLine: true,
+          status: 'open',
+          selections: [
+            { id: 'E1|ml|away', name: 'Bears', label: 'Bears to win', price: { decimal: 2.1, american: '+110' }, status: 'open' },
+            { id: 'E1|ml|home', name: 'Lions', label: 'Lions to win', price: { decimal: 1.8, american: '-125' }, status: 'open' },
+          ],
+        },
+      ],
+      priceRegion: 'bet365 NJ',
+    },
+    false,
+    { 'com.bet365/oddsFormat': 'american' },
+  )
+
+  // 3. Host invokes simulate_ev_kelly directly on the live card
+  const sim = await c.sendFromHost('tools/call', { name: 'simulate_ev_kelly', arguments: { selection: 'Bears', fairProbPct: 52, kellyFraction: 0.5, bankroll: 2000 } })
+  assert.match(sim?.result?.content?.[0]?.text ?? '', /EV \+9\.2%/)
+  assert.match(plain(c.root.innerHTML), /Your fair win probability\s+52\.0%/)
+
+  // 4. Host invokes compare_selections -> opens scatter plot & head-to-head cards
+  const cmp = await c.sendFromHost('tools/call', { name: 'compare_selections', arguments: { selectionA: 'Bears', selectionB: 'Lions' } })
+  assert.match(cmp?.result?.content?.[0]?.text ?? '', /Comparing Bears .* vs Lions/)
+  assert.match(c.root.innerHTML, /aria-label="Cross-market win probability vs beta scatter plot"/)
+
+  // 5. Host enables live 15s polling, tick detects price move (▲ shortened / ▼ drifted), teardown cleans up timer
+  await c.sendFromHost('tools/call', { name: 'set_card_view', arguments: { tab: 'markets' } })
+  await c.sendFromHost('tools/call', { name: 'toggle_live_polling', arguments: { enabled: true } })
+  assert.equal(await c.tick(), true)
+  assert.equal(pollCalls, 1)
+  assert.match(c.root.innerHTML, /tick-up/)
+  assert.match(c.root.innerHTML, /tick-dn/)
+  await c.sendFromHost('ui/resource-teardown')
+  assert.equal(await c.tick(), false, 'teardown clears live polling interval')
 })

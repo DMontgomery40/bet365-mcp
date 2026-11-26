@@ -268,6 +268,65 @@ export function fmtMinor(minor: number, sampleDisplay = '$0.00'): string {
   return `${minor < 0 ? '-' : ''}${sym}${abs}`
 }
 
+/** Standard normal CDF approximation (Abramowitz & Stegun 7.1.26, error < 1.5e-7). */
+export function normCdf(z: number): number {
+  const s = z < 0 ? -1 : 1
+  const x = Math.abs(z) / Math.SQRT2
+  const t = 1 / (1 + 0.3275911 * x)
+  const y = 1 - (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t) * Math.exp(-x * x)
+  return 0.5 * (1 + s * y)
+}
+
+export interface VarianceCone {
+  horizon: number
+  unitMinor: number
+  /** Per-bet drift in units (e.g. +0.025 for +2.5% ROI, clamped to realistic descriptive range). */
+  driftUnits: number
+  /** Per-bet standard deviation in units (beta * baseline -110 sigma). */
+  sigmaUnits: number
+  /** Probability of finishing positive over `horizon` bets at empirical drift & volatility. */
+  probProfitPct: number
+  /** Approximate probability of touching a 10-unit drawdown at any point over `horizon` bets. */
+  probDd10uPct: number
+  /** Step points (0..horizon) with P10, P25, P50, P75, P90 cumulative P&L in minor units. */
+  steps: { n: number; p10: number; p25: number; p50: number; p75: number; p90: number }[]
+}
+
+/**
+ * Analytical Gaussian / reflection-principle variance cone modeling future variance across `horizon`
+ * bets given empirical Portfolio Beta, unit size, and assumed drift (default empirical ROI clamped
+ * to [-8%, +8%], or 0% break-even stress test). Pure descriptive variance math.
+ */
+export function varianceCone(beta: number, unitMinor: number, roiPct: number | null, horizon = 100, stressZero = false): VarianceCone {
+  const sigma = Math.max(0.35, beta * BASELINE_SIGMA)
+  const drift = stressZero ? 0 : Math.max(-0.08, Math.min(0.08, (roiPct ?? 0) / 100))
+  const totalMean = horizon * drift
+  const totalSd = Math.sqrt(horizon) * sigma
+  const probProfitPct = normCdf(totalMean / Math.max(0.01, totalSd)) * 100
+  // Brownian motion max-drawdown tail approximation for barrier D = 10 units over T = horizon
+  const D = 10
+  const ddArg1 = (-D - totalMean) / Math.max(0.01, totalSd)
+  const ddArg2 = (-D + totalMean) / Math.max(0.01, totalSd)
+  const expTerm = Math.exp(Math.max(-40, Math.min(40, (-2 * drift * D) / (sigma * sigma))))
+  const probDd10uPct = Math.min(99.9, Math.max(0.1, (normCdf(ddArg1) + expTerm * normCdf(ddArg2)) * 100))
+
+  const checkpoints = [0, 10, 20, 35, 50, 75, 100].filter((n) => n <= horizon)
+  if (checkpoints[checkpoints.length - 1] !== horizon) checkpoints.push(horizon)
+  const steps = checkpoints.map((n) => {
+    const mu = n * drift * unitMinor
+    const sd = Math.sqrt(n) * sigma * unitMinor
+    return {
+      n,
+      p10: Math.round(mu - 1.2816 * sd),
+      p25: Math.round(mu - 0.6745 * sd),
+      p50: Math.round(mu),
+      p75: Math.round(mu + 0.6745 * sd),
+      p90: Math.round(mu + 1.2816 * sd),
+    }
+  })
+  return { horizon, unitMinor, driftUnits: drift, sigmaUnits: sigma, probProfitPct, probDd10uPct, steps }
+}
+
 /** RFC 4180 CSV encoder for one-click quant exports. */
 export function toCsv(headers: string[], rows: (string | number | null | undefined)[][]): string {
   const cell = (v: unknown) => {
