@@ -74,6 +74,8 @@ export interface OddsProvider {
   searchEvents(q: EventQuery): Promise<Event[]>
   getEvent(eventId: string): Promise<Event | null>
   getMarkets(eventId: string, q?: { types?: MarketType[]; includeAlternates?: boolean }): Promise<Market[]>
+  /** Optional fast check (e.g. from cached event odds) of whether player prop markets exist for an event. */
+  hasPlayerProps?(eventId: string): boolean | Promise<boolean>
   /** Current state of specific selections, for quoting and re-checking prices before placement. */
   resolveSelections(selectionIds: string[]): Promise<Map<string, ResolvedSelection>>
   findPlayerProps(q: { player: string; team?: string; eventId?: string; stat?: string }): Promise<{ matches: PlayerPropsMatch[]; didYouMean: string[] }>

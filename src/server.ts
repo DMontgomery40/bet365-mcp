@@ -192,7 +192,8 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
           const withheld = !!(result.structuredContent as Record<string, unknown> | undefined)?.pricesWithheld
           const heldSports = def.widget === 'sports' && !(result._meta as Record<string, unknown> | undefined)?.['com.bet365/card']
           const siteMeta = !withheld && !heldSports ? { 'com.bet365/siteUrl': bet365Links().account } : {}
-          return uri ? { ...result, _meta: { ...result._meta, [ODDS_FORMAT_META_KEY]: await oddsFormatFor(ctx), ...siteMeta } } : result
+          const eventMeta = def.widget === 'event' ? { 'com.bet365/priceHistory': ctx.providers.odds.capabilities.priceHistory } : {}
+          return uri ? { ...result, _meta: { ...result._meta, [ODDS_FORMAT_META_KEY]: await oddsFormatFor(ctx), ...siteMeta, ...eventMeta } } : result
         } catch (e) {
           // A tool handler can only produce HTTP 200 results; thrown exceptions become `isError: true`
           // tool results (https://ts.sdk.modelcontextprotocol.io/v2/servers/errors#choose-between-tool-error-and-protocol-error).

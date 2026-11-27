@@ -175,6 +175,9 @@ class RedisRestStore implements Store {
 let store: Store | null = null
 let warnedMemory = false
 
+const redisUrl = () => process.env.KV_REST_API_URL?.trim() || process.env.UPSTASH_REDIS_REST_URL?.trim()
+const redisToken = () => process.env.KV_REST_API_TOKEN?.trim() || process.env.UPSTASH_REDIS_REST_TOKEN?.trim()
+
 export function getStore(): Store {
   // Production on the in-memory store keeps working (a load balancer may be reading /api/health),
   // but says so once in the log. With real accounts /api/health also fails (see `configProblems`).
@@ -183,15 +186,14 @@ export function getStore(): Store {
     console.warn(`[bet365-mcp] ${MEMORY_STORE_WARNING}`)
   }
   if (store) return store
-  const url = process.env.KV_REST_API_URL
-  const token = process.env.KV_REST_API_TOKEN
+  const url = redisUrl()
+  const token = redisToken()
   store = url && token ? new RedisRestStore(url, token) : new MemoryStore()
   return store
 }
 
-// Redis only when both the URL and the token are set, as `getStore` decides.
-export const storeKind = () =>
-  process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN ? 'redis' : 'memory'
+// Redis only when both the URL and the token are set, as `getStore` decides (accepts Vercel KV or Upstash Redis REST env vars).
+export const storeKind = () => (redisUrl() && redisToken() ? 'redis' : 'memory')
 
 /** A production deployment with no shared store: everything above lives in one instance's memory. */
 export const memoryStoreInProduction = () => process.env.NODE_ENV === 'production' && storeKind() === 'memory'

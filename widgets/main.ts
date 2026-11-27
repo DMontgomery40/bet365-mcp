@@ -196,11 +196,12 @@ function sportsView(d: Any, meta?: Any): string {
     if (c && !player && own.length > 0) {
       topRight = fsBtn()
       const allSels = collectEventSelections(own)
+      const activeTab = ui.eventTab === 'move' ? 'markets' : ui.eventTab
       const tabContent =
-        ui.eventTab === 'markets'
+        activeTab === 'markets'
           ? own.map(simpleMarket).join('')
           : renderQuantTabBody(f.eventId, own, allSels)
-      body = game(f, mlBar) + eventTabsHtml() + tabContent
+      body = game(f, mlBar) + eventTabsHtml(false) + tabContent
     } else {
       body =
         game(f, mlBar) +
@@ -360,14 +361,14 @@ function collectEventSelections(markets: Any[]): { sel: Any; mkt: Any; mq: Retur
   return out
 }
 
-const eventTabsHtml = () =>
+const eventTabsHtml = (showMove = true) =>
   `<div class="tabs" role="tablist">` +
   ([
     ['markets', 'Markets'],
     ['compare', 'Compare'],
     ['alts', 'Alt Lines'],
     ['ev', 'EV & Kelly'],
-    ['move', 'Line Move'],
+    ...(showMove ? ([['move', 'Line Move']] as const) : []),
   ] as const)
     .map(([k, lbl]) => `<button class="tab${ui.eventTab === k ? ' on' : ''}" role="tab" aria-selected="${ui.eventTab === k}" data-tab="${k}">${lbl}</button>`)
     .join('') +
@@ -527,8 +528,16 @@ function renderQuantTabBody(
     if (cached?.loading) return selPicker + '<p class="sub">Loading price history…</p>'
     if (cached?.points?.length && cached.points.length >= 2) return selPicker + lineMoveSvg(cached.points, oddsFormat) + `<p class="sub">${esc(cached.summary ?? '')}</p>`
     if (sessionTicks.length >= 2) return selPicker + lineMoveSvg(sessionTicks, oddsFormat) + `<p class="sub">Live in-session tape (${sessionTicks.length} readings captured via 15s polling).</p>`
-    if (cached?.error) return selPicker + `<p class="notice">${esc(cached.error)} ${!ui.livePoll && window.parent !== window ? 'Turn on Live 15s polling above to record real-time price ticks in this card.' : ''}</p>`
-    return selPicker + `<p class="notice">${esc(cached?.summary || 'No tick history recorded yet.')} ${!ui.livePoll && window.parent !== window ? 'Enable Live 15s polling above to build a real-time movement chart.' : ''}</p>`
+    const canPoll = currentView.kind === 'event' && window.parent !== window
+    const pollCta = canPoll ? `<div class="links"><button class="chip${ui.livePoll ? ' on' : ''}" data-act="toggle-poll">${ui.livePoll ? 'Stop Live 15s polling' : 'Start Live 15s polling'}</button></div>` : ''
+    if (!hasPriceHistory()) {
+      const msg = ui.livePoll
+        ? `Live 15s polling is active (${sessionTicks.length} reading${sessionTicks.length === 1 ? '' : 's'} captured). A movement chart appears automatically on the next price tick.`
+        : 'Historical line ticks are not supplied by this live feed. Start Live 15s polling to capture real-time bet365 price movement in this card.'
+      return selPicker + `<p class="notice">${msg}</p>` + pollCta
+    }
+    if (cached?.error) return selPicker + `<p class="notice">${esc(cached.error)}</p>` + pollCta
+    return selPicker + `<p class="notice">${esc(cached?.summary || 'No tick history recorded yet.')}</p>` + pollCta
   }
   return ''
 }
@@ -566,7 +575,9 @@ function eventWorkbench(d: Any): string {
     (ui.toast ? `<p class="toast">${esc(ui.toast)}</p>` : '') +
     tabBody +
     // Preserve exact pre_match check + wording asserted by test/review.test.ts
-    (d.event?.status === 'pre_match' && d.event?.name ? `<div class="links"><button data-ask="Check the latest team news for ${esc(d.event.name)}">Check team news</button></div>` : '') +
+    (d.event?.name && (d.event?.status === 'pre_match' || d.playerPropsAvailable)
+      ? `<div class="links">${d.playerPropsAvailable ? `<button data-ask="Show player props for ${esc(d.event.name)}">Player props</button>` : ''}${d.event?.status === 'pre_match' ? `<button data-ask="Check the latest team news for ${esc(d.event.name)}">Check team news</button>` : ''}</div>`
+      : '') +
     pricesFoot(d)
   )
 }
@@ -581,13 +592,15 @@ function propsView(d: Any): string {
     )
 
   const allMarkets: Any[] = d.markets ?? []
+  const multiPlayer = new Set(allMarkets.map((m) => m.player?.name).filter(Boolean)).size > 1
   const stats = [...new Set(allMarkets.map((m) => m.stat ?? m.name).filter(Boolean))] as string[]
   const shown = ui.propStat === 'all' ? allMarkets : allMarkets.filter((m) => (m.stat ?? m.name) === ui.propStat)
 
-  // Build milestone tail probability curve if a stat has >=2 threshold selections or lines
+  // Build milestone tail probability curve for a single player's threshold ladder
   let curveHtml = ''
-  const targetMarket =
-    (ui.propStat !== 'all' ? shown : allMarkets).find((m) => (m.selections?.length ?? 0) >= 3 && m.selections.every((s: Any) => /\d/.test(s.name))) ?? null
+  const targetMarket = !multiPlayer
+    ? (ui.propStat !== 'all' ? shown : allMarkets).find((m) => (m.selections?.length ?? 0) >= 3 && m.selections.every((s: Any) => /\d/.test(s.name))) ?? null
+    : null
   if (targetMarket) {
     const pts = targetMarket.selections
       .map((s: Any) => {
@@ -597,7 +610,7 @@ function propsView(d: Any): string {
       })
       .filter(Boolean) as { line: number; label: string; probPct: number; priceText: string }[]
     if (pts.length >= 2) curveHtml = lineLadderSvg(pts, `${targetMarket.stat ?? targetMarket.name}: milestone implied probability`)
-  } else if (shown.length >= 2) {
+  } else if (!multiPlayer && shown.length >= 2) {
     // Check if multiple markets share one stat with distinct numeric lines (Over/Under ladders)
     const byStat = new Map<string, Any[]>()
     for (const m of shown) {
@@ -631,7 +644,7 @@ function propsView(d: Any): string {
     ) +
     statFilter +
     curveHtml +
-    `<div class="grid-fs">${shown.map((m: Any) => quantMarket({ ...m, name: (m.stat ?? m.name) + (m.line != null ? ` ${m.line}` : '') }, true)).join('')}</div>` +
+    `<div class="grid-fs">${shown.map((m: Any) => quantMarket({ ...m, name: multiPlayer ? m.name : (m.stat ?? m.name) + (m.line != null ? ` ${m.line}` : '') }, true)).join('')}</div>` +
     pricesFoot({ pricesWithheld: d.pricesWithheld, priceRegion: d.priceRegion })
   )
 }
@@ -1201,6 +1214,7 @@ const activeEventMarkets = (): Any[] => {
   return []
 }
 const isEventInteractive = () => currentView.kind === 'event' || (currentView.kind === 'sports' && !!currentView.data?.fixture && !!currentView.meta?.[CARD_KEY])
+const hasPriceHistory = () => currentView.meta?.['com.bet365/priceHistory'] !== false
 
 const showFailure = (r?: Any) => root.insertAdjacentHTML('afterbegin', `<p class="notice">${esc(r?._meta?.[ERROR_KEY]?.message || errorText(r) || 'That event could not be opened.')}</p>`)
 
@@ -1272,7 +1286,7 @@ root.addEventListener('click', (e) => {
     else if (ui.eventTab === 'move' && window.parent !== window) {
       const firstSel = activeEventMarkets()[0]?.selections?.[0]?.id
       const targetId = ui.moveSelId || firstSel
-      if (targetId && !ui.moveCache[targetId]) void loadMove(targetId)
+      if (targetId && hasPriceHistory() && !ui.moveCache[targetId]) void loadMove(targetId)
       else paint()
     } else paint()
     return
@@ -1332,7 +1346,11 @@ root.addEventListener('click', (e) => {
     ui.slipMult = Number(ds.val)
     return paint()
   }
-  if (ds.act === 'pick-move' && ds.sel) return void loadMove(ds.sel)
+  if (ds.act === 'pick-move' && ds.sel) {
+    ui.moveSelId = ds.sel
+    if (hasPriceHistory()) return void loadMove(ds.sel)
+    return paint()
+  }
   if (ds.act === 'check-co' && ds.sel) {
     const betId = ds.sel
     ui.cashOuts[betId] = { loading: true }

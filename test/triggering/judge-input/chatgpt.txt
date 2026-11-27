@@ -236,24 +236,24 @@ Tools:
  {
   "name": "get_player_props",
   "title": "Get player props",
-  "description": "A player's markets on bet365 for their next or live game, such as points, touchdowns or goalscorer, with odds.",
+  "description": "Player prop markets on bet365 for one player or an entire game (by player, team, or event id), such as touchdowns, points or goalscorer, with odds.",
   "inputSchema": {
    "$schema": "https://json-schema.org/draft/2020-12/schema",
    "type": "object",
    "properties": {
     "player": {
+     "description": "Player name, e.g. \"bo nix\" (misspellings matched); omit with team or eventId to list a game's props",
      "type": "string",
      "minLength": 2,
-     "maxLength": 80,
-     "description": "The player's name as the customer said it, e.g. \"bo nix\"; misspellings are matched"
+     "maxLength": 80
     },
     "team": {
-     "description": "The player's team, where players share a name",
+     "description": "Team name to narrow a player or list player props for that team's game",
      "type": "string",
      "maxLength": 100
     },
     "eventId": {
-     "description": "Only markets in this game: its event id",
+     "description": "Event id to narrow a player or list player props for that game",
      "type": "string",
      "maxLength": 200
     },
@@ -262,10 +262,7 @@ Tools:
      "type": "string",
      "maxLength": 60
     }
-   },
-   "required": [
-    "player"
-   ]
+   }
   }
  },
  {

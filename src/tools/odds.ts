@@ -8,7 +8,7 @@ import { Bet365Error } from '../canonical/errors'
 import { showPrice } from '../canonical/price'
 import { Availability, Event, Market, MarketType, type OddsFormat, type Price } from '../canonical/schemas'
 import { sportFromText } from '../canonical/sports'
-import { teamMatches } from '../lib/names'
+import { norm, teamMatches } from '../lib/names'
 import { timeZoneFor } from '../jurisdiction'
 import { PricesWithheld, priceAccess } from '../prices'
 import { defineTool, oddsFormatFor, ok, type ToolContext } from './define'
@@ -160,11 +160,14 @@ export const getEventMarkets = defineTool({
       : ''
     // Now and then, on hosts without cards, an offer to check the team news for this game (src/suggestions.ts).
     const suggestion = await teamNewsSuggestion(ctx, event)
+    const playerPropsAvailable =
+      odds.capabilities.playerProps &&
+      (odds.hasPlayerProps ? await odds.hasPlayerProps(event.id) : (event.marketCount ?? 0) > markets.length)
     return ok(
       {
         event: { ...event, kickoff: kickoff(event.startsAt, tz) },
         markets,
-        playerPropsAvailable: odds.capabilities.playerProps && (event.marketCount ?? 0) > markets.length,
+        playerPropsAvailable,
         otherEvents,
         priceRegion: odds.priceRegion,
         inPlayPrices: odds.capabilities.inPlayPrices,
@@ -176,16 +179,18 @@ export const getEventMarkets = defineTool({
   },
 })
 
+const GAME_PROPS_MAX = 24
+
 export const getPlayerProps = defineTool({
   name: 'get_player_props', group: 'Sports and odds',
   title: 'Get player props',
   guide: {
-    returns: "A player's markets on bet365 for their next or live game, such as points, touchdowns or goalscorer, with odds.",
+    returns: 'Player prop markets on bet365 for one player or an entire game (by player, team, or event id), such as touchdowns, points or goalscorer, with odds.',
   },
   input: z.object({
-    player: z.string().min(2).max(80).describe('The player\'s name as the customer said it, e.g. "bo nix"; misspellings are matched'),
-    team: z.string().max(100).optional().describe('The player\'s team, where players share a name'),
-    eventId: z.string().max(200).optional().describe('Only markets in this game: its event id'),
+    player: z.string().min(2).max(80).optional().describe('Player name, e.g. "bo nix" (misspellings matched); omit with team or eventId to list a game\'s props'),
+    team: z.string().max(100).optional().describe('Team name to narrow a player or list player props for that team\'s game'),
+    eventId: z.string().max(200).optional().describe('Event id to narrow a player or list player props for that game'),
     stat: z.string().max(60).optional().describe('Only markets on this stat, e.g. "passing yards", "touchdown", "points"'),
   }),
   output: z.object({
@@ -207,16 +212,49 @@ export const getPlayerProps = defineTool({
     const access = await priceAccess(ctx)
     const withheld = access.show ? {} : { pricesWithheld: access.withheld }
     const withheldLine = access.show ? '' : `\n${access.withheld.message}`
+    const tz = timeZoneFor(access.availability.jurisdiction)
+
+    // Game-wide player props lookup when `player` is omitted and `eventId` or `team` is given.
+    if (!args.player) {
+      if (!args.eventId && !args.team) throw new Bet365Error('NOT_FOUND', 'Give a player name, a team name, or an eventId.')
+      const { event } = await findEvent(ctx, { eventId: args.eventId, team: args.team })
+      if (!access.show)
+        return ok(
+          { player: event.name, event: { ...event, kickoff: kickoff(event.startsAt, tz) }, markets: [], didYouMean: [], priceRegion: odds.priceRegion, ...withheld },
+          `${event.name} (${kickoff(event.startsAt, tz)}) [${event.id}]${withheldLine}`,
+        )
+      let allProps = await odds.getMarkets(event.id, { types: ['player_prop'], includeAlternates: true })
+      if (args.stat) {
+        const needle = norm(args.stat)
+        allProps = allProps.filter((m) => norm(m.stat).includes(needle) || norm(m.name).includes(needle))
+      }
+      if (!allProps.length) {
+        const msg = `bet365 lists no${args.stat ? ` ${args.stat}` : ''} player props for ${event.name} right now.`
+        return ok({ player: null, event: { ...event, kickoff: kickoff(event.startsAt, tz) }, markets: [], didYouMean: [], priceRegion: odds.priceRegion, note: msg }, msg)
+      }
+      const shown = allProps.slice(0, GAME_PROPS_MAX)
+      const players = [...new Set(allProps.map((m) => m.player?.name).filter((n): n is string => !!n))]
+      const more =
+        allProps.length > shown.length
+          ? `\n…and ${allProps.length - shown.length} more prop markets across ${players.length} players (${players.slice(0, 12).join(', ')}${players.length > 12 ? ', …' : ''}). Pass player or stat to narrow.`
+          : ''
+      const format = await oddsFormatFor(ctx)
+      const lines = shown.map((m) => marketLine(m, format))
+      return ok(
+        { player: event.name, event: { ...event, kickoff: kickoff(event.startsAt, tz) }, markets: shown, didYouMean: [], priceRegion: odds.priceRegion },
+        `${event.name} player props (${kickoff(event.startsAt, tz)}) [${event.id}]\n${lines.join('\n')}${more}\nPrices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id for quote_bet_slip.`,
+      )
+    }
+
     // The player search is also how their game is found, so it runs either way; its markets are
     // returned only when prices may be shown.
-    const { matches, didYouMean } = await odds.findPlayerProps(args)
+    const { matches, didYouMean } = await odds.findPlayerProps({ ...args, player: args.player })
     const hit = matches.find((m) => !args.team || teamMatches(args.team, m.event.home.name) || teamMatches(args.team, m.event.away.name)) ?? matches[0]
     if (!hit)
       return ok(
         { player: null, event: null, markets: [], didYouMean, priceRegion: odds.priceRegion, note: 'bet365 lists no props for that player in upcoming games right now.', ...withheld },
         (didYouMean.length ? `No exact match. Did you mean: ${didYouMean.join(', ')}?` : 'bet365 lists no props for that player in upcoming games right now.') + withheldLine,
       )
-    const tz = timeZoneFor(access.availability.jurisdiction)
     if (!access.show)
       return ok(
         { player: hit.player, event: { ...hit.event, kickoff: kickoff(hit.event.startsAt, tz) }, markets: [], didYouMean: [], priceRegion: odds.priceRegion, ...withheld },

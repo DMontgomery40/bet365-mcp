@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // The files record the code's defaults, not this machine's settings.
-for (const name of ['NODE_ENV', 'AUTH_ISSUER', 'AUTH_SIGNING_SECRET', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'MCP_ALLOWED_ORIGINS', 'CORPORATE_DEV_HOSTS'])
+for (const name of ['NODE_ENV', 'AUTH_ISSUER', 'AUTH_SIGNING_SECRET', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'MCP_ALLOWED_ORIGINS', 'CORPORATE_DEV_HOSTS'])
   delete process.env[name]
 process.env.PUBLIC_BASE_URL = 'https://bet365-mcp.example'
 

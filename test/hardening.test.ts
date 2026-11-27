@@ -11,7 +11,7 @@ import { isPublicAddress } from '../src/auth/publicAddress'
 import { cashOut, editBet, placeBet, setAutoCashOut } from '../src/tools/betting'
 import type { ToolContext } from '../src/tools/define'
 
-const ENV = ['NODE_ENV', 'BET365_ACCOUNT_PROVIDER', 'AUTH_ISSUER', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'RATE_LIMIT_READS_PER_MINUTE', 'RATE_LIMIT_WRITES_PER_MINUTE']
+const ENV = ['NODE_ENV', 'BET365_ACCOUNT_PROVIDER', 'AUTH_ISSUER', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'RATE_LIMIT_READS_PER_MINUTE', 'RATE_LIMIT_WRITES_PER_MINUTE']
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]))
 const env = process.env as Record<string, string | undefined>
 function setEnv(vars: Record<string, string | undefined>) {
@@ -194,7 +194,7 @@ test('production with no shared store: a warning with the sandbox; with real acc
   const { GET: health } = await import('../app/api/health/route')
   const warn = mock.method(console, 'warn', () => {})
   try {
-    setEnv({ NODE_ENV: 'production', BET365_ACCOUNT_PROVIDER: 'sandbox', KV_REST_API_URL: undefined, KV_REST_API_TOKEN: undefined })
+    setEnv({ NODE_ENV: 'production', BET365_ACCOUNT_PROVIDER: 'sandbox', KV_REST_API_URL: undefined, KV_REST_API_TOKEN: undefined, UPSTASH_REDIS_REST_URL: undefined, UPSTASH_REDIS_REST_TOKEN: undefined })
     getStore()
     getStore()
     assert.deepEqual(warn.mock.calls.map((c) => c.arguments[0]), [`[bet365-mcp] ${MEMORY_STORE_WARNING}`], 'logged once')
@@ -223,6 +223,10 @@ test('production with no shared store: a warning with the sandbox; with real acc
     // A URL without its token is not a shared store: the server would use memory.
     setEnv({ KV_REST_API_TOKEN: undefined })
     assert.equal(health().status, 503)
+    // Upstash Redis REST env vars also activate the shared Redis store.
+    setEnv({ KV_REST_API_URL: undefined, KV_REST_API_TOKEN: undefined, UPSTASH_REDIS_REST_URL: 'https://upstash.test', UPSTASH_REDIS_REST_TOKEN: 'ut' })
+    assert.equal(health().status, 200)
+    assert.equal((await health().json()).store, 'redis')
   } finally {
     warn.mock.restore()
   }

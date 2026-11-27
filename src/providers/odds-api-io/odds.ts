@@ -73,6 +73,35 @@ const CORE_SLATES: { apiSport: string; league: string }[] = [
   { apiSport: 'football', league: 'england-premier-league' },
 ]
 
+/** Top-tier pro leagues prioritized first in unfiltered live scoreboards. */
+const MAJOR_LEAGUE_SLUGS = new Set([
+  'usa-nfl',
+  'usa-nba',
+  'usa-nhl',
+  'usa-mlb',
+  'england-premier-league',
+  'international-clubs-uefa-champions-league',
+  'spain-laliga',
+  'italy-serie-a',
+  'germany-bundesliga',
+  'france-ligue-1',
+  'usa-mls',
+])
+
+const SECONDARY_LEAGUE_SLUGS = new Set([
+  'usa-ncaa',
+  'international-clubs-uefa-europa-league',
+  'england-championship',
+  'usa-wnba',
+])
+
+function leaguePriority(e: Event): number {
+  const slug = norm(e.league.id ?? '').replace(/\s+/g, '-')
+  if (MAJOR_LEAGUE_SLUGS.has(slug)) return 0
+  if (SECONDARY_LEAGUE_SLUGS.has(slug) || /^(atp|wta|ufc)-/.test(slug)) return 1
+  return 2
+}
+
 const BY_SPORT = new Map(SPORT_CFGS.map((c) => [c.sport, c]))
 const BY_API_SPORT = new Map(SPORT_CFGS.map((c) => [c.apiSport, c]))
 
@@ -135,7 +164,18 @@ function mapStatus(startsAt: string, raw?: string): EventStatus {
   return elapsed >= 0 ? 'in_play' : 'pre_match'
 }
 
-export function toCanonicalEvent(e: ApiEvent): Event {
+function rawMarketCount(raw: ApiMarket[] | undefined): number | undefined {
+  if (!raw) return undefined
+  let count = 0
+  for (const m of raw) {
+    if (!m.odds?.length) continue
+    if (m.name === 'Player Props' || STANDALONE_PLAYER_MARKETS.has(m.name)) count += m.odds.length
+    else count += 1
+  }
+  return count
+}
+
+export function toCanonicalEvent(e: ApiEvent, bookmaker?: string): Event {
   const cfg = BY_API_SPORT.get(e.sport?.slug ?? '') ?? { sport: 'other' as Sport, apiSport: e.sport?.slug ?? 'other', draw: false, unit: 'Points', defaultLeagues: [] }
   const id = String(e.id)
   const startsAt = e.date ?? new Date().toISOString()
@@ -145,6 +185,8 @@ export function toCanonicalEvent(e: ApiEvent): Event {
     e.scores && typeof e.scores.home === 'number' && typeof e.scores.away === 'number' && status !== 'pre_match'
       ? { home: e.scores.home, away: e.scores.away }
       : undefined
+  const raw = e.bookmakers ? (bookmaker ? e.bookmakers[bookmaker] : Object.values(e.bookmakers)[0]) : undefined
+  const marketCount = rawMarketCount(raw)
   return {
     id,
     sport: cfg.sport,
@@ -155,6 +197,7 @@ export function toCanonicalEvent(e: ApiEvent): Event {
     startsAt,
     status,
     inPlay: score ? { score } : undefined,
+    ...(marketCount !== undefined ? { marketCount } : {}),
   }
 }
 
@@ -563,14 +606,15 @@ export class OddsApiIoOdds implements OddsProvider {
     const filter = (rows: ApiEvent[]) => {
       const from = q.from ? Date.parse(q.from) : -Infinity
       const to = q.to ? Date.parse(q.to) : Infinity
+      const rankLive = q.status === 'in_play' && !q.league && !q.text
       return rows
-        .map(toCanonicalEvent)
+        .map((r) => toCanonicalEvent(r, this.bookmaker))
         .filter((e) => !q.sport || e.sport === q.sport)
         .filter((e) => !q.league || norm(e.league.name).includes(norm(q.league)) || norm(e.league.id).includes(norm(q.league)))
         .filter((e) => !q.text || teamMatches(q.text, e.home.name) || teamMatches(q.text, e.away.name) || norm(e.name).includes(norm(q.text)))
         .filter((e) => (q.status === 'in_play' ? e.status === 'in_play' : q.status === 'all' ? true : e.status === 'pre_match' || e.status === 'in_play'))
         .filter((e) => Date.parse(e.startsAt) >= from && Date.parse(e.startsAt) <= to)
-        .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))
+        .sort((a, b) => (rankLive ? leaguePriority(a) - leaguePriority(b) : 0) || Date.parse(a.startsAt) - Date.parse(b.startsAt))
     }
 
     let matches = filter([...dedup.values()])
@@ -590,9 +634,16 @@ export class OddsApiIoOdds implements OddsProvider {
 
   async getEvent(eventId: string): Promise<Event | null> {
     const cached = this.eventsById.get(eventId)
-    if (cached) return toCanonicalEvent(cached)
+    if (cached) return toCanonicalEvent(cached, this.bookmaker)
     const fetched = await this.getEventWithOdds(eventId).catch(() => null)
-    return fetched ? toCanonicalEvent(fetched) : null
+    return fetched ? toCanonicalEvent(fetched, this.bookmaker) : null
+  }
+
+  hasPlayerProps(eventId: string): boolean {
+    const ev = this.oddsCache.get(eventId)?.event ?? this.eventsById.get(eventId)
+    const raw = ev?.bookmakers?.[this.bookmaker]
+    if (!raw) return false
+    return buildOddsApiMarkets(ev, raw).some((m) => m.type === 'player_prop')
   }
 
   async getMarkets(eventId: string, q: { types?: MarketType[]; includeAlternates?: boolean } = {}): Promise<Market[]> {
@@ -617,7 +668,7 @@ export class OddsApiIoOdds implements OddsProvider {
     for (const [eventId, ids] of byEvent) {
       const apiEvent = events.get(eventId)
       if (!apiEvent) continue
-      const event = toCanonicalEvent(apiEvent)
+      const event = toCanonicalEvent(apiEvent, this.bookmaker)
       const markets = buildOddsApiMarkets(apiEvent, apiEvent.bookmakers?.[this.bookmaker])
       for (const market of markets) {
         for (const selection of market.selections) {
@@ -633,13 +684,13 @@ export class OddsApiIoOdds implements OddsProvider {
     if (q.eventId) {
       eventIds = [q.eventId]
     } else {
-      const evs = await this.searchEvents({ text: q.team, status: 'pre_match', limit: 20 })
-      eventIds = evs.filter((e) => e.status === 'pre_match').slice(0, 10).map((e) => e.id)
+      const evs = await this.searchEvents({ text: q.team, status: 'pre_match', limit: 25 })
+      eventIds = evs.filter((e) => e.status === 'pre_match').slice(0, 20).map((e) => e.id)
     }
     const fetched = await this.fetchOddsBatch(eventIds)
     const pool = new Map<string, PlayerPropsMatch>()
     for (const apiEvent of fetched.values()) {
-      const event = toCanonicalEvent(apiEvent)
+      const event = toCanonicalEvent(apiEvent, this.bookmaker)
       for (const m of buildOddsApiMarkets(apiEvent, apiEvent.bookmakers?.[this.bookmaker])) {
         if (m.type !== 'player_prop' || !m.player) continue
         const key = `${m.player.name}|${event.id}`

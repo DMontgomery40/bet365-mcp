@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { OddsApiIoOdds, buildOddsApiMarkets, toCanonicalEvent } from '../src/providers/odds-api-io/odds'
 import { config, configProblems, getProviders, setProviders } from '../src/config'
+import { call, connect, install, reset } from './helpers'
 
 const future = new Date(Date.now() + 86_400_000).toISOString()
 
@@ -200,4 +201,76 @@ test('config auto-selects odds-api-io when ODDS_API_KEY is set and reports missi
     }
     setProviders(null)
   }
+})
+
+test('OddsApiIoOdds: playerPropsAvailable is true when props exist, game-wide get_player_props works without player, and live scores rank major leagues first', async () => {
+  const noPropsEvent = {
+    id: 79999999,
+    home: 'Boston Celtics',
+    away: 'New York Knicks',
+    date: future,
+    status: 'pending',
+    sport: { name: 'Basketball', slug: 'basketball' },
+    league: { name: 'USA - NBA', slug: 'usa-nba' },
+    bookmakers: { 'bet365 NJ': [{ name: 'ML', odds: [{ home: '1.70', away: '2.20' }] }] },
+  }
+  const minorLive = {
+    id: 90000001,
+    home: 'Soweto Super United',
+    away: 'Free Agents',
+    date: new Date(Date.now() - 60 * 60_000).toISOString(),
+    status: 'live',
+    sport: { name: 'Football', slug: 'football' },
+    league: { name: 'South Africa - 2nd Division', slug: 'south-africa-2nd-division' },
+    scores: { home: 0, away: 0 },
+  }
+  const majorLive = {
+    id: 90000002,
+    home: 'Los Angeles Lakers',
+    away: 'Denver Nuggets',
+    date: new Date(Date.now() - 15 * 60_000).toISOString(),
+    status: 'live',
+    sport: { name: 'Basketball', slug: 'basketball' },
+    league: { name: 'USA - NBA', slug: 'usa-nba' },
+    scores: { home: 42, away: 45 },
+  }
+  const fetcher: typeof fetch = async (input) => {
+    const u = String(input)
+    if (u.includes('/v3/odds/multi')) return Response.json([nbaEvent, noPropsEvent])
+    if (u.includes('eventId=73697026')) return Response.json(nbaEvent)
+    if (u.includes('eventId=79999999')) return Response.json(noPropsEvent)
+    if (u.includes('status=live')) return Response.json([minorLive, majorLive])
+    if (u.includes('/v3/events')) return Response.json([nbaEvent, noPropsEvent])
+    return new Response('not found', { status: 404 })
+  }
+
+  reset()
+  const liveOdds = new OddsApiIoOdds('test-key', 'bet365 NJ', fetcher)
+  install({ odds: liveOdds })
+  const c = await connect()
+
+  // 1. get_event_markets accurately reports playerPropsAvailable on OddsApiIoOdds
+  const withProps = await call(c, 'get_event_markets', { team: '76ers' })
+  assert.equal(withProps.structuredContent!.playerPropsAvailable, true)
+  assert.equal(withProps._meta?.['com.bet365/priceHistory'], false)
+  const withoutProps = await call(c, 'get_event_markets', { eventId: '79999999' })
+  assert.equal(withoutProps.structuredContent!.playerPropsAvailable, false)
+
+  // 2. get_player_props works by eventId or team without requiring a player name
+  const byEvent = await call(c, 'get_player_props', { eventId: '73697026' })
+  assert.equal(byEvent.isError, undefined, byEvent.content[0].text)
+  assert.equal(byEvent.structuredContent!.player, 'Miami Heat @ Philadelphia 76ers')
+  assert.equal(byEvent.structuredContent!.markets.length, 3)
+  assert.match(byEvent.content[0].text, /Tyrese Maxey Points/)
+  assert.match(byEvent.content[0].text, /Joel Embiid Rebounds/)
+
+  const byTeamStat = await call(c, 'get_player_props', { team: '76ers', stat: 'rebounds' })
+  assert.equal(byTeamStat.structuredContent!.markets.length, 1)
+  assert.equal(byTeamStat.structuredContent!.markets[0].player.name, 'Joel Embiid')
+
+  // 3. Unfiltered get_live_scores ranks major pro leagues ahead of minor divisions
+  const scores = await call(c, 'get_live_scores', {})
+  assert.equal(scores.structuredContent!.events[0].id, '90000002', 'NBA ranks ahead of South Africa 2nd Division')
+  assert.equal(scores.structuredContent!.events[1].id, '90000001')
+  reset()
 })

@@ -13,14 +13,14 @@ import { sportsCardsHeld } from '../src/sportsCards'
 import type { Caller } from '../src/providers/types'
 import type { ToolContext } from '../src/tools/define'
 
-const ENV = ['NODE_ENV', 'BET365_ACCOUNT_PROVIDER', 'KV_REST_API_URL', 'KV_REST_API_TOKEN']
+const ENV = ['NODE_ENV', 'BET365_ACCOUNT_PROVIDER', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN']
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]))
 const env = process.env as Record<string, string | undefined>
 function setEnv(vars: Record<string, string | undefined>) {
   for (const [k, v] of Object.entries(vars)) v === undefined ? delete env[k] : (env[k] = v)
 }
 /** Real accounts, production, no shared store: the condition. */
-const forgetful = () => setEnv({ NODE_ENV: 'production', BET365_ACCOUNT_PROVIDER: 'internal', KV_REST_API_URL: undefined, KV_REST_API_TOKEN: undefined })
+const forgetful = () => setEnv({ NODE_ENV: 'production', BET365_ACCOUNT_PROVIDER: 'internal', KV_REST_API_URL: undefined, KV_REST_API_TOKEN: undefined, UPSTASH_REDIS_REST_URL: undefined, UPSTASH_REDIS_REST_TOKEN: undefined })
 /** The development sandbox in production on the memory store: a warning, and everything works as before. */
 const sandboxInProduction = () => setEnv({ BET365_ACCOUNT_PROVIDER: 'sandbox' })
 

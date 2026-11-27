@@ -494,4 +494,55 @@ test('sports card shares the full interactive quant workbench tabs when markets 
   await c.click({ tab: 'alts' })
   assert.ok(calls.some((x) => x.method === 'tools/call' && x.params.name === 'get_alternate_lines' && x.params.arguments?.eventId === 'E1'))
   assert.match(c.root.innerHTML, /<svg viewBox=/)
+  assert.doesNotMatch(plain(c.root.innerHTML), /Line Move/, 'sports card hides Line Move tab when polling is not in its header')
+})
+
+test('event card skips get_price_history when feed has no priceHistory and shows Live 15s polling CTA + Player props button; game-wide props card preserves player names', async () => {
+  const calls: { method: string; params: Any }[] = []
+  const c = card('event', (method, params) => {
+    calls.push({ method, params })
+    return { result: {} }
+  })
+  c.render(
+    {
+      event: { id: 'E1', name: 'Broncos @ Steelers', league: { name: 'NFL' }, status: 'pre_match', startsAt: '2026-11-27T20:00:00Z' },
+      markets: [
+        {
+          id: 'E1:ml',
+          type: 'moneyline',
+          name: 'Money Line',
+          isMainLine: true,
+          status: 'open',
+          selections: [
+            { id: 'a', name: 'Broncos', label: 'Broncos to win', price: { decimal: 1.42, american: '-238' }, status: 'open' },
+            { id: 'h', name: 'Steelers', label: 'Steelers to win', price: { decimal: 2.9, american: '+190' }, status: 'open' },
+          ],
+        },
+      ],
+      playerPropsAvailable: true,
+      priceRegion: 'bet365 NJ',
+    },
+    false,
+    { 'com.bet365/oddsFormat': 'american', 'com.bet365/priceHistory': false },
+  )
+  assert.match(plain(c.root.innerHTML), /Props live/)
+  assert.match(c.root.innerHTML, /Show player props for Broncos @ Steelers/)
+
+  await c.click({ tab: 'move' })
+  assert.ok(!calls.some((x) => x.method === 'tools/call' && x.params.name === 'get_price_history'), 'does not fire doomed get_price_history call')
+  assert.match(plain(c.root.innerHTML), /Start Live 15s polling/)
+
+  // Game-wide props card across multiple players keeps player names in market headings
+  const p = card('props')
+  p.render({
+    player: 'Broncos @ Steelers',
+    event: { id: 'E1', name: 'Broncos @ Steelers', league: { name: 'NFL' }, status: 'pre_match', startsAt: '2026-11-27T20:00:00Z' },
+    markets: [
+      { id: 'p1', type: 'player_prop', name: 'Bo Nix Anytime TD', stat: 'Anytime TD', player: { name: 'Bo Nix' }, status: 'open', selections: [{ id: 's1', name: '1+', label: 'Bo Nix 1+ TD', price: { decimal: 5.5, american: '+450' }, status: 'open' }] },
+      { id: 'p2', type: 'player_prop', name: 'Courtland Sutton Anytime TD', stat: 'Anytime TD', player: { name: 'Courtland Sutton' }, status: 'open', selections: [{ id: 's2', name: '1+', label: 'Courtland Sutton 1+ TD', price: { decimal: 2.8, american: '+180' }, status: 'open' }] },
+    ],
+    priceRegion: 'bet365 NJ',
+  })
+  assert.match(plain(p.root.innerHTML), /Bo Nix Anytime TD/)
+  assert.match(plain(p.root.innerHTML), /Courtland Sutton Anytime TD/)
 })
