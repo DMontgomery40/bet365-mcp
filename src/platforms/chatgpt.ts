@@ -16,6 +16,7 @@ import type { Scope } from '../auth/scopes'
 // All sets are imported so any commented-out choice works when uncommented.
 import { ALL_TOOLS, NO_BETTING_TOOLS, ODDS_TOOLS } from './tools'
 import { INSTRUCTIONS } from './text'
+import { widgetUri } from '../widgets'
 
 export const chatgpt: PlatformProfile = {
   id: 'chatgpt',
@@ -91,7 +92,7 @@ export const chatgpt: PlatformProfile = {
       securitySchemes: schemes, // only here: the SDK drops a top-level `securitySchemes` (see above)
       'openai/toolInvocation/invoking': INVOKING[t.name] ?? 'Checking bet365…',
       'openai/toolInvocation/invoked': 'Done',
-      ...(t.widget ? { 'openai/outputTemplate': `ui://bet365/${t.widget}.html` } : {}), // compatibility alias for _meta.ui.resourceUri
+      ...(t.widget ? { 'openai/outputTemplate': widgetUri(t.widget) } : {}), // compatibility alias for _meta.ui.resourceUri
       // The cards call these two themselves: the events card opens an event, and the receipt card
       // checks whether a pending bet has been approved.
       ...(CARD_CALLS.has(t.name) ? { 'openai/widgetAccessible': true } : {}),

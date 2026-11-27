@@ -50,10 +50,10 @@ export const searchEvents = defineTool({
   name: 'search_events', group: 'Sports and odds',
   title: 'Search events',
   guide: {
-    returns: 'Live and upcoming games on bet365 by team, league or sport, with start times, event ids and headline odds.',
+    returns: "Multi-game schedule of live and upcoming games on bet365 across a league or sport, with start times, event ids and headline odds (for one team's odds or game analysis, call get_event_markets with team directly).",
   },
   input: z.object({
-    query: z.string().max(100).optional().describe('A team, or both teams, e.g. "Broncos", "Lakers Kings"'),
+    query: z.string().max(100).optional().describe('Optional text filter when browsing multiple games, e.g. "Lakers Kings"; omit for a whole league or sport'),
     sport: z.string().max(40).optional().describe('A sport in the customer\'s words, e.g. "NFL", "soccer"'),
     league: z.string().max(50).optional().describe('A league or competition, e.g. "NFL", "NBA", "Premier League"'),
     status: z.enum(['upcoming_and_live', 'in_play', 'all']).optional().describe('Default upcoming_and_live; all includes finished games'),
@@ -103,11 +103,11 @@ export const getEventMarkets = defineTool({
   name: 'get_event_markets', group: 'Sports and odds',
   title: 'Get event odds',
   guide: {
-    returns: "bet365's current odds for one game, pre-match or live, by event id or team: the main lines by default, or the market types asked for.",
+    returns: "bet365's full interactive odds and match workbench for one game, pre-match or live, directly by team name or event id: main lines, implied win probabilities, compare, alternate lines and EV/Kelly.",
   },
   input: z.object({
-    eventId: z.string().max(200).optional().describe('Event id from search_events or get_live_scores; or give team'),
-    team: z.string().max(100).optional().describe('A team, for its next or live game, e.g. "Chiefs"'),
+    team: z.string().max(100).optional().describe('Team name for its live or next game directly (no prior search needed), e.g. "Broncos", "Chiefs"'),
+    eventId: z.string().max(200).optional().describe('Optional event id when already known; omit when passing team'),
     sport: z.string().max(40).optional().describe('With team: its sport, where teams share a name'),
     marketTypes: z.array(MarketType).max(10).optional().describe('Default: moneyline, result_1x2, spread, total'),
     includeAlternates: z.boolean().optional().describe('Include alternate spreads and totals (default false)'),

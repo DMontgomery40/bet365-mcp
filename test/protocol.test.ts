@@ -357,3 +357,41 @@ test('development sign-in: a refresh token works only for the resource it was gr
   assert.equal(right.status, 200)
   assert.equal((await right.json()).scope, 'account:read')
 })
+
+test('MCP Beta Skills (io.modelcontextprotocol/skills): negotiated only when client declares it, serves all 6 bet365 skills', async () => {
+  const SKILLS = { 'io.modelcontextprotocol/skills': {} }
+  const c = await client(PLATFORMS.chatgpt, { extensions: { ...APPS, ...SKILLS } })
+  const ext = c.getServerCapabilities()?.extensions as Record<string, unknown> | undefined
+  assert.ok(ext?.['io.modelcontextprotocol/skills'], 'server advertises skills capability when negotiated')
+  assert.ok(ext?.['io.modelcontextprotocol/ui'], 'server keeps MCP Apps capability alongside skills')
+
+  // List and read skills directly over Streamable HTTP (2025-era stateless & 2026-07-28)
+  const post = (body: unknown) =>
+    handleMcp(
+      new Request('https://mcp.test/mcp/chatgpt', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify(body),
+      }),
+      PLATFORMS.chatgpt,
+    )
+  const parseSse = async (res: Response) => {
+    const txt = await res.text()
+    const line = txt.split(/\r?\n/).filter((l) => l.startsWith('data: ')).pop()?.slice(6) ?? txt
+    return JSON.parse(line)
+  }
+
+  const listRes = await post({ jsonrpc: '2.0', id: 1, method: 'skills/list', params: {} })
+  assert.equal(listRes.status, 200)
+  const listed = (await parseSse(listRes)).result?.skills as { uri: string; frontmatter: { name: string } }[]
+  assert.equal(listed.length, 6)
+  assert.ok(listed.some((s) => s.frontmatter.name === 'bet365-sports-questions'))
+
+  const getRes = await post({ jsonrpc: '2.0', id: 2, method: 'skills/get', params: { uri: 'skill://bet365-sports-questions/SKILL.md' } })
+  assert.equal(getRes.status, 200)
+  assert.equal((await parseSse(getRes)).result?.skill?.frontmatter?.name, 'bet365-sports-questions')
+
+  const readRes = await post({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'skill://bet365-sports-questions/SKILL.md' } })
+  assert.equal(readRes.status, 200)
+  assert.match((await parseSse(readRes)).result?.contents?.[0]?.text ?? '', /Call one lookup tool per turn/)
+})

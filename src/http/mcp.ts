@@ -8,12 +8,15 @@
 // - 2025-era clients (no sessions): https://ts.sdk.modelcontextprotocol.io/v2/serving/legacy-clients#choose-a-legacy-posture
 // - Pre-SDK 401/403 challenges:
 //   https://claude.com/docs/connectors/building/lazy-authentication#answer-a-protected-call-with-401-before-the-mcp-sdk-runs
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { CLIENT_CAPABILITIES_META_KEY, createMcpHandler, localhostAllowedOrigins, originValidationResponse, type ClientCapabilities } from '@modelcontextprotocol/server'
 import { RESOURCE_MIME_TYPE, getUiCapability } from '@modelcontextprotocol/ext-apps/server'
+import { SKILLS_EXTENSION_ID, type SkillsExtension } from '@modelcontextprotocol/server/ext/skills'
 import { config } from '../config'
 import { authenticate, scopeChallenge, signInChallenge } from '../auth/verify'
 import { scopesToAskFor } from '../auth/scopes'
 import { buildServer } from '../server'
+import { getSkillsExtension } from '../skills'
 import { toolByName } from '../tools'
 import type { ToolDef } from '../tools/define'
 import type { PlatformProfile } from '../platforms/types'
@@ -28,6 +31,7 @@ const handlers = new Map<string, ReturnType<typeof createMcpHandler>>()
 // the answer is kept here against that `Request` object and looked up in the factory. 2025-era
 // requests reach the factory as a copy, find nothing, and get the profile's default.
 const showsAppsByRequest = new WeakMap<Request, boolean>()
+const skillsStore = new AsyncLocalStorage<SkillsExtension>()
 
 // One stateless SDK handler per platform profile. Under the SDK's default `legacy: 'stateless'`
 // posture, each HTTP request invokes the factory for a fresh `McpServer`, serving both 2026-07-28
@@ -37,7 +41,11 @@ const handlerFor = (platform: PlatformProfile) => {
   let h = handlers.get(platform.id)
   if (!h) {
     h = createMcpHandler((ctx) =>
-      buildServer(platform, ctx.authInfo, { resourceUrl: resourceUrlFor(platform), clientShowsApps: ctx.requestInfo ? showsAppsByRequest.get(ctx.requestInfo) : undefined }),
+      buildServer(platform, ctx.authInfo, {
+        resourceUrl: resourceUrlFor(platform),
+        clientShowsApps: ctx.requestInfo ? showsAppsByRequest.get(ctx.requestInfo) : undefined,
+        skills: skillsStore.getStore(),
+      }),
     )
     handlers.set(platform.id, h)
   }
@@ -103,6 +111,17 @@ function scopesCalledFor(body: unknown, platform: PlatformProfile): Scope[] {
  * (https://modelcontextprotocol.io/specification/2026-07-28/basic#_meta). Undefined when the request
  * carries none, as 2025-era requests do.
  */
+function requestCaps(body: unknown): Record<string, unknown> | undefined {
+  const params = body && typeof body === 'object' && !Array.isArray(body) ? (body as { params?: unknown }).params : undefined
+  if (!params || typeof params !== 'object') return undefined
+  const meta = (params as { _meta?: unknown })._meta
+  const fromMeta = meta && typeof meta === 'object' ? (meta as Record<string, unknown>)[CLIENT_CAPABILITIES_META_KEY] : undefined
+  if (fromMeta && typeof fromMeta === 'object' && !Array.isArray(fromMeta)) return fromMeta as Record<string, unknown>
+  // Also recognize `initialize` params.capabilities for 2025-era clients declaring skills.
+  const initCaps = (params as { capabilities?: unknown }).capabilities
+  return initCaps && typeof initCaps === 'object' && !Array.isArray(initCaps) ? (initCaps as Record<string, unknown>) : undefined
+}
+
 function clientShowsApps(body: unknown): boolean | undefined {
   const params = body && typeof body === 'object' && !Array.isArray(body) ? (body as { params?: unknown }).params : undefined
   const meta = params && typeof params === 'object' ? (params as { _meta?: unknown })._meta : undefined
@@ -110,6 +129,26 @@ function clientShowsApps(body: unknown): boolean | undefined {
   if (!caps || typeof caps !== 'object' || Array.isArray(caps)) return undefined
   const mimeTypes = getUiCapability(caps as ClientCapabilities)?.mimeTypes
   return Array.isArray(mimeTypes) && mimeTypes.includes(RESOURCE_MIME_TYPE)
+}
+
+function clientSupportsSkills(body: unknown): boolean {
+  const msgs: unknown[] = Array.isArray(body) ? body : [body]
+  if (
+    msgs.some((m) => {
+      if (!m || typeof m !== 'object') return false
+      const method = (m as { method?: unknown }).method
+      const uri = (m as { params?: { uri?: unknown } }).params?.uri
+      return (
+        typeof method === 'string' &&
+        (method.startsWith('skills/') || method === 'resources/directory/read' || (method === 'resources/read' && typeof uri === 'string' && uri.startsWith('skill://')))
+      )
+    })
+  ) {
+    return true
+  }
+  const caps = requestCaps(body)
+  const ext = caps?.extensions
+  return !!ext && typeof ext === 'object' && !Array.isArray(ext) && SKILLS_EXTENSION_ID in ext
 }
 
 /**
@@ -162,6 +201,10 @@ export async function handleMcp(request: Request, platform: PlatformProfile): Pr
     const shows = clientShowsApps(body)
     if (shows !== undefined) showsAppsByRequest.set(request, shows)
   }
+  // Attach MCP Beta Skills (`io.modelcontextprotocol/skills`, SEP-2640) when the client declares it
+  // or invokes a skills/* method (works across both 2026-07-28 and 2025-era stateless requests).
+  const skills = clientSupportsSkills(body) ? await getSkillsExtension() : null
   // `authInfo` is pass-through: `createMcpHandler` never reads Authorization headers or verifies tokens.
-  return withCors(await handlerFor(platform).fetch(request, { authInfo: auth.auth }))
+  const run = () => handlerFor(platform).fetch(request, { authInfo: auth.auth })
+  return withCors(await (skills ? skillsStore.run(skills, run) : run()))
 }

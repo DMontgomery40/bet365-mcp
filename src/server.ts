@@ -8,6 +8,7 @@
 // - MCP Apps overview: https://modelcontextprotocol.io/extensions/apps/overview
 import { CLIENT_CAPABILITIES_META_KEY, McpServer, getOAuthProtectedResourceMetadataUrl, inputRequired, type AuthInfo } from '@modelcontextprotocol/server'
 import { EXTENSION_ID } from '@modelcontextprotocol/ext-apps/server'
+import type { SkillsExtension } from '@modelcontextprotocol/server/ext/skills'
 import { ALL_SCOPES } from './auth/scopes'
 import { Bet365Error } from './canonical/errors'
 import { bet365Links, config, getProviders } from './config'
@@ -111,6 +112,7 @@ function toSdkInputRequired(r: InputRequired) {
 export interface ServedRequest {
   resourceUrl: string
   clientShowsApps?: boolean
+  skills?: SkillsExtension
 }
 
 export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefined, served: ServedRequest): McpServer {
@@ -132,6 +134,8 @@ export function buildServer(platform: PlatformProfile, auth: AuthInfo | undefine
     { name: 'bet365-mcp-dev', title: 'bet365 MCP prototype', version: pkg.version, websiteUrl: config.baseUrl },
     { capabilities: { tools: {}, ...(widgets ? { resources: {}, extensions: { [EXTENSION_ID]: {} } } : {}) }, instructions: platform.instructions },
   )
+  // Attach SEP-2640 MCP Skills (`io.modelcontextprotocol/skills`) when negotiated by the client.
+  if (served.skills) served.skills.attach(server)
   const sub = auth?.extra?.sub
   const caller = auth && typeof sub === 'string' && sub ? { userId: sub, scopes: auth.scopes, clientId: auth.clientId, host: platform.id } : null
   const resourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(new URL(served.resourceUrl))

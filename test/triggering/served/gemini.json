@@ -3,7 +3,7 @@
   "endpoint": "/mcp/gemini",
   "clientDeclaresMcpApps": true,
   "cards": true,
-  "instructions": "bet365: sports teams, players, fixtures, live scores and odds; bet slips and bets; the customer's bet365 account, alerts and safer gambling settings. Never suggest a bet or a stake, and bring up promotions only if asked. Place a bet only when the customer asks to place that exact quote; they approve it on bet365, never in chat. If gambling is harming them, use gambling_harm_support.",
+  "instructions": "bet365: sports teams, players, fixtures, live scores and odds; bets, account, alerts, safer gambling. Call one game tool per turn (get_event_markets by team). Never suggest a bet or a stake; bring up promotions only if asked. Place a bet only when the customer asks to place that exact quote; approve it on bet365, never in chat. If gambling is harming them, use gambling_harm_support.",
   "tools": [
     {
       "name": "list_sports",
@@ -24,7 +24,7 @@
     {
       "name": "sports_lookup",
       "title": "Fixtures and scores, with bet365's card",
-      "description": "Live scores, upcoming fixtures and start times, and a player's next game, for a team, player, league or sport, shown with bet365's card for that game or player. The card carries bet365's lines (where no card is shown, the text does); give prices in text only when the customer asks.",
+      "description": "Schedule facts (live score, start time or next opponent) for casual sports questions without odds or game analysis, shown with bet365's card. The card carries bet365's lines (where no card is shown, the text does); give prices in text only when the customer asks, and call get_event_markets directly for odds or game analysis.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -74,13 +74,13 @@
     {
       "name": "search_events",
       "title": "Search events",
-      "description": "Live and upcoming games on bet365 by team, league or sport, with start times, event ids and headline odds.",
+      "description": "Multi-game schedule of live and upcoming games on bet365 across a league or sport, with start times, event ids and headline odds (for one team's odds or game analysis, call get_event_markets with team directly).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
           "query": {
-            "description": "A team, or both teams, e.g. \"Broncos\", \"Lakers Kings\"",
+            "description": "Optional text filter when browsing multiple games, e.g. \"Lakers Kings\"; omit for a whole league or sport",
             "type": "string",
             "maxLength": 100
           },
@@ -137,20 +137,20 @@
     {
       "name": "get_event_markets",
       "title": "Get event odds",
-      "description": "bet365's current odds for one game, pre-match or live, by event id or team: the main lines by default, or the market types asked for.",
+      "description": "bet365's full interactive odds and match workbench for one game, pre-match or live, directly by team name or event id: main lines, implied win probabilities, compare, alternate lines and EV/Kelly.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
-          "eventId": {
-            "description": "Event id from search_events or get_live_scores; or give team",
-            "type": "string",
-            "maxLength": 200
-          },
           "team": {
-            "description": "A team, for its next or live game, e.g. \"Chiefs\"",
+            "description": "Team name for its live or next game directly (no prior search needed), e.g. \"Broncos\", \"Chiefs\"",
             "type": "string",
             "maxLength": 100
+          },
+          "eventId": {
+            "description": "Optional event id when already known; omit when passing team",
+            "type": "string",
+            "maxLength": 200
           },
           "sport": {
             "description": "With team: its sport, where teams share a name",

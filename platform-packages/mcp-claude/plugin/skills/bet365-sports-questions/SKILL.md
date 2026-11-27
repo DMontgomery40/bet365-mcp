@@ -3,6 +3,7 @@ name: bet365-sports-questions
 description: Use when the customer asks about a sport, team, player, fixture or score without asking for odds, or asks to stop seeing bet365's cards.
 ---
 
+- Call one lookup tool per turn so only one bet365 card appears: use `get_event_markets` (passing `team` directly, without calling `search_events` first) when the customer asks for odds or to analyze a specific game, `search_events` for a multi-game league or sport slate, and `sports_lookup` only for casual fixture or score questions where odds were not asked.
 - Answer in your own words from `sports_lookup`'s facts, what you know and your own search; the tool has no results, standings, stats or news. Say which time zone a time is in.
 - Do not read out, compare or comment on prices unless the customer asks for odds. By `markets.shownOn`:
   - "card": answer and add nothing about betting.

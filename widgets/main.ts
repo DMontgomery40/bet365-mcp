@@ -157,12 +157,12 @@ const ASKED: Any = {
   auto_cash_out: ['Approve Auto Cash Out', 'Auto Cash Out', 'Auto Cash Out'],
 }
 
-// ── Sports Card (sports_lookup) — strict compliance-first rendering ──────────────────────────────
+// ── Sports Card (sports_lookup) — strict compliance-first rendering + full interactive tabs ─────
 function sportsView(d: Any, meta?: Any): string {
   const c: Any | undefined = meta?.[CARD_KEY]
   const markets: Any = c?.markets ?? {}
-  const top = (title: string, sub = '') =>
-    c ? header(title, sub) : `<header><div class="head-left"><div><div class="title">${title}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></div></header>`
+  const top = (title: string, sub = '', right = '') =>
+    c ? header(title, sub, right) : `<header><div class="head-left"><div><div class="title">${title}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></div></header>`
   const f: Any | undefined = d.fixture
   const list: Any[] = d.fixtures ?? []
   const asked = d.matched?.name ? esc(d.matched.name) : ''
@@ -179,11 +179,13 @@ function sportsView(d: Any, meta?: Any): string {
     const label = g.status === 'finished' ? 'Final' : g.status === 'suspended' ? 'Suspended' : '<span class="live">LIVE</span>'
     return `${label}${score}${clock ? ` · ${clock}` : ''}`
   }
-  const game = (g: Any, pills = '') => `<article class="event"><div class="teams">${esc(g.name)}</div><div class="sub">${esc(g.league)} · ${state(g)}</div>${pills}</article>`
+  const game = (g: Any, pills = '', clickable = false) =>
+    `<article class="event"${clickable && g.eventId ? ` data-event="${esc(g.eventId)}"` : ''}><div class="teams">${esc(g.name)}</div><div class="sub">${esc(g.league)} · ${state(g)}</div>${pills}</article>`
 
   let body: string
   let title: string
   let sub = ''
+  let topRight = ''
   if (f) {
     const own: Any[] = markets[f.eventId] ?? []
     const player = d.matched?.kind === 'player'
@@ -191,15 +193,25 @@ function sportsView(d: Any, meta?: Any): string {
     sub = f.status === 'pre_match' ? (player || d.matched?.kind === 'team' ? 'Next game' : esc(f.league)) : 'Playing now'
     const ml = !player ? own.find((m) => m.type === 'moneyline' || m.type === 'result_1x2') : null
     const mlBar = c && ml ? probSplitBar(ml.selections, analyzeMarket(ml).fairProb, true) : ''
-    body =
-      game(f, mlBar) +
-      (player ? own.map((m: Any) => simpleMarket({ ...m, name: (m.stat ?? m.name) + (m.line != null ? ` ${m.line}` : '') })) : own.map(simpleMarket)).join('')
+    if (c && !player && own.length > 0) {
+      topRight = fsBtn()
+      const allSels = collectEventSelections(own)
+      const tabContent =
+        ui.eventTab === 'markets'
+          ? own.map(simpleMarket).join('')
+          : renderQuantTabBody(f.eventId, own, allSels)
+      body = game(f, mlBar) + eventTabsHtml() + tabContent
+    } else {
+      body =
+        game(f, mlBar) +
+        (player ? own.map((m: Any) => simpleMarket({ ...m, name: (m.stat ?? m.name) + (m.line != null ? ` ${m.line}` : '') })) : own.map(simpleMarket)).join('')
+    }
     if (c && f.status === 'pre_match') body += `<div class="links"><button data-ask="Check the latest team news for ${esc(f.name)}">Check team news</button></div>`
   } else {
     title = asked
     const live = list.filter((g) => g.status !== 'pre_match').length
     sub = [live ? `${live} live` : '', `${list.length - live} coming up`].filter(Boolean).join(' · ')
-    body = list.map((g) => game(g, (markets[g.eventId] ?? []).map((m: Any) => `<div class="pills">${m.selections.map(simplePill).join('')}</div>`).join(''))).join('')
+    body = list.map((g) => game(g, (markets[g.eventId] ?? []).map((m: Any) => `<div class="pills">${m.selections.map(simplePill).join('')}</div>`).join(''), !!c)).join('')
   }
   if (!c) return top(title, sub) + body
 
@@ -212,7 +224,7 @@ function sportsView(d: Any, meta?: Any): string {
     .filter(Boolean)
     .join(' ')
   return (
-    top(title, sub) +
+    top(title, sub, topRight) +
     body +
     (foot ? `<footer>${foot}</footer>` : '') +
     (c.notes?.length ? `<p class="notice">${c.notes.map(esc).join(' ')}</p>` : '') +
@@ -339,105 +351,84 @@ function priceHistoryCard(d: Any): string {
   )
 }
 
-function eventWorkbench(d: Any): string {
-  // Direct get_price_history tool result bound to the 'event' widget
-  if (d.points && !d.event) return priceHistoryCard(d)
-
-  const ev = d.event ?? {}
-  const markets: Any[] = d.markets ?? []
-  const mainMarkets = markets.filter((m) => m.isMainLine !== false)
-  const allSels: { sel: Any; mkt: Any; mq: ReturnType<typeof analyzeMarket> }[] = []
-  for (const m of mainMarkets) {
+function collectEventSelections(markets: Any[]): { sel: Any; mkt: Any; mq: ReturnType<typeof analyzeMarket> }[] {
+  const out: { sel: Any; mkt: Any; mq: ReturnType<typeof analyzeMarket> }[] = []
+  for (const m of (markets ?? []).filter((x: Any) => x.isMainLine !== false)) {
     const mq = analyzeMarket(m)
-    for (const s of m.selections ?? []) if (decOf(s.price) > 1) allSels.push({ sel: s, mkt: m, mq })
+    for (const s of m.selections ?? []) if (decOf(s.price) > 1) out.push({ sel: s, mkt: m, mq })
   }
-  const backBtn = slateSnapshot ? `<button class="chip" data-act="back-slate">&larr; Slate</button>` : ''
-  const pollBtn =
-    ev.id && window.parent !== window
-      ? `<button class="chip${ui.livePoll ? ' on' : ''}" data-act="toggle-poll" title="Auto-refresh odds every 15s and record live ticks">${ui.livePoll ? '<i class="live-dot"></i>Live 15s' : 'Live 15s'}</button>`
-      : ''
-  const rightControls =
-    backBtn +
-    fmtToggle() +
-    pollBtn +
-    (ev.id && window.parent !== window ? `<button class="chip icon-chip" data-act="refresh-event" title="Refresh live odds" aria-label="Refresh live odds">↻</button>` : '') +
-    fsBtn()
+  return out
+}
 
-  const tabs =
-    `<div class="tabs" role="tablist">` +
-    ([
-      ['markets', 'Markets'],
-      ['compare', 'Compare'],
-      ['alts', 'Alt Lines'],
-      ['ev', 'EV & Kelly'],
-      ['move', 'Line Move'],
-    ] as const)
-      .map(([k, lbl]) => `<button class="tab${ui.eventTab === k ? ' on' : ''}" role="tab" aria-selected="${ui.eventTab === k}" data-tab="${k}">${lbl}</button>`)
-      .join('') +
-    `</div>`
+const eventTabsHtml = () =>
+  `<div class="tabs" role="tablist">` +
+  ([
+    ['markets', 'Markets'],
+    ['compare', 'Compare'],
+    ['alts', 'Alt Lines'],
+    ['ev', 'EV & Kelly'],
+    ['move', 'Line Move'],
+  ] as const)
+    .map(([k, lbl]) => `<button class="tab${ui.eventTab === k ? ' on' : ''}" role="tab" aria-selected="${ui.eventTab === k}" data-tab="${k}">${lbl}</button>`)
+    .join('') +
+  `</div>`
 
-  let tabBody = ''
-  if (ui.eventTab === 'markets') {
-    const summaryStrip =
-      mainMarkets.length
-        ? `<div class="q-strip"><span><b>${mainMarkets.length}</b> main markets${d.playerPropsAvailable ? ' · Props live' : ''}${ui.liveTickCount ? ` · ${ui.liveTickCount} live polls` : ''}</span><span>Implied win % &amp; volatility β</span></div>`
-        : ''
-    tabBody =
-      summaryStrip +
-      `<div class="grid-fs">${mainMarkets.map((m) => quantMarket(m, true)).join('') || '<p class="sub">No main markets open.</p>'}</div>`
-  } else if (ui.eventTab === 'compare') {
-    if (allSels.length < 2) {
-      tabBody = '<p class="sub">Need at least two priced selections to compare.</p>'
-    } else {
-      const pickedIds = ui.cmpIds.filter((id) => allSels.some((x) => x.sel.id === id))
-      const pairIds = pickedIds.length >= 2 ? pickedIds.slice(0, 2) : pickedIds.length === 1 ? [pickedIds[0], allSels.find((x) => x.sel.id !== pickedIds[0])!.sel.id] : [allSels[0].sel.id, allSels[1].sel.id]
-      const scatterItems = allSels.slice(0, 12).map((x) => {
+function renderQuantTabBody(
+  evId: string | undefined,
+  markets: Any[],
+  allSels: { sel: Any; mkt: Any; mq: ReturnType<typeof analyzeMarket> }[],
+): string {
+  if (ui.eventTab === 'compare') {
+    if (allSels.length < 2) return '<p class="sub">Need at least two priced selections to compare.</p>'
+    const pickedIds = ui.cmpIds.filter((id) => allSels.some((x) => x.sel.id === id))
+    const pairIds = pickedIds.length >= 2 ? pickedIds.slice(0, 2) : pickedIds.length === 1 ? [pickedIds[0], allSels.find((x) => x.sel.id !== pickedIds[0])!.sel.id] : [allSels[0].sel.id, allSels[1].sel.id]
+    const scatterItems = allSels.slice(0, 12).map((x) => {
+      const d0 = decOf(x.sel.price)
+      const fp = x.mq.fairProb[x.sel.id ?? x.sel.name] ?? impliedProb(d0)
+      return {
+        id: x.sel.id,
+        name: x.sel.name,
+        probPct: fp * 100,
+        beta: betBeta(d0, fp),
+        priceText: fmtPrice(x.sel.price, oddsFormat),
+        picked: pairIds.includes(x.sel.id),
+      }
+    })
+    const cmpCards = pairIds
+      .map((id) => allSels.find((x) => x.sel.id === id)!)
+      .filter(Boolean)
+      .map((x) => {
         const d0 = decOf(x.sel.price)
         const fp = x.mq.fairProb[x.sel.id ?? x.sel.name] ?? impliedProb(d0)
-        return {
-          id: x.sel.id,
-          name: x.sel.name,
-          probPct: fp * 100,
-          beta: betBeta(d0, fp),
-          priceText: fmtPrice(x.sel.price, oddsFormat),
-          picked: pairIds.includes(x.sel.id),
-        }
+        const beta = betBeta(d0, fp)
+        const profit100 = Math.round((d0 - 1) * 100)
+        const swing100 = Math.round(Math.sqrt(fp * (1 - fp)) * d0 * 100)
+        const edge2Kelly = kellyFrac(d0, Math.min(0.98, impliedProb(d0) + 0.02)) * 50 // half-Kelly % at +2% over break-even
+        return (
+          `<div class="cmp-card picked">` +
+          `<h4><span>${esc(x.sel.name)}</span><b class="pos">${odds(x.sel.price)}</b></h4>` +
+          `<div class="line"><span>Market</span><b>${esc(x.mkt.name)}</b></div>` +
+          `<div class="line"><span>Implied win %</span><b>${(fp * 100).toFixed(1)}%</b></div>` +
+          `<div class="line"><span>Profit / $100</span><b class="pos">+$${profit100}</b></div>` +
+          `<div class="line"><span>Bet Beta (β)</span><b>${beta.toFixed(2)}×</b></div>` +
+          `<div class="line"><span>1σ swing / $100</span><b>±$${swing100}</b></div>` +
+          `<div class="line"><span>½-Kelly @ +2% edge</span><b>${edge2Kelly.toFixed(2)}%</b></div>` +
+          `<div class="links"><button class="chip" data-say="${esc(x.sel.label)}">Add to slip</button><button class="chip" data-act="open-ev" data-sel="${esc(x.sel.id)}">EV Lab</button></div>` +
+          `</div>`
+        )
       })
-      const cmpCards = pairIds
-        .map((id) => allSels.find((x) => x.sel.id === id)!)
-        .filter(Boolean)
-        .map((x) => {
-          const d0 = decOf(x.sel.price)
-          const fp = x.mq.fairProb[x.sel.id ?? x.sel.name] ?? impliedProb(d0)
-          const beta = betBeta(d0, fp)
-          const profit100 = Math.round((d0 - 1) * 100)
-          const swing100 = Math.round(Math.sqrt(fp * (1 - fp)) * d0 * 100)
-          const edge2Kelly = kellyFrac(d0, Math.min(0.98, impliedProb(d0) + 0.02)) * 50 // half-Kelly % at +2% over break-even
-          return (
-            `<div class="cmp-card picked">` +
-            `<h4><span>${esc(x.sel.name)}</span><b class="pos">${odds(x.sel.price)}</b></h4>` +
-            `<div class="line"><span>Market</span><b>${esc(x.mkt.name)}</b></div>` +
-            `<div class="line"><span>Implied win %</span><b>${(fp * 100).toFixed(1)}%</b></div>` +
-            `<div class="line"><span>Profit / $100</span><b class="pos">+$${profit100}</b></div>` +
-            `<div class="line"><span>Bet Beta (β)</span><b>${beta.toFixed(2)}×</b></div>` +
-            `<div class="line"><span>1σ swing / $100</span><b>±$${swing100}</b></div>` +
-            `<div class="line"><span>½-Kelly @ +2% edge</span><b>${edge2Kelly.toFixed(2)}%</b></div>` +
-            `<div class="links"><button class="chip" data-say="${esc(x.sel.label)}">Add to slip</button><button class="chip" data-act="open-ev" data-sel="${esc(x.sel.id)}">EV Lab</button></div>` +
-            `</div>`
-          )
-        })
-        .join('')
-      const chips =
-        `<div class="chip-row scroll-x">` +
-        allSels
-          .slice(0, 10)
-          .map((x) => `<button class="chip${pairIds.includes(x.sel.id) ? ' on' : ''}" data-act="cmp-pick" data-sel="${esc(x.sel.id)}">${esc(x.sel.name)} <b>${odds(x.sel.price)}</b></button>`)
-          .join('') +
-        `</div>`
-      tabBody = chips + riskRewardScatterSvg(scatterItems) + `<div class="cmp-grid">${cmpCards}</div>`
-    }
-  } else if (ui.eventTab === 'alts') {
-    const cacheKey = `${ev.id}:${ui.altType}`
+      .join('')
+    const chips =
+      `<div class="chip-row scroll-x">` +
+      allSels
+        .slice(0, 10)
+        .map((x) => `<button class="chip${pairIds.includes(x.sel.id) ? ' on' : ''}" data-act="cmp-pick" data-sel="${esc(x.sel.id)}">${esc(x.sel.name)} <b>${odds(x.sel.price)}</b></button>`)
+        .join('') +
+      `</div>`
+    return chips + riskRewardScatterSvg(scatterItems) + `<div class="cmp-grid">${cmpCards}</div>`
+  }
+  if (ui.eventTab === 'alts') {
+    const cacheKey = `${evId}:${ui.altType}`
     const cached = ui.altCache[cacheKey]
     const inlineAlts = markets.filter((m) => m.type === ui.altType)
     const altMarkets = cached?.markets ?? (inlineAlts.length > 1 ? inlineAlts : null)
@@ -446,12 +437,9 @@ function eventWorkbench(d: Any): string {
       `<button class="seg-btn${ui.altType === 'spread' ? ' on' : ''}" data-act="alt-spread">Alt Spreads</button>` +
       `<button class="seg-btn${ui.altType === 'total' ? ' on' : ''}" data-act="alt-total">Alt Totals</button>` +
       `</div><button class="chip" data-act="load-alts">Reload ladder</button></div>`
-    if (cached?.loading) {
-      tabBody = switcher + '<p class="sub">Loading alternate line ladder…</p>'
-    } else if (cached?.error) {
-      tabBody = switcher + `<p class="notice">${esc(cached.error)}</p>`
-    } else if (altMarkets?.length) {
-      // Plot curve for the first side (Home/Away spread or Over total) across all lines
+    if (cached?.loading) return switcher + '<p class="sub">Loading alternate line ladder…</p>'
+    if (cached?.error) return switcher + `<p class="notice">${esc(cached.error)}</p>`
+    if (altMarkets?.length) {
       const pts = altMarkets
         .filter((m) => m.line != null && m.selections?.length)
         .map((m) => {
@@ -473,64 +461,58 @@ function eventWorkbench(d: Any): string {
           })
           .join('') +
         `</tbody></table></div>`
-      tabBody = switcher + curve + ladder
-    } else {
-      tabBody = switcher + `<p class="sub">No alternate ${ui.altType} lines loaded yet. Tap Reload ladder to fetch live alternate markets.</p>`
+      return switcher + curve + ladder
     }
-  } else if (ui.eventTab === 'ev') {
+    return switcher + `<p class="sub">No alternate ${ui.altType} lines loaded yet. Tap Reload ladder to fetch live alternate markets.</p>`
+  }
+  if (ui.eventTab === 'ev') {
     const active = allSels.find((x) => x.sel.id === ui.evSelId) ?? allSels[0]
-    if (!active) {
-      tabBody = '<p class="sub">No priced selections available for EV analysis.</p>'
-    } else {
-      const dec = decOf(active.sel.price)
-      const fairP = active.mq.fairProb[active.sel.id ?? active.sel.name] ?? impliedProb(dec)
-      const beP = impliedProb(dec)
-      const userP = ui.evProbPct != null ? ui.evProbPct / 100 : Math.min(0.97, Math.max(0.03, beP + 0.025))
-      const ev = evPct(dec, userP)
-      const edgeBps = Math.round((userP - fairP) * 10000)
-      const fullK = kellyFrac(dec, userP)
-      const stakePct = fullK * ui.evKellyMult * 100
-      const stakeAmt = (ui.evBankroll * stakePct) / 100
-      const beta = betBeta(dec, userP)
-
-      const selPicker =
-        `<div class="chip-row scroll-x">` +
-        allSels
-          .slice(0, 10)
-          .map(
-            (x) =>
-              `<button class="chip${x.sel.id === active.sel.id ? ' on' : ''}" data-sel="${esc(x.sel.id)}">${esc(x.sel.name)} <b>${odds(x.sel.price)}</b></button>`,
-          )
-          .join('') +
-        `</div>`
-
-      tabBody =
-        selPicker +
-        `<div class="lab-controls">` +
-        `<div class="slider-row"><label for="ev-prob">Your win probability <b>${(userP * 100).toFixed(1)}%</b></label>` +
-        `<div class="chip-row">${([-2, 0, 2, 5] as const)
-          .map((dlt) => {
-            const target = Math.min(97, Math.max(3, Math.round((fairP * 100 + dlt) * 10) / 10))
-            return `<button class="chip" data-act="set-prob" data-val="${target}">${dlt === 0 ? 'Implied' : `${dlt > 0 ? '+' : ''}${dlt}%`}</button>`
-          })
-          .join('')}</div></div>` +
-        `<input id="ev-prob" type="range" min="3" max="97" step="0.5" value="${(userP * 100).toFixed(1)}" data-input="ev-prob">` +
-        `<div class="toolbar"><div class="seg-group" aria-label="Kelly fraction">${([0.25, 0.5, 1] as const)
-          .map((k) => `<button class="seg-btn${ui.evKellyMult === k ? ' on' : ''}" data-act="set-kelly" data-val="${k}">${k === 1 ? 'Full' : k === 0.5 ? '½×' : '¼×'} Kelly</button>`)
-          .join('')}</div>` +
-        `<div class="seg-group" aria-label="Reference bankroll">${([500, 1000, 5000] as const)
-          .map((b) => `<button class="seg-btn${ui.evBankroll === b ? ' on' : ''}" data-act="set-bankroll" data-val="${b}">$${b >= 1000 ? `${b / 1000}k` : b}</button>`)
-          .join('')}</div></div>` +
-        `</div>` +
-        `<div class="tiles q-tiles">` +
-        `<div><span>Expected Value</span><b class="${ev >= 0 ? 'pos' : 'neg'}">${ev >= 0 ? '+' : ''}${ev.toFixed(1)}%</b><small>${edgeBps >= 0 ? '+' : ''}${edgeBps} bps vs implied</small></div>` +
-        `<div><span>Kelly Stake</span><b>${stakePct > 0 ? `$${stakeAmt.toFixed(0)}` : '$0'}</b><small>${stakePct.toFixed(2)}% of bankroll</small></div>` +
-        `<div><span>Bet Beta (β)</span><b>${beta.toFixed(2)}×</b><small>Break-even ${(beP * 100).toFixed(1)}%</small></div>` +
-        `</div>` +
-        evKellyCurveSvg(dec, fairP, userP, ui.evKellyMult) +
-        `<div class="links"><button data-say="${esc(active.sel.label)}">Add ${esc(active.sel.name)} to slip</button><button data-ask="Analyze ${esc(active.sel.label)} at ${odds(active.sel.price)} (implied ${(fairP * 100).toFixed(1)}%)">Ask assistant to analyze</button></div>`
-    }
-  } else if (ui.eventTab === 'move') {
+    if (!active) return '<p class="sub">No priced selections available for EV analysis.</p>'
+    const dec = decOf(active.sel.price)
+    const fairP = active.mq.fairProb[active.sel.id ?? active.sel.name] ?? impliedProb(dec)
+    const beP = impliedProb(dec)
+    const userP = ui.evProbPct != null ? ui.evProbPct / 100 : Math.min(0.97, Math.max(0.03, beP + 0.025))
+    const ev = evPct(dec, userP)
+    const edgeBps = Math.round((userP - fairP) * 10000)
+    const fullK = kellyFrac(dec, userP)
+    const stakePct = fullK * ui.evKellyMult * 100
+    const stakeAmt = (ui.evBankroll * stakePct) / 100
+    const beta = betBeta(dec, userP)
+    const selPicker =
+      `<div class="chip-row scroll-x">` +
+      allSels
+        .slice(0, 10)
+        .map((x) => `<button class="chip${x.sel.id === active.sel.id ? ' on' : ''}" data-sel="${esc(x.sel.id)}">${esc(x.sel.name)} <b>${odds(x.sel.price)}</b></button>`)
+        .join('') +
+      `</div>`
+    return (
+      selPicker +
+      `<div class="lab-controls">` +
+      `<div class="slider-row"><label for="ev-prob">Your win probability <b>${(userP * 100).toFixed(1)}%</b></label>` +
+      `<div class="chip-row">${([-2, 0, 2, 5] as const)
+        .map((dlt) => {
+          const target = Math.min(97, Math.max(3, Math.round((fairP * 100 + dlt) * 10) / 10))
+          return `<button class="chip" data-act="set-prob" data-val="${target}">${dlt === 0 ? 'Implied' : `${dlt > 0 ? '+' : ''}${dlt}%`}</button>`
+        })
+        .join('')}</div></div>` +
+      `<input id="ev-prob" type="range" min="3" max="97" step="0.5" value="${(userP * 100).toFixed(1)}" data-input="ev-prob">` +
+      `<div class="toolbar"><div class="seg-group" aria-label="Kelly fraction">${([0.25, 0.5, 1] as const)
+        .map((k) => `<button class="seg-btn${ui.evKellyMult === k ? ' on' : ''}" data-act="set-kelly" data-val="${k}">${k === 1 ? 'Full' : k === 0.5 ? '½×' : '¼×'} Kelly</button>`)
+        .join('')}</div>` +
+      `<div class="seg-group" aria-label="Reference bankroll">${([500, 1000, 5000] as const)
+        .map((b) => `<button class="seg-btn${ui.evBankroll === b ? ' on' : ''}" data-act="set-bankroll" data-val="${b}">$${b >= 1000 ? `${b / 1000}k` : b}</button>`)
+        .join('')}</div></div>` +
+      `</div>` +
+      `<div class="tiles q-tiles">` +
+      `<div><span>Expected Value</span><b class="${ev >= 0 ? 'pos' : 'neg'}">${ev >= 0 ? '+' : ''}${ev.toFixed(1)}%</b><small>${edgeBps >= 0 ? '+' : ''}${edgeBps} bps vs implied</small></div>` +
+      `<div><span>Kelly Stake</span><b>${stakePct > 0 ? `$${stakeAmt.toFixed(0)}` : '$0'}</b><small>${stakePct.toFixed(2)}% of bankroll</small></div>` +
+      `<div><span>Bet Beta (β)</span><b>${beta.toFixed(2)}×</b><small>Break-even ${(beP * 100).toFixed(1)}%</small></div>` +
+      `</div>` +
+      evKellyCurveSvg(dec, fairP, userP, ui.evKellyMult) +
+      `<div class="links"><button data-say="${esc(active.sel.label)}">Add ${esc(active.sel.name)} to slip</button><button data-ask="Analyze ${esc(active.sel.label)} at ${odds(active.sel.price)} (implied ${(fairP * 100).toFixed(1)}%)">Ask assistant to analyze</button></div>`
+    )
+  }
+  if (ui.eventTab === 'move') {
     const active = allSels.find((x) => x.sel.id === ui.moveSelId) ?? allSels[0]
     const cached = active ? ui.moveCache[active.sel.id] : undefined
     const sessionTicks = active ? ui.liveTicks[active.sel.id] ?? [] : []
@@ -538,37 +520,49 @@ function eventWorkbench(d: Any): string {
       `<div class="chip-row scroll-x">` +
       allSels
         .slice(0, 10)
-        .map(
-          (x) =>
-            `<button class="chip${active && x.sel.id === active.sel.id ? ' on' : ''}" data-act="pick-move" data-sel="${esc(x.sel.id)}">${esc(x.sel.name)} <b>${odds(x.sel.price)}</b></button>`,
-        )
+        .map((x) => `<button class="chip${active && x.sel.id === active.sel.id ? ' on' : ''}" data-act="pick-move" data-sel="${esc(x.sel.id)}">${esc(x.sel.name)} <b>${odds(x.sel.price)}</b></button>`)
         .join('') +
       `</div>`
-    if (!active) {
-      tabBody = '<p class="sub">No priced selections available.</p>'
-    } else if (cached?.loading) {
-      tabBody = selPicker + '<p class="sub">Loading price history…</p>'
-    } else if (cached?.points?.length && cached.points.length >= 2) {
-      tabBody = selPicker + lineMoveSvg(cached.points, oddsFormat) + `<p class="sub">${esc(cached.summary ?? '')}</p>`
-    } else if (sessionTicks.length >= 2) {
-      tabBody =
-        selPicker +
-        lineMoveSvg(sessionTicks, oddsFormat) +
-        `<p class="sub">Live in-session tape (${sessionTicks.length} readings captured via 15s polling).</p>`
-    } else if (cached?.error) {
-      tabBody =
-        selPicker +
-        `<p class="notice">${esc(cached.error)} ${!ui.livePoll && window.parent !== window ? 'Turn on Live 15s polling above to record real-time price ticks in this card.' : ''}</p>`
-    } else {
-      tabBody =
-        selPicker +
-        `<p class="notice">${esc(cached?.summary || 'No tick history recorded yet.')} ${!ui.livePoll && window.parent !== window ? 'Enable Live 15s polling above to build a real-time movement chart.' : ''}</p>`
-    }
+    if (!active) return '<p class="sub">No priced selections available.</p>'
+    if (cached?.loading) return selPicker + '<p class="sub">Loading price history…</p>'
+    if (cached?.points?.length && cached.points.length >= 2) return selPicker + lineMoveSvg(cached.points, oddsFormat) + `<p class="sub">${esc(cached.summary ?? '')}</p>`
+    if (sessionTicks.length >= 2) return selPicker + lineMoveSvg(sessionTicks, oddsFormat) + `<p class="sub">Live in-session tape (${sessionTicks.length} readings captured via 15s polling).</p>`
+    if (cached?.error) return selPicker + `<p class="notice">${esc(cached.error)} ${!ui.livePoll && window.parent !== window ? 'Turn on Live 15s polling above to record real-time price ticks in this card.' : ''}</p>`
+    return selPicker + `<p class="notice">${esc(cached?.summary || 'No tick history recorded yet.')} ${!ui.livePoll && window.parent !== window ? 'Enable Live 15s polling above to build a real-time movement chart.' : ''}</p>`
   }
+  return ''
+}
+
+function eventWorkbench(d: Any): string {
+  // Direct get_price_history tool result bound to the 'event' widget
+  if (d.points && !d.event) return priceHistoryCard(d)
+
+  const ev = d.event ?? {}
+  const markets: Any[] = d.markets ?? []
+  const mainMarkets = markets.filter((m) => m.isMainLine !== false)
+  const allSels = collectEventSelections(markets)
+  const backBtn = slateSnapshot ? `<button class="chip" data-act="back-slate">&larr; Slate</button>` : ''
+  const pollBtn =
+    ev.id && window.parent !== window
+      ? `<button class="chip${ui.livePoll ? ' on' : ''}" data-act="toggle-poll" title="Auto-refresh odds every 15s and record live ticks">${ui.livePoll ? '<i class="live-dot"></i>Live 15s' : 'Live 15s'}</button>`
+      : ''
+  const rightControls =
+    backBtn +
+    fmtToggle() +
+    pollBtn +
+    (ev.id && window.parent !== window ? `<button class="chip icon-chip" data-act="refresh-event" title="Refresh live odds" aria-label="Refresh live odds">↻</button>` : '') +
+    fsBtn()
+
+  const tabBody =
+    ui.eventTab === 'markets'
+      ? (mainMarkets.length
+          ? `<div class="q-strip"><span><b>${mainMarkets.length}</b> main markets${d.playerPropsAvailable ? ' · Props live' : ''}${ui.liveTickCount ? ` · ${ui.liveTickCount} live polls` : ''}</span><span>Implied win % &amp; volatility β</span></div>`
+          : '') + `<div class="grid-fs">${mainMarkets.map((m) => quantMarket(m, true)).join('') || '<p class="sub">No main markets open.</p>'}</div>`
+      : renderQuantTabBody(ev.id, markets, allSels)
 
   return (
     header(esc(ev.name), `${esc(ev.league?.name)} · ${when(ev)}`, rightControls) +
-    tabs +
+    eventTabsHtml() +
     (ui.toast ? `<p class="toast">${esc(ui.toast)}</p>` : '') +
     tabBody +
     // Preserve exact pre_match check + wording asserted by test/review.test.ts
@@ -1197,6 +1191,17 @@ async function loadMove(selectionId: string) {
   paint()
 }
 
+const activeEventId = (): string | undefined => currentView.data?.event?.id ?? currentView.data?.fixture?.eventId
+const activeEventMarkets = (): Any[] => {
+  if (currentView.kind === 'event') return currentView.data?.markets ?? []
+  if (currentView.kind === 'sports') {
+    const id = currentView.data?.fixture?.eventId
+    return (id ? currentView.meta?.[CARD_KEY]?.markets?.[id] : undefined) ?? []
+  }
+  return []
+}
+const isEventInteractive = () => currentView.kind === 'event' || (currentView.kind === 'sports' && !!currentView.data?.fixture && !!currentView.meta?.[CARD_KEY])
+
 const showFailure = (r?: Any) => root.insertAdjacentHTML('afterbegin', `<p class="notice">${esc(r?._meta?.[ERROR_KEY]?.message || errorText(r) || 'That event could not be opened.')}</p>`)
 
 root.addEventListener('click', (e) => {
@@ -1260,12 +1265,12 @@ root.addEventListener('click', (e) => {
     )
     return
   }
-  if (ds.tab && currentView.kind === 'event') {
+  if (ds.tab && isEventInteractive()) {
     ui.eventTab = ds.tab as typeof ui.eventTab
-    const evId = currentView.data?.event?.id
+    const evId = activeEventId()
     if (ui.eventTab === 'alts' && evId && !ui.altCache[`${evId}:${ui.altType}`] && window.parent !== window) void loadAlts(evId, ui.altType)
     else if (ui.eventTab === 'move' && window.parent !== window) {
-      const firstSel = currentView.data?.markets?.[0]?.selections?.[0]?.id
+      const firstSel = activeEventMarkets()[0]?.selections?.[0]?.id
       const targetId = ui.moveSelId || firstSel
       if (targetId && !ui.moveCache[targetId]) void loadMove(targetId)
       else paint()
@@ -1287,14 +1292,14 @@ root.addEventListener('click', (e) => {
     return startLivePolling()
   }
   if (ds.act === 'refresh-event' && currentView.data?.event?.id) return void refreshEventOnce(false)
-  if (ds.act === 'cmp-pick' && ds.sel && currentView.kind === 'event') {
+  if (ds.act === 'cmp-pick' && ds.sel && isEventInteractive()) {
     const id = ds.sel
     const rest = ui.cmpIds.filter((x) => x !== id)
     ui.cmpIds = [id, ...rest].slice(0, 2)
     updateModelContext(`Customer selected ${id} in the bet365 head-to-head quant comparator.`)
     return paint()
   }
-  if (ds.act === 'open-ev' && ds.sel && currentView.kind === 'event') {
+  if (ds.act === 'open-ev' && ds.sel && isEventInteractive()) {
     ui.evSelId = ds.sel
     ui.evProbPct = null
     ui.eventTab = 'ev'
@@ -1306,11 +1311,11 @@ root.addEventListener('click', (e) => {
   }
   if (ds.act === 'alt-spread' || ds.act === 'alt-total') {
     ui.altType = ds.act === 'alt-spread' ? 'spread' : 'total'
-    const evId = currentView.data?.event?.id
+    const evId = activeEventId()
     if (evId && !ui.altCache[`${evId}:${ui.altType}`] && window.parent !== window) return void loadAlts(evId, ui.altType)
     return paint()
   }
-  if (ds.act === 'load-alts' && currentView.data?.event?.id) return void loadAlts(currentView.data.event.id, ui.altType)
+  if (ds.act === 'load-alts' && activeEventId()) return void loadAlts(activeEventId()!, ui.altType)
   if (ds.act === 'set-prob' && ds.val) {
     ui.evProbPct = Number(ds.val)
     return paint()
@@ -1377,18 +1382,18 @@ root.addEventListener('click', (e) => {
     void downloadTextFile('bet365-slate.csv', 'text/csv', csv).then((res) => flashToast(res === 'downloaded' ? 'Exported bet365-slate.csv' : res === 'copied' ? 'Slate CSV copied' : 'Export unsupported by host'))
     return
   }
-  if (ds.sel && currentView.kind === 'event') {
+  if (ds.sel && isEventInteractive()) {
     ui.evSelId = ds.sel
     ui.evProbPct = null
     return paint()
   }
-  if (ds.event && currentView.kind === 'events') {
+  if (ds.event && (currentView.kind === 'events' || currentView.kind === 'sports')) {
     const prev = { data: currentView.data, meta: currentView.meta, result: currentView.result }
     void callTool('get_event_markets', { eventId: ds.event }).then(
       (r) => {
         if (!oddsFormatPinned && r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY] as OddsFmt
         if (r.isError || !r.structuredContent?.event) return showFailure(r)
-        slateSnapshot = prev
+        if (currentView.kind === 'events') slateSnapshot = prev
         ui.eventTab = 'markets'
         ui.evSelId = ''
         ui.evProbPct = null
@@ -1405,8 +1410,8 @@ root.addEventListener('input', (e) => {
   if (el?.dataset?.input === 'ev-prob') {
     ui.evProbPct = Number(el.value)
     paint()
-    const evName = currentView.data?.event?.name ?? ''
-    updateModelContext(`Customer is simulating EV/Kelly on ${evName} with fair win probability ${ui.evProbPct}%.`)
+    const evName = currentView.data?.event?.name ?? currentView.data?.fixture?.name ?? ''
+    updateModelContext(`Customer is simulating EV/Kelly on ${evName} with win probability ${ui.evProbPct}%.`)
   }
 })
 
@@ -1418,12 +1423,7 @@ onHostChange(() => {
 // Lets Claude and MCP Apps v2.1 hosts steer the ALREADY-OPEN quant workbench in place instead of
 // mounting duplicate cards. All view tools are read-only UI/analytics mutations; none place bets.
 function findEventSelections(): { sel: Any; mkt: Any; mq: ReturnType<typeof analyzeMarket> }[] {
-  const out: { sel: Any; mkt: Any; mq: ReturnType<typeof analyzeMarket> }[] = []
-  for (const m of (currentView.data?.markets ?? []).filter((x: Any) => x.isMainLine !== false)) {
-    const mq = analyzeMarket(m)
-    for (const s of m.selections ?? []) if (decOf(s.price) > 1) out.push({ sel: s, mkt: m, mq })
-  }
-  return out
+  return collectEventSelections(activeEventMarkets())
 }
 
 function matchSel(sels: ReturnType<typeof findEventSelections>, query?: string) {
@@ -1461,7 +1461,7 @@ registerViewTool(
       oddsFormat = args.oddsFormat as OddsFmt
       oddsFormatPinned = true
     }
-    if (args.tab && currentView.kind === 'event') ui.eventTab = args.tab
+    if (args.tab && isEventInteractive()) ui.eventTab = args.tab
     if (args.mode && currentView.kind === 'events') ui.slateMode = args.mode
     if (args.sort) {
       if (currentView.kind === 'events') ui.slateSort = args.sort

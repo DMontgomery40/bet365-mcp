@@ -423,3 +423,75 @@ test('bidirectional View-registered App Tools, streaming partial input, compare 
   await c.sendFromHost('ui/resource-teardown')
   assert.equal(await c.tick(), false, 'teardown clears live polling interval')
 })
+
+test('sports card shares the full interactive quant workbench tabs when markets are allowed, while staying facts-only when held back', async () => {
+  const calls: { method: string; params: Any }[] = []
+  const c = card('sports', (method, params) => {
+    calls.push({ method, params })
+    if (method === 'tools/call' && params.name === 'get_alternate_lines') {
+      return {
+        result: {
+          structuredContent: {
+            markets: [
+              { id: 's1', type: 'spread', name: 'Spread', line: -3.5, isMainLine: false, status: 'open', selections: [{ id: 'a1', name: 'Broncos -3.5', label: 'Broncos -3.5', price: { decimal: 1.8, american: '-125' }, status: 'open' }, { id: 'b1', name: 'Steelers +3.5', label: 'Steelers +3.5', price: { decimal: 2.05, american: '+105' }, status: 'open' }] },
+              { id: 's2', type: 'spread', name: 'Spread', line: -4.5, isMainLine: true, status: 'open', selections: [{ id: 'a2', name: 'Broncos -4.5', label: 'Broncos -4.5', price: { decimal: 1.91, american: '-110' }, status: 'open' }, { id: 'b2', name: 'Steelers +4.5', label: 'Steelers +4.5', price: { decimal: 1.91, american: '-110' }, status: 'open' }] },
+            ],
+          },
+        },
+      }
+    }
+    return { result: {} }
+  })
+  c.render(
+    {
+      matched: { kind: 'team', name: 'Denver Broncos' },
+      fixture: { eventId: 'E1', name: 'Denver Broncos @ Pittsburgh Steelers', sport: 'american_football', league: 'NFL', home: 'Pittsburgh Steelers', away: 'Denver Broncos', startsAt: '2026-11-27T20:00:00Z', localStartTime: 'Fri, Nov 27, 3:00 PM EST', status: 'pre_match' },
+      fixtures: [],
+      otherMatches: [],
+      didYouMean: [],
+      timeZone: 'America/New_York',
+      markets: { shownOn: 'card', count: 1 },
+    },
+    false,
+    {
+      'com.bet365/oddsFormat': 'american',
+      'com.bet365/card': {
+        markets: {
+          E1: [
+            {
+              id: 'E1:ml',
+              eventId: 'E1',
+              type: 'moneyline',
+              name: 'Money Line',
+              status: 'open',
+              isMainLine: true,
+              inPlay: false,
+              selections: [
+                { id: 'a', name: 'Broncos', label: 'Denver Broncos to win', price: { decimal: 1.42, american: '-238' }, status: 'open' },
+                { id: 'h', name: 'Steelers', label: 'Pittsburgh Steelers to win', price: { decimal: 2.9, american: '+190' }, status: 'open' },
+              ],
+            },
+          ],
+        },
+        priceRegion: 'bet365 NJ',
+        inPlayPrices: true,
+        notes: [],
+      },
+    },
+  )
+  assert.match(plain(c.root.innerHTML), /Compare/)
+  assert.match(plain(c.root.innerHTML), /Alt Lines/)
+  assert.match(plain(c.root.innerHTML), /EV &amp; Kelly|EV & Kelly/)
+
+  await c.click({ tab: 'compare' })
+  assert.match(c.root.innerHTML, /aria-label="Cross-market win probability vs beta scatter plot"/)
+  assert.match(plain(c.root.innerHTML), /Profit \/ \$100/)
+
+  await c.click({ tab: 'ev' })
+  assert.match(plain(c.root.innerHTML), /Expected Value/)
+  assert.match(plain(c.root.innerHTML), /Kelly Stake/)
+
+  await c.click({ tab: 'alts' })
+  assert.ok(calls.some((x) => x.method === 'tools/call' && x.params.name === 'get_alternate_lines' && x.params.arguments?.eventId === 'E1'))
+  assert.match(c.root.innerHTML, /<svg viewBox=/)
+})

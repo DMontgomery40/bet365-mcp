@@ -349,8 +349,8 @@ export const sportsLookup = defineTool({
   // particular market asked for as text, or a bet slip, go to those.
   guide: {
     returns:
-      "Live scores, upcoming fixtures and start times, and a player's next game, for a team, player, league or sport, shown with bet365's card for that game or player.",
-    rules: "The card carries bet365's lines (where no card is shown, the text does); give prices in text only when the customer asks.",
+      "Schedule facts (live score, start time or next opponent) for casual sports questions without odds or game analysis, shown with bet365's card.",
+    rules: "The card carries bet365's lines (where no card is shown, the text does); give prices in text only when the customer asks, and call get_event_markets directly for odds or game analysis.",
   },
   input: z.object({
     playerName: z.string().min(2).max(80).optional().describe('A player\'s name only, e.g. "Bo Nix"'),
