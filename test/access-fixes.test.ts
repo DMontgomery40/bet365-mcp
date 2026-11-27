@@ -367,16 +367,18 @@ test('a client that never says whether it shows cards still gets the lines from 
   // 2025-era clients (no capabilities with each request) on the endpoints that negotiate cards.
   lines(await call(await connect({ platform: PLATFORMS.claude }), 'sports_lookup', { teamName: 'Broncos' }), 'claude, 2025-era')
   lines(await call(await connect({ platform: PLATFORMS.generic }), 'sports_lookup', { teamName: 'Broncos' }), '/mcp, 2025-era')
+  await customer('cd1', 'GB')
+  lines(await call(await connect({ platform: PLATFORMS.grok, token: tokenFor('cd1', 'grok') }), 'sports_lookup', { teamName: 'Broncos' }), 'grok, 2025-era')
   // Unchanged: a client that declares MCP Apps gets the card; ChatGPT always does.
   const APPS = { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } }
   card(await call(await declaring(PLATFORMS.claude, APPS), 'sports_lookup', { teamName: 'Broncos' }), 'claude, declares MCP Apps')
   card(await call(await declaring(PLATFORMS.generic, APPS), 'sports_lookup', { teamName: 'Broncos' }), '/mcp, declares MCP Apps')
+  card(await call(await declaring(PLATFORMS.grok, APPS, tokenFor('cd1', 'grok')), 'sports_lookup', { teamName: 'Broncos' }), 'grok, declares MCP Apps')
   card(await call(await connect({ platform: PLATFORMS.chatgpt }), 'sports_lookup', { teamName: 'Broncos' }), 'chatgpt, 2025-era')
-  // Grok: text by default, as before, and no card data.
-  await customer('cd1', 'GB')
-  const grok = await call(await connect({ platform: PLATFORMS.grok, token: tokenFor('cd1', 'grok') }), 'sports_lookup', { teamName: 'Broncos' })
-  assert.equal(grok.structuredContent!.markets.shownOn, 'text')
-  assert.equal(grok._meta?.['com.bet365/card'], undefined)
+  // Grok 2026-07-28 client declaring no MCP Apps: text only, with no card data.
+  const grokText = await call(await declaring(PLATFORMS.grok, {}, tokenFor('cd1', 'grok')), 'sports_lookup', { teamName: 'Broncos' })
+  assert.equal(grokText.structuredContent!.markets.shownOn, 'text')
+  assert.equal(grokText._meta?.['com.bet365/card'], undefined)
 })
 
 test('a boosts card where promotions are off through an assistant gives that reason, not "No boosts right now"', async () => {

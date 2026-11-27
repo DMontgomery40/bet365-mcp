@@ -26,7 +26,7 @@ beforeEach(() => {
 })
 
 const withHistory = (id: string) => customer(id, 'GB', { enabled: true, perBetMinor: 10_000, perDayMinor: 50_000 }, { history: true })
-const grok = (id: string, scope?: string) => connect({ platform: PLATFORMS.grok, token: tokenFor(id, 'grok', scope) })
+const grok = (id: string, scope?: string) => connect({ platform: PLATFORMS.grok, token: tokenFor(id, 'grok', scope), textOnly: true })
 type Client = Awaited<ReturnType<typeof connect>>
 const reviewOffer = async (c: Client) => (await call(c, 'list_bets', { status: 'settled', limit: 2 })).structuredContent?.suggestion
 const teamNewsOffer = async (c: Client) => (await call(c, 'get_event_markets', { eventId: 'E3' })).structuredContent?.suggestion

@@ -177,7 +177,7 @@ test('where a card is served, structuredContent has no lines, prices note, accou
 test('where no card is served, structuredContent carries the same lines, prices line and first-time notice as the text, for a host that gives the model only structuredContent', async () => {
   const TEXT_NOTICE = "The customer can ask to stop seeing bet365's prices with sports answers: stop_sports_cards turns them off."
   await customer('sc1', 'GB')
-  const grok = await connect({ platform: PLATFORMS.grok, token: tokenFor('sc1', 'grok') })
+  const grok = await connect({ platform: PLATFORMS.grok, token: tokenFor('sc1', 'grok'), textOnly: true })
   for (const [args, first] of [[{ teamName: 'broncos' }, true], [{ playerName: 'Bo Nix' }, false], [{ sport: 'american football' }, false]] as const) {
     const r = await lookup(grok, args)
     const s = r.structuredContent!
@@ -210,7 +210,7 @@ test('where no card is served, structuredContent carries the same lines, prices 
 
 test('where no card is served, the text carries the main lines in the customer’s odds format, with selection ids, and where to get more', async () => {
   await customer('n1', 'GB') // fractional
-  const grok = await connect({ platform: PLATFORMS.grok, token: tokenFor('n1', 'grok') })
+  const grok = await connect({ platform: PLATFORMS.grok, token: tokenFor('n1', 'grok'), textOnly: true })
   const r = await lookup(grok, { teamName: 'broncos' })
   assert.equal(card(r), undefined, 'no card data where no card is shown')
   assert.equal(r.structuredContent!.markets.shownOn, 'text')
@@ -231,10 +231,13 @@ test('where no card is served, the text carries the main lines in the customer�
 
 test("whether a card is served follows the request's negotiated answer, and the profile's default where the tool runs outside the server", async () => {
   const base = { caller: null, providers } as unknown as ToolContext
+  const noWidgets = { ...PLATFORMS.grok, widgets: 'none' as const }
   assert.equal(cardsOf({ ...base, platform: PLATFORMS.generic }), true)
-  assert.equal(cardsOf({ ...base, platform: PLATFORMS.grok }), false)
+  assert.equal(cardsOf({ ...base, platform: PLATFORMS.grok }), true)
+  assert.equal(cardsOf({ ...base, platform: noWidgets }), false)
   assert.equal(cardsOf({ ...base, platform: PLATFORMS.generic, cards: false }), false)
-  assert.equal(cardsOf({ ...base, platform: PLATFORMS.grok, cards: true }), true)
+  assert.equal(cardsOf({ ...base, platform: PLATFORMS.grok, cards: false }), false)
+  assert.equal(cardsOf({ ...base, platform: noWidgets, cards: true }), true)
   const textOnly = await direct({ teamName: 'broncos' }, { cards: false })
   assert.match(textOnly.content[0].text, /Broncos 1\.16 \[E1\|ml\|home\]/, 'decimal for someone not signed in')
   assert.equal(card(textOnly), undefined)
@@ -281,7 +284,7 @@ test('a live game shows the score and clock, with in-play prices when the odds s
 /** Each case: the facts, no markets anywhere, nothing about betting, on a host with cards and one without. */
 async function factsOnly(id: string, reason: string) {
   const viaCards = await lookup(await connect({ token: tokenFor(id) }), { teamName: 'broncos' })
-  const viaText = await lookup(await connect({ platform: PLATFORMS.grok, token: tokenFor(id, 'grok') }), { teamName: 'broncos' })
+  const viaText = await lookup(await connect({ platform: PLATFORMS.grok, token: tokenFor(id, 'grok'), textOnly: true }), { teamName: 'broncos' })
   for (const r of [viaCards, viaText]) {
     assert.equal(r.isError, undefined, r.content[0].text)
     assert.equal(r.structuredContent!.fixture.eventId, 'E1', `${reason}: the question is still answered`)
@@ -473,9 +476,9 @@ test('no promotion, boost or bonus bet ever reaches the card or the text', async
   // An odds service that attaches offers to its markets: nothing but the market and its prices goes on.
   odds.getMarkets = async (id, q) =>
     (await realGetMarkets(id, q)).map((m) => ({ ...m, boost: { label: 'Boosted!' }, promotion: 'Bet £10 get £30', selections: m.selections.map((s) => ({ ...s, boostedPrice: { decimal: 9.9 }, bonusBet: true })) }) as never)
-  for (const [platform, token] of [[PLATFORMS.generic, tokenFor('p1')], [PLATFORMS.grok, tokenFor('p1', 'grok')]] as const) {
+  for (const [platform, token, textOnly] of [[PLATFORMS.generic, tokenFor('p1'), false], [PLATFORMS.grok, tokenFor('p1', 'grok'), true]] as const) {
     for (const args of [{ teamName: 'broncos' }, { leagueName: 'NFL' }, { eventId: 'E3' }]) {
-      const r = await lookup(await connect({ platform, token }), args)
+      const r = await lookup(await connect({ platform, token, textOnly }), args)
       assert.doesNotMatch(JSON.stringify(r), /boost|promotion|bonus|Bet £10|"decimal":9\.9/i, `${platform.id} ${JSON.stringify(args)}`)
     }
   }

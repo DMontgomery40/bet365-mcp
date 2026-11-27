@@ -44,20 +44,21 @@ export const grok: PlatformProfile = {
   consent: 'all-at-sign-in',
   // consent: 'step-up',
 
-  // Text only by default. Grok is not in the MCP Apps client matrix, and docs.x.ai never mentions
-  // `ui://` or MCP Apps as of 21 November 2026. grok.com's 2026-10-03 release note mentions
-  // "connector apps" and "interactive app cards" without saying how they are built, and Grok Bot's
-  // changelog names MCP App cards ("Apps that a connector returns inside its answer show as
-  // interactive cards in the chat", 2026-11-05, https://x.ai/changelog/bot); neither has been tested
-  // with this server in a signed-in account. Grok Bot reaches this same endpoint, so the endpoint
-  // negotiates: a request whose client capabilities declare MCP Apps is served cards; one that
-  // carries none, or declares no MCP Apps, gets text, with text-only offers (`src/suggestions.ts`)
-  // and `stop_suggestions` in place of card buttons. Switch the default to `'mcp-apps'` once grok.com
-  // is confirmed to render them.
-  widgets: 'none',
-  // widgets: 'mcp-apps',
+  // MCP Apps cards by default, with capability negotiation (`cardMode: 'negotiate'`). Grok Bot's
+  // changelog documents MCP App cards ("Apps that a connector returns inside its answer show as
+  // interactive cards in the chat", 2026-11-05; "Clicking a message button in an MCP App puts its
+  // text in the chat box", 2026-11-18, https://x.ai/changelog/bot) and grok.com's 2026-10-03
+  // release note mentions "connector apps" and "interactive app cards". Grok Bot speaks 2025-era
+  // MCP and sends no per-request `2026-07-28` client capabilities, so defaulting to `'none'` hid
+  // all `ui://` cards from Grok Bot desktop. With `'mcp-apps'` + `'negotiate'`, 2025-era Grok Bot
+  // desktop receives interactive cards (`cardsByDefault: true`, so `sports_lookup` also includes
+  // main lines in text for text-only surfaces like mobile or xAI API), while a 2026-07-28 client
+  // that sends capabilities without `io.modelcontextprotocol/ui` still gets plain text with
+  // text-only offers (`src/suggestions.ts`) and `stop_suggestions`.
+  widgets: 'mcp-apps',
+  // widgets: 'none',
   cardMode: 'negotiate',
-  // cardMode: 'always',            // text only whatever the client declares
+  // cardMode: 'always',            // cards whatever the client declares
 
   // On the xAI API, `require_approval` is not supported as of 21 November 2026, so there is no
   // host-side approval gate between the model and a tool; the out-of-band confirmation page is the

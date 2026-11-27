@@ -47,7 +47,7 @@ export async function customer(id: string, jurisdiction = 'GB', allowance: Param
 
 type Elicit = (p: { mode?: string; url?: string; message: string }) => Promise<{ action: string; content?: Record<string, unknown> }>
 
-export async function connect(opts: { platform?: Profile; token?: string; elicitation?: 'url' | 'form'; onElicit?: Elicit } = {}) {
+export async function connect(opts: { platform?: Profile; token?: string; elicitation?: 'url' | 'form'; onElicit?: Elicit; textOnly?: boolean } = {}) {
   const platform = opts.platform ?? PLATFORMS.generic
   const path = platform.id === 'generic' ? '/mcp' : `/mcp/${platform.id}`
   const fetchImpl = async (input: string | URL | Request, init?: RequestInit) => {
@@ -55,8 +55,9 @@ export async function connect(opts: { platform?: Profile; token?: string; elicit
     if (opts.token) req.headers.set('authorization', `Bearer ${opts.token}`)
     return handleMcp(req, platform)
   }
-  // Clients that can open URLs speak 2026-07-28, where capabilities travel with each request.
-  const client = new Client({ name: 'test', version: '1.0.0' }, { capabilities: opts.elicitation ? { elicitation: { [opts.elicitation]: {} } } : {}, ...(opts.elicitation ? { versionNegotiation: { mode: 'auto' } } : {}) } as never)
+  // Clients that can open URLs or negotiate text-only speak 2026-07-28, where capabilities travel with each request.
+  const negotiated = !!opts.elicitation || !!opts.textOnly
+  const client = new Client({ name: 'test', version: '1.0.0' }, { capabilities: opts.elicitation ? { elicitation: { [opts.elicitation]: {} } } : {}, ...(negotiated ? { versionNegotiation: { mode: 'auto' } } : {}) } as never)
   if (opts.onElicit) client.setRequestHandler('elicitation/create', async (r: { params: { mode?: string; url?: string; message: string } }) => opts.onElicit!(r.params) as never)
   await client.connect(new StreamableHTTPClientTransport(new URL(`https://mcp.test${path}`), { fetch: fetchImpl as never }))
   return client

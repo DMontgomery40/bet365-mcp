@@ -51,9 +51,9 @@ async function onLab(id: (typeof LABS)[number], opts: { capabilities?: Record<st
 
 /**
  * Tools each endpoint lists to a client that sends no capabilities: all 42, less stop_suggestions
- * where cards are served (generic, Claude, ChatGPT and Gemini by default); Grok serves no cards by default.
+ * since every endpoint serves cards by default (text-only 2026-07-28 clients still negotiate 42).
  */
-const LISTED = { generic: 41, claude: 41, chatgpt: 41, grok: 42, gemini: 41 } as const
+const LISTED = { generic: 41, claude: 41, chatgpt: 41, grok: 41, gemini: 41 } as const
 
 test('PLATFORMS, MCP_PATHS, platformFor and LABS stay in sync', () => {
   assert.deepEqual(Object.keys(PLATFORMS), [...LABS])
@@ -267,11 +267,13 @@ test('the offers follow the negotiated answer: text on Claude Code, none where c
   await withHistory('cc2')
   assert.equal(await offer(await client(PLATFORMS.claude, { legacy: true, token: tokenFor('cc2', 'claude') })), undefined)
   assert.equal(await offer(await client(PLATFORMS.claude, { capabilities: { extensions: APPS }, token: tokenFor('cc2', 'claude') })), undefined)
-  // Grok with MCP Apps declared gets cards, so no offer either; Grok without, as before, does.
+  // Grok: clients getting cards (MCP Apps declared, or 2025-era legacy default for Grok Bot desktop) get no text offer;
+  // a 2026-07-28 client sending capabilities without MCP Apps gets text offers.
   await withHistory('gb1')
+  assert.equal(await offer(await client(PLATFORMS.grok, { legacy: true, token: tokenFor('gb1', 'grok') })), undefined)
   assert.equal(await offer(await client(PLATFORMS.grok, { capabilities: { extensions: APPS }, token: tokenFor('gb1', 'grok') })), undefined)
   await withHistory('gb2')
-  assert.equal((await offer(await client(PLATFORMS.grok, { legacy: true, token: tokenFor('gb2', 'grok') })))?.kind, 'betting_review')
+  assert.equal((await offer(await client(PLATFORMS.grok, { capabilities: CLAUDE_CODE, token: tokenFor('gb2', 'grok') })))?.kind, 'betting_review')
   // Gemini: clients getting cards (MCP Apps declared, or 2025-era legacy default) get no text offer;
   // a 2026-07-28 client sending capabilities without MCP Apps gets text offers.
   await withHistory('gm1')
@@ -281,21 +283,15 @@ test('the offers follow the negotiated answer: text on Claude Code, none where c
   assert.equal((await offer(await client(PLATFORMS.gemini, { capabilities: CLAUDE_CODE, token: tokenFor('gm2', 'gemini') })))?.kind, 'betting_review')
 })
 
-test('a client that sends no capabilities gets what it got before, on every endpoint', async () => {
+test('a client that sends no capabilities gets cards by default on every endpoint', async () => {
   for (const id of LABS) {
     const c = await onLab(id, { legacy: true })
     const seen = await cardsOn(c)
     assert.equal(seen.names.length, LISTED[id], id)
-    if (id === 'grok') {
-      assert.equal(seen.ui, undefined, 'grok: text only')
-      assert.ok(!seen.resources && !seen.extension)
-      assert.ok(seen.names.includes('stop_suggestions'))
-    } else {
-      assert.equal(seen.ui.resourceUri, 'ui://bet365/event.html', id)
-      assert.ok(seen.resources && seen.extension, id)
-      // One card per widget, the sports card included.
-      assert.equal((await c.listResources()).resources.length, 9, id)
-    }
+    assert.equal(seen.ui.resourceUri, 'ui://bet365/event.html', id)
+    assert.ok(seen.resources && seen.extension, id)
+    // One card per widget, the sports card included.
+    assert.equal((await c.listResources()).resources.length, 9, id)
   }
 })
 

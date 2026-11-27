@@ -89,7 +89,7 @@ test('a signed-in Washington account gets no prices from the sports lookup or fr
   const lookup = await call(c, 'sports_lookup', { teamName: 'broncos' })
   assert.deepEqual(lookup.structuredContent!.markets, { shownOn: 'none', count: 0, reason: 'not_offered_here' })
   assert.equal(card(lookup), undefined)
-  const textOnly = await call(await connect({ platform: PLATFORMS.grok, token: tokenFor('wa1', 'grok') }), 'sports_lookup', { teamName: 'broncos' })
+  const textOnly = await call(await connect({ platform: PLATFORMS.grok, token: tokenFor('wa1', 'grok'), textOnly: true }), 'sports_lookup', { teamName: 'broncos' })
   assert.deepEqual(textOnly.structuredContent!.markets, { shownOn: 'none', count: 0, reason: 'not_offered_here' })
   assert.equal(textOnly.structuredContent!.mainLines, undefined)
 

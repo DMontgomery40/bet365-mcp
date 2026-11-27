@@ -864,16 +864,6 @@ Tools:
   }
  },
  {
-  "name": "stop_suggestions",
-  "title": "Stop suggestions",
-  "description": "Stops the assistant's occasional offers of extra help, such as a review of past bets, for this customer. No tool turns them back on.",
-  "inputSchema": {
-   "$schema": "https://json-schema.org/draft/2020-12/schema",
-   "type": "object",
-   "properties": {}
-  }
- },
- {
   "name": "create_alert",
   "title": "Set an alert",
   "description": "Sets a one-time alert that bet365 sends through its own app when one of the customer's bets settles, a bet's cash out value reaches an amount, a game is about to start, or a selection reaches a price. Only when the customer asks for one. Nothing is posted in this chat and nothing is bet.",

@@ -4,8 +4,8 @@
 // test/triggering.test.ts to check those files are current.
 //
 // The client is a 2026-07-28 one with that lab's default card support: it declares MCP Apps where
-// the profile serves cards by default (`widgets: 'mcp-apps'`: Claude, ChatGPT, Gemini, /mcp) and declares
-// none where it does not (Grok), so each endpoint lists the tools a host with its default gets.
+// the profile serves cards by default (`widgets: 'mcp-apps'`: Claude, ChatGPT, Grok, Gemini, /mcp)
+// and declares none where it does not, so each endpoint lists the tools a host with its default gets.
 //
 // The modules are imported when called, not at the top, so whoever calls this sets the environment
 // first (`PUBLIC_BASE_URL`, and the memory store) and the server reads it.

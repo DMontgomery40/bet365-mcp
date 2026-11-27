@@ -1,8 +1,8 @@
 {
   "lab": "grok",
   "endpoint": "/mcp/grok",
-  "clientDeclaresMcpApps": false,
-  "cards": false,
+  "clientDeclaresMcpApps": true,
+  "cards": true,
   "instructions": "bet365: sports teams, players, fixtures, live scores and odds; bets, account, alerts, safer gambling. Call one game tool per turn (get_event_markets by team). Never suggest a bet or a stake; bring up promotions only if asked. Place a bet only when the customer asks to place that exact quote; approve it on bet365, never in chat. If gambling is harming them, use gambling_harm_support.",
   "tools": [
     {
@@ -855,16 +855,6 @@
         "required": [
           "format"
         ]
-      }
-    },
-    {
-      "name": "stop_suggestions",
-      "title": "Stop suggestions",
-      "description": "Stops the assistant's occasional offers of extra help, such as a review of past bets, for this customer. No tool turns them back on.",
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {}
       }
     },
     {

@@ -118,7 +118,7 @@ test('a bet placed now carries what the review groups by, and a partial cash out
 
 // ── The occasional offer ─────────────────────────────────────────────────────
 
-const grok = (id: string) => connect({ platform: PLATFORMS.grok, token: tokenFor(id, 'grok') })
+const grok = (id: string) => connect({ platform: PLATFORMS.grok, token: tokenFor(id, 'grok'), textOnly: true })
 const offered = async (c: Awaited<ReturnType<typeof connect>>, tool = 'list_bets', args: Record<string, unknown> = { status: 'settled', limit: 2 }) => {
   const r = await call(c, tool, args)
   return { suggestion: r.structuredContent!.suggestion, text: r.content[0].text }
