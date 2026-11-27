@@ -1,8 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { OddsApiIoOdds, buildOddsApiMarkets, toCanonicalEvent } from '../src/providers/odds-api-io/odds'
+import { OddsApiIoOdds, buildOddsApiMarkets, pickMainLine, toCanonicalEvent } from '../src/providers/odds-api-io/odds'
+import { windowAlternates } from '../src/tools/odds'
 import { config, configProblems, getProviders, setProviders } from '../src/config'
-import { call, connect, install, reset } from './helpers'
+import { PLATFORMS, call, connect, customer, install, reset, tokenFor } from './helpers'
 
 const future = new Date(Date.now() + 86_400_000).toISOString()
 
@@ -300,4 +301,145 @@ test('OddsApiIoOdds: playerPropsAvailable is true when props exist, game-wide ge
   assert.equal(tdProps.structuredContent!.markets.length, 2, 'touchdown matches Anytime TD')
   assert.equal(tdProps.structuredContent!.markets[0].player.name, 'Star RB', 'shorter-priced starter ranks ahead of alphabetical backup')
   reset()
+})
+
+// ── Broncos @ Steelers (Nov 27, 2026): 78 alternate spreads and 81 alternate totals ─────────────
+// Shaped on the real Odds-API.io v3 payload for event 71516060: one undifferentiated ladder per
+// market, the main line not flagged, and a whole-number Total 37 at 1.84 / 1.81 (9.6% margin) that
+// is closer to even money than the real main line, 36.5 at 1.83 / 2.00 (4.6%).
+const logistic = (x: number) => 1 / (1 + Math.exp(-x))
+// Alternates at about 8% margin, as bet365 prices them (the main lines here are 4.6-5.0%).
+const dec = (p: number, margin: number) => Math.max(1.01, Math.round((1 / (p * (1 + margin))) * 100) / 100).toFixed(2)
+const nflSpreads = Array.from({ length: 78 }, (_, i) => {
+  const hdp = 24.5 - i * 0.5
+  if (hdp === 4.5) return { hdp, home: '1.93', away: '1.88' }
+  const p = logistic((hdp - 4.5) / 4)
+  return { hdp, home: dec(p, 0.08), away: dec(1 - p, 0.08) }
+})
+const nflTotals = Array.from({ length: 81 }, (_, i) => {
+  const hdp = 16.5 + i * 0.5
+  if (hdp === 36.5) return { hdp, over: '1.83', under: '2.00' }
+  if (hdp === 37) return { hdp, over: '1.84', under: '1.81' }
+  const p = logistic((36.8 - hdp) / 5)
+  return { hdp, over: dec(p, 0.08), under: dec(1 - p, 0.08) }
+})
+const nflEvent = {
+  id: 71516060,
+  home: 'Pittsburgh Steelers',
+  away: 'Denver Broncos',
+  date: future,
+  status: 'pending',
+  sport: { name: 'American Football', slug: 'american-football' },
+  league: { name: 'USA - NFL', slug: 'usa-nfl' },
+  bookmakers: {
+    'bet365 NJ': [
+      { name: 'ML', updatedAt: '2026-11-27T09:19:38.389Z', odds: [{ home: '2.90', away: '1.42' }] },
+      { name: 'Spread', updatedAt: '2026-11-27T14:56:05.702Z', odds: nflSpreads },
+      { name: 'Totals', updatedAt: '2026-11-27T10:28:50.688Z', odds: nflTotals },
+      {
+        name: 'Player Props',
+        updatedAt: '2026-11-27T16:50:19.417Z',
+        odds: [
+          { label: 'Bo Nix (Passing Yards)', hdp: 201.5, over: '1.86', under: '1.86' },
+          { label: 'Bo Nix (Rushing Yards)', hdp: 10.5, over: '1.90', under: '1.83' },
+          { label: 'Bo Nix (Passing + Rushing Yards)', hdp: 223.5, over: '1.86', under: '1.86' },
+        ],
+      },
+    ],
+  },
+}
+const nflFetcher: typeof fetch = async (input) => (String(input).includes('/v3/odds') ? Response.json(nflEvent) : Response.json([nflEvent]))
+
+test('the main line is the lowest-margin line near even money, not the line whose prices are closest together', () => {
+  const mkts = buildOddsApiMarkets(nflEvent, nflEvent.bookmakers['bet365 NJ'])
+  const mainTotal = mkts.filter((m) => m.type === 'total' && m.isMainLine)
+  assert.equal(mainTotal.length, 1)
+  assert.equal(mainTotal[0].line, 36.5, 'Total 37 at 1.84 / 1.81 (9.6% margin) is an alternate, not the main line')
+  assert.deepEqual(mainTotal[0].selections.map((s) => s.price.decimal), [1.83, 2])
+  const mainSpread = mkts.filter((m) => m.type === 'spread' && m.isMainLine)
+  assert.equal(mainSpread.length, 1)
+  assert.equal(mainSpread[0].line, 4.5)
+  assert.deepEqual(mainSpread[0].selections.map((s) => [s.name, s.price.decimal]), [['Steelers +4.5', 1.93], ['Broncos -4.5', 1.88]])
+  assert.equal(mkts.filter((m) => m.type === 'spread').length, 78)
+  assert.equal(mkts.filter((m) => m.type === 'total').length, 81)
+
+  // Ties on margin go to the better balanced line; with nothing near even, the best balanced line.
+  assert.deepEqual(pickMainLine([[1.9, 1.92], [1.91, 1.91]], (c) => [c[0], c[1]]), [1.91, 1.91])
+  assert.deepEqual(pickMainLine([[1.2, 4.5], [1.4, 2.9]], (c) => [c[0], c[1]]), [1.4, 2.9])
+  assert.equal(pickMainLine([[null, 1.9]], (c) => [c[0], c[1]]), null)
+})
+
+test('markets carry when the odds service last saw them change, and get_event_markets says so', async () => {
+  const mkts = buildOddsApiMarkets(nflEvent, nflEvent.bookmakers['bet365 NJ'])
+  assert.equal(mkts.find((m) => m.type === 'moneyline')!.updatedAt, '2026-11-27T09:19:38.389Z')
+  assert.equal(mkts.find((m) => m.type === 'total')!.updatedAt, '2026-11-27T10:28:50.688Z')
+  assert.equal(buildOddsApiMarkets(nbaEvent, nbaEvent.bookmakers['bet365 NJ'])[0].updatedAt, undefined, 'absent upstream, absent here')
+
+  reset()
+  install({ odds: new OddsApiIoOdds('test-key', 'bet365 NJ', nflFetcher) })
+  const r = await call(await connect(), 'get_event_markets', { eventId: '71516060' })
+  assert.equal(r.isError, undefined, r.content[0].text)
+  assert.match(r.content[0].text, /Total Points: Over 36\.5 1\.83 .*Under 36\.5 2\.00/)
+  assert.match(r.content[0].text, /Odds last changed upstream: Money Line 2026-11-27 09:19 UTC, Spread 2026-11-27 14:56 UTC, Total Points 2026-11-27 10:28 UTC\./)
+  reset()
+})
+
+test('combined player props pass through as bet365 prices them, not as the sum of the single-stat lines', () => {
+  const props = buildOddsApiMarkets(nflEvent, nflEvent.bookmakers['bet365 NJ']).filter((m) => m.type === 'player_prop')
+  const line = (stat: string) => props.find((m) => m.stat === stat)!
+  assert.equal(line('Passing Yards').line, 201.5)
+  assert.equal(line('Rushing Yards').line, 10.5)
+  const combined = line('Passing + Rushing Yards')
+  assert.equal(combined.player?.name, 'Bo Nix')
+  assert.equal(combined.line, 223.5, 'its own line upstream (201.5 + 10.5 = 212 is not how bet365 sets it)')
+  assert.deepEqual(combined.selections.map((s) => [s.name, s.price.decimal]), [['Over 223.5', 1.86], ['Under 223.5', 1.86]])
+})
+
+test('get_event_markets with includeAlternates fits an NFL game with 150+ alternate lines on every host instead of RESULT_TOO_LARGE', async () => {
+  reset()
+  for (const p of Object.values(PLATFORMS)) {
+    install({ odds: new OddsApiIoOdds('test-key', 'bet365 NJ', nflFetcher) })
+    await customer(`alts-${p.id}`)
+    const c = await connect({ platform: p as never, token: tokenFor(`alts-${p.id}`, p.id) })
+    const r = await call(c, 'get_event_markets', { team: 'Broncos', includeAlternates: true })
+    assert.equal(r.isError, undefined, `${p.id}: ${r.content[0].text}`)
+    assert.ok(JSON.stringify(r).length < p.limits.maxResultChars, `${p.id}: ${JSON.stringify(r).length} characters`)
+    const markets = r.structuredContent!.markets as { type: string; line?: number; isMainLine?: boolean }[]
+    const spreads = markets.filter((m) => m.type === 'spread')
+    const totals = markets.filter((m) => m.type === 'total')
+    assert.equal(spreads.find((m) => m.isMainLine)?.line, 4.5)
+    assert.equal(totals.find((m) => m.isMainLine)?.line, 36.5)
+    // The lines nearest the main line are kept (both sides of it), the extremes left out and counted.
+    assert.ok(spreads.length > 10 && spreads.length < 78, `${p.id}: ${spreads.length} spreads`)
+    assert.ok(spreads.some((m) => m.line === 3) && spreads.some((m) => m.line === 7))
+    assert.ok(totals.some((m) => m.line === 34.5) && totals.some((m) => m.line === 40.5))
+    assert.ok(!spreads.some((m) => m.line === 24.5) && !totals.some((m) => m.line === 16.5))
+    assert.equal(r.structuredContent!.alternatesOmitted, 78 + 81 - spreads.length - totals.length)
+    assert.match(r.content[0].text, /alternate lines further from the main lines are left out\. For a whole ladder, call get_alternate_lines/)
+    // The text leads with the main lines, then the alternates nearest them.
+    const text = r.content[0].text.split('\n')
+    assert.match(text[1], /^Money Line:/)
+    assert.match(text[2], /^Spread: Steelers \+4\.5 /)
+    assert.match(text[3], /^Total Points: Over 36\.5 /)
+    assert.match(text[4], /^(Spread|Total Points) \(alternate\):/)
+
+    // The card's Alt Lines ladder still gets every line where it fits.
+    const alts = await call(c, 'get_alternate_lines', { eventId: '71516060', type: 'total' })
+    assert.equal(alts.isError, undefined, alts.content[0].text)
+    assert.equal(alts.structuredContent!.markets.length, 81, p.id)
+  }
+  reset()
+})
+
+test('windowAlternates keeps each ladder centred on its main line and leaves other markets alone', () => {
+  const mkts = buildOddsApiMarkets(nflEvent, nflEvent.bookmakers['bet365 NJ'])
+  const { markets, omitted, distance } = windowAlternates(mkts, 2)
+  assert.deepEqual(markets.filter((m) => m.type === 'spread').map((m) => m.line), [3.5, 4, 4.5, 5, 5.5])
+  assert.deepEqual(markets.filter((m) => m.type === 'total').map((m) => m.line), [35.5, 36, 36.5, 37, 37.5])
+  assert.equal(markets.filter((m) => m.type === 'player_prop').length, 3)
+  assert.ok(markets.some((m) => m.type === 'moneyline'))
+  assert.equal(omitted, 78 + 81 - 10)
+  assert.equal(distance.get('71516060:total:37'), 1)
+  assert.equal(distance.get('71516060:total:36.5'), undefined)
+  assert.equal(windowAlternates(mkts, 0).markets.filter((m) => m.type === 'total').length, 1)
 })

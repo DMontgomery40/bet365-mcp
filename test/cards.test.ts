@@ -10,7 +10,7 @@ type Any = Record<string, any>
 type Host = (method: string, params: Any) => { result?: Any; error?: { message: string } } | undefined
 
 /** One card in a sandboxed page, with a host that answers its requests through `host` (or not at all). */
-function card(widget: string, host: Host = () => ({ result: {} })) {
+function card(widget: string, host: Host = () => ({ result: {} }), init: Any = {}) {
   const root: Any = {
     innerHTML: '',
     addEventListener: (type: string, fn: (e: unknown) => void) => type === 'click' && (clicks = fn),
@@ -29,7 +29,7 @@ function card(widget: string, host: Host = () => ({ result: {} })) {
         return
       }
       if (msg.id == null || !msg.method) return
-      const answer = msg.method === 'ui/initialize' ? { result: {} } : host(msg.method, msg.params)
+      const answer = msg.method === 'ui/initialize' ? { result: init } : host(msg.method, msg.params)
       if (answer) setImmediate(() => receive({ source: parent, data: { jsonrpc: '2.0', id: msg.id, ...answer } }))
     },
   }
@@ -43,6 +43,7 @@ function card(widget: string, host: Host = () => ({ result: {} })) {
     setInterval: (fn: () => Promise<void>) => (intervals.set(next, fn), next++),
     clearInterval: (id: number) => intervals.delete(id),
     setTimeout: (fn: () => void) => (timeouts.push(fn), 0),
+    clearTimeout: () => {},
     ResizeObserver: class {
       observe() {}
     },
@@ -545,4 +546,38 @@ test('event card skips get_price_history when feed has no priceHistory and shows
   })
   assert.match(plain(p.root.innerHTML), /Bo Nix Anytime TD/)
   assert.match(plain(p.root.innerHTML), /Courtland Sutton Anytime TD/)
+})
+
+test('opening alternate lines tells the model the main line and that the card already shows those lines', async () => {
+  const calls: { method: string; params: Any }[] = []
+  const sel = (id: string, name: string, decimal: number) => ({ id, name, label: name, price: { decimal, american: decimal >= 2 ? `+${Math.round((decimal - 1) * 100)}` : `${Math.round(-100 / (decimal - 1))}` }, status: 'open' })
+  const spread = (line: number, home: number, away: number, isMainLine: boolean) => ({ id: `E1:spread:${line}`, eventId: 'E1', type: 'spread', name: 'Spread', line, isMainLine, status: 'open', inPlay: false, selections: [sel(`h${line}`, `Steelers +${line}`, home), sel(`a${line}`, `Broncos -${line}`, away)] })
+  const c = card(
+    'event',
+    (method, params) => {
+      calls.push({ method, params })
+      if (method === 'tools/call' && params.name === 'get_alternate_lines') return { result: { structuredContent: { markets: [spread(3.5, 1.98, 1.72, false), spread(4.5, 1.93, 1.88, true), spread(5.5, 1.76, 1.9, false)] } } }
+      return { result: {} }
+    },
+    { hostCapabilities: { updateModelContext: true } },
+  )
+  await c.settle()
+  c.render(
+    {
+      event: { id: 'E1', name: 'Denver Broncos @ Pittsburgh Steelers', status: 'pre_match', startsAt: '2026-11-27T20:00:00Z', league: { name: 'NFL' }, home: { name: 'Pittsburgh Steelers' }, away: { name: 'Denver Broncos' } },
+      markets: [spread(4.5, 1.93, 1.88, true)],
+      playerPropsAvailable: false,
+      otherEvents: [],
+      priceRegion: 'bet365 NJ',
+    },
+    false,
+    { 'com.bet365/oddsFormat': 'decimal' },
+  )
+  await c.click({ tab: 'alts' })
+  await c.click({ act: 'load-alts' })
+  c.expireRequests()
+  await c.settle()
+  const sync = calls.filter((x) => x.method === 'ui/update-model-context').at(-1)
+  assert.ok(sync, 'the card syncs model context')
+  assert.equal(sync.params.content[0].text, 'Customer opened alternate spread lines (3 lines; main line 4.5: Steelers +4.5 1.93 / Broncos -4.5 1.88) in the bet365 card, which already shows those lines.')
 })

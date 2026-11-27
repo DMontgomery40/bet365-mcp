@@ -11,7 +11,7 @@ import { SPORT_CATALOG, sportFromText, sportName } from '../canonical/sports'
 import { norm } from '../lib/names'
 import { PricesWithheld, priceAccess } from '../prices'
 import { defineTool, oddsFormatFor, ok, type ToolContext } from './define'
-import { marketLine, selectionText } from './odds'
+import { fitAlternates, marketLine, selectionText } from './odds'
 
 const SportText = z.string().max(40).optional().describe('A sport in the customer\'s words, e.g. "NFL", "soccer", "the dogs"')
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const
@@ -179,10 +179,14 @@ export const getAlternateLines = defineTool({
   async run(args, ctx) {
     const access = await priceAccess(ctx)
     if (!access.show) return ok({ markets: [], pricesWithheld: access.withheld }, access.withheld.message)
-    const markets = await ctx.providers.odds.getMarkets(args.eventId, { types: [args.type], includeAlternates: true })
-    if (!markets.length) throw new Bet365Error('NOT_FOUND', 'No alternate lines for that event.')
+    const all = await ctx.providers.odds.getMarkets(args.eventId, { types: [args.type], includeAlternates: true })
+    if (!all.length) throw new Bet365Error('NOT_FOUND', 'No alternate lines for that event.')
     const format = await oddsFormatFor(ctx)
-    return ok({ markets }, markets.map((m) => marketLine(m, format, `${m.name} ${m.line}${m.isMainLine ? ' (main)' : ''}`)).join('\n'))
+    const text = (ms: typeof all) => ms.map((m) => marketLine(m, format, `${m.name} ${m.line}${m.isMainLine ? ' (main)' : ''}`)).join('\n')
+    // The whole ladder when it fits the host's result limit, else the lines nearest the main line.
+    const { markets, omitted } = fitAlternates(all, ctx.platform.limits.maxResultChars * 0.85, [Infinity, 24, 16, 10, 6, 3, 0], (ms) => JSON.stringify(ms).length + text(ms).length)
+    const more = omitted ? `\n${omitted} lines furthest from the main line are left out to fit this assistant's limit.` : ''
+    return ok({ markets }, text(markets) + more)
   },
 })
 

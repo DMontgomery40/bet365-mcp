@@ -1178,8 +1178,13 @@ async function loadAlts(eventId: string, type: 'spread' | 'total') {
     if (r.isError || !r.structuredContent?.markets) {
       ui.altCache[key] = { error: r?._meta?.[ERROR_KEY]?.message || errorText(r) || `No alternate ${type} lines available.` }
     } else {
-      ui.altCache[key] = { markets: r.structuredContent.markets }
-      updateModelContext(`Customer opened alternate ${type} lines (${r.structuredContent.markets.length} lines) in the bet365 card.`)
+      const ms: Any[] = r.structuredContent.markets
+      ui.altCache[key] = { markets: ms }
+      // Name the main line and say the ladder is already on screen, so the next turn can answer from
+      // it instead of fetching every alternate again into a second card.
+      const main = ms.find((m) => m.isMainLine)
+      const mainText = main ? `; main line ${main.line}: ${(main.selections ?? []).map((s: Any) => `${s.name} ${fmtPrice(s.price, oddsFormat)}`).join(' / ')}` : ''
+      updateModelContext(`Customer opened alternate ${type} lines (${ms.length} lines${mainText}) in the bet365 card, which already shows those lines.`)
     }
   } catch {
     ui.altCache[key] = { error: `Could not load alternate ${type} lines.` }

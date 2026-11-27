@@ -119,6 +119,7 @@ export const Market = z
     inPlay: z.boolean().describe('Priced in-play (live) rather than pre-match'),
     sameGameParlayEligible: z.boolean().optional(),
     cashOutEligible: z.boolean().optional(),
+    updatedAt: z.string().optional().describe('When the odds service last saw this market change (ISO 8601 UTC), where it reports one'),
     selections: z.array(Selection),
   })
   .describe('A betting market on an event')

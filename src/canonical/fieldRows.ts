@@ -554,6 +554,14 @@ export const FIELD_ROWS: Record<string, FieldRow> = {
     ],
     "note": "bet365 internally calls cash out 'close bet' (inferred from keys). US: only if value > Bonus Bets used (https://help.bet365.com/s/en-us/sports/cash-out)."
   },
+  "Market.updatedAt": {
+    "aliases": [
+      "updatedAt",
+      "last_update"
+    ],
+    "note": "Odds-API.io v3 sends updatedAt on each bookmaker market; no verified bet365 market timestamp in the reviewed source contract.",
+    "transform": "epochToIso if the source sends epoch seconds or ms"
+  },
   "Market.selections": {
     "note": "Computed by this server; nothing to map."
   },

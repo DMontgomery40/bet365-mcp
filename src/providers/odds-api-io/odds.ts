@@ -217,11 +217,50 @@ export function toCanonicalEvent(e: ApiEvent, bookmaker?: string): Event {
   }
 }
 
+/** An upstream `updatedAt` as ISO 8601 UTC, or undefined when absent or unreadable. */
+const stamp = (v: unknown): string | undefined => {
+  if (typeof v !== 'string' || !v) return undefined
+  const t = Date.parse(v)
+  return Number.isFinite(t) ? new Date(t).toISOString() : undefined
+}
+
 const fmtHandicap = (n: number) => (n > 0 ? `+${n}` : `${n}`)
 
 function milestoneDisplay(hdp: number): string {
   if (hdp >= 0 && Math.abs((hdp % 1) - 0.5) < 1e-6) return `${Math.ceil(hdp)}+`
   return `Over ${hdp}`
+}
+
+/**
+ * Fair-probability balance a line may be off 50/50 and still count as a main-line candidate (a fair
+ * split between 42.5% and 57.5%, roughly 1.70 / 2.25 at bet365's margins).
+ */
+const MAIN_LINE_BALANCE = 0.075
+
+/**
+ * Picks the main (headline) line from a two-way ladder. Odds-API.io v3 sends bet365's spreads and
+ * totals as one undifferentiated ladder of every line (the main line is not flagged), so it is
+ * inferred. bet365 prices its main line with the smallest margin and alternates with more, so among
+ * the lines priced near an even split the one with the lowest overround is the main line. Picking
+ * just the closest-to-even prices (the old rule) chose an alternate whenever one happened to be
+ * near 50/50: on Broncos @ Steelers it took the whole-number Total 37 at 1.84 / 1.81 (9.6% margin)
+ * over the real main line, 36.5 at 1.83 / 2.00 (4.6%). Overrounds within 0.5% of each other tie,
+ * and then the better balanced line wins. With nothing near even, the best balanced line is taken.
+ */
+export function pickMainLine<T>(candidates: T[], prices: (c: T) => [unknown, unknown]): T | null {
+  const scored = candidates
+    .map((c) => {
+      const [a, b] = prices(c).map((p) => num(p))
+      if (a == null || b == null || a <= 1 || b <= 1) return null
+      const overround = 1 / a + 1 / b
+      return { c, overround, balance: Math.abs(1 / a / overround - 0.5) }
+    })
+    .filter((s): s is { c: T; overround: number; balance: number } => !!s)
+  if (!scored.length) return null
+  const near = scored.filter((s) => s.balance <= MAIN_LINE_BALANCE)
+  if (!near.length) return scored.reduce((best, s) => (s.balance < best.balance ? s : best)).c
+  const lowest = Math.min(...near.map((s) => s.overround))
+  return near.filter((s) => s.overround <= lowest + 0.005).reduce((best, s) => (s.balance < best.balance ? s : best)).c
 }
 
 const STANDALONE_PLAYER_MARKETS = new Set([
@@ -251,9 +290,10 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
     return pr ? { id: `${event.id}|${key}`, marketId, eventId: event.id, name, label, side, line, price: pr, status } : null
   }
 
-  const push = (m: Omit<Market, 'selections' | 'eventId' | 'status' | 'inPlay' | 'period'> & { period?: Market['period'] }, sels: (Selection | null)[]) => {
+  const push = (m: Omit<Market, 'selections' | 'eventId' | 'status' | 'inPlay' | 'period' | 'updatedAt'> & { period?: Market['period'] }, sels: (Selection | null)[], from?: ApiMarket) => {
     const selections = sels.filter((s): s is Selection => !!s)
-    if (selections.length) markets.push({ period: 'full_game', ...m, eventId: event.id, status, inPlay: false, selections })
+    const updatedAt = stamp(from?.updatedAt)
+    if (selections.length) markets.push({ period: 'full_game', ...m, eventId: event.id, status, inPlay: false, ...(updatedAt ? { updatedAt } : {}), selections })
   }
 
   // 1. Money Line / Full Time Result (1X2)
@@ -274,6 +314,7 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
             makeSel(id, 'ml|away', event.away.shortName ?? event.away.name, `${event.away.name} to win`, row.away, 'away'),
             makeSel(id, 'ml|home', event.home.shortName ?? event.home.name, `${event.home.name} to win`, row.home, 'home'),
           ],
+      mlRaw,
     )
   }
 
@@ -286,12 +327,8 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
       if (hdp == null || !toPrice(row.home) || !toPrice(row.away)) continue
       if (!byLine.has(hdp)) byLine.set(hdp, row)
     }
-    const candidates = [...byLine.entries()].map(([hdp, row]) => ({
-      hdp,
-      row,
-      gap: Math.abs((num(row.home) ?? 99) - (num(row.away) ?? 0)),
-    }))
-    const main = candidates.reduce<(typeof candidates)[number] | null>((best, c) => (!best || c.gap < best.gap ? c : best), null)
+    const candidates = [...byLine.entries()].map(([hdp, row]) => ({ hdp, row }))
+    const main = pickMainLine(candidates, (c) => [c.row.home, c.row.away])
     const homeShort = event.home.shortName ?? event.home.name
     const awayShort = event.away.shortName ?? event.away.name
     for (const c of candidates.sort((a, b) => a.hdp - b.hdp)) {
@@ -303,27 +340,24 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
           makeSel(id, `spread:${c.hdp}|home`, `${homeShort} ${fmtHandicap(c.hdp)}`, `${event.home.name} ${fmtHandicap(c.hdp)}`, c.row.home, 'home', c.hdp),
           makeSel(id, `spread:${c.hdp}|away`, `${awayShort} ${fmtHandicap(awayLine)}`, `${event.away.name} ${fmtHandicap(awayLine)}`, c.row.away, 'away', awayLine),
         ],
+        spreadRaw,
       )
     }
   }
 
   // 3. Totals (Totals + Goals Over/Under merged, main line = closest even split)
-  const totalMap = new Map<number, ApiOddsRow>()
+  const totalMap = new Map<number, { row: ApiOddsRow; from: ApiMarket }>()
   for (const m of raw) {
     if (m.name !== 'Totals' && m.name !== 'Goals Over/Under') continue
     for (const row of m.odds ?? []) {
       const hdp = num(row.hdp)
       if (hdp == null || !toPrice(row.over) || !toPrice(row.under)) continue
-      if (!totalMap.has(hdp)) totalMap.set(hdp, row)
+      if (!totalMap.has(hdp)) totalMap.set(hdp, { row, from: m })
     }
   }
   if (totalMap.size) {
-    const candidates = [...totalMap.entries()].map(([hdp, row]) => ({
-      hdp,
-      row,
-      gap: Math.abs((num(row.over) ?? 99) - (num(row.under) ?? 0)),
-    }))
-    const main = candidates.reduce<(typeof candidates)[number] | null>((best, c) => (!best || c.gap < best.gap ? c : best), null)
+    const candidates = [...totalMap.entries()].map(([hdp, { row, from }]) => ({ hdp, row, from }))
+    const main = pickMainLine(candidates, (c) => [c.row.over, c.row.under])
     for (const c of candidates.sort((a, b) => a.hdp - b.hdp)) {
       const id = `${event.id}:total:${c.hdp}`
       push(
@@ -332,6 +366,7 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
           makeSel(id, `total:${c.hdp}|over`, `Over ${c.hdp}`, `${event.name}: Over ${c.hdp} ${cfg.unit.toLowerCase()}`, c.row.over, 'over', c.hdp),
           makeSel(id, `total:${c.hdp}|under`, `Under ${c.hdp}`, `${event.name}: Under ${c.hdp} ${cfg.unit.toLowerCase()}`, c.row.under, 'under', c.hdp),
         ],
+        c.from,
       )
     }
   }
@@ -344,7 +379,7 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
     const tt = raw.find((m) => m.name === mName)
     if (!tt?.odds?.length) continue
     const valid = tt.odds.filter((r) => num(r.hdp) != null && toPrice(r.over) && toPrice(r.under))
-    const best = valid.reduce<ApiOddsRow | null>((b, r) => (!b || Math.abs((num(r.over) ?? 99) - (num(r.under) ?? 0)) < Math.abs((num(b.over) ?? 99) - (num(b.under) ?? 0)) ? r : b), null)
+    const best = pickMainLine(valid, (r) => [r.over, r.under])
     for (const r of valid) {
       const hdp = num(r.hdp)!
       const id = `${event.id}:tt:${side}:${hdp}`
@@ -354,6 +389,7 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
           makeSel(id, `tt:${side}:${hdp}|over`, `Over ${hdp}`, `${team.name} Over ${hdp} ${cfg.unit.toLowerCase()}`, r.over, 'over', hdp),
           makeSel(id, `tt:${side}:${hdp}|under`, `Under ${hdp}`, `${team.name} Under ${hdp} ${cfg.unit.toLowerCase()}`, r.under, 'under', hdp),
         ],
+        tt,
       )
     }
   }
@@ -369,6 +405,7 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
         makeSel(id, 'btts|yes', 'Yes', `${event.name}: Both teams to score Yes`, row.yes, 'yes'),
         makeSel(id, 'btts|no', 'No', `${event.name}: Both teams to score No`, row.no, 'no'),
       ],
+      btts,
     )
   }
 
@@ -398,6 +435,7 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
           makeSel(id, `${key}|over`, `Over ${hdp}`, `${player} Over ${hdp} ${stat}`, row.over, 'over', hdp),
           makeSel(id, `${key}|under`, `Under ${hdp}`, `${player} Under ${hdp} ${stat}`, row.under, 'under', hdp),
         ],
+        propsRaw,
       )
     } else if (hasOver && hdp != null) {
       const lk = `${player}|${stat}`
@@ -412,6 +450,7 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
       push(
         { id, type: 'player_prop', name: `${player} ${stat}`, player: { name: player }, stat, sameGameParlayEligible: true },
         [makeSel(id, `prop:${player}:${stat}|yes`, stat, `${player} ${stat}`, pVal, 'yes')],
+        propsRaw,
       )
     }
   }
@@ -425,6 +464,7 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
         const pill = milestoneDisplay(r.hdp)
         return makeSel(id, `prop:${grp.player}:${grp.stat}:${r.hdp}|over`, pill, `${grp.player} ${pill} ${grp.stat}`, r.price, 'over', r.hdp)
       }),
+      propsRaw,
     )
   }
 
@@ -442,6 +482,7 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
       push(
         { id, type: 'player_prop', name: `${player} ${m.name}`, player: { name: player }, stat: m.name, sameGameParlayEligible: true },
         [makeSel(id, `prop:${player}:${m.name}|yes`, short, `${player} ${m.name}`, pVal, 'yes')],
+        m,
       )
     }
   }
