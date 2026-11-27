@@ -222,6 +222,26 @@ export function CardClient({ initial, logoDataUri }: { initial: SiriResponse; lo
           border-radius: 999px;
           letter-spacing: 0.05em;
         }
+        .siri-wx-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 2px 8px;
+          border-radius: 999px;
+          background: #18231d;
+          border: 1px solid #2a3c32;
+          color: #e6f0ea;
+          font-size: 11.5px;
+          font-weight: 600;
+          font-variant-numeric: tabular-nums;
+          white-space: nowrap;
+        }
+        .siri-wx-pill.indoor {
+          color: #9ab0a3;
+        }
+        .siri-wx-pill .wet {
+          color: #60a5fa;
+        }
         .siri-market {
           margin-top: 15px;
         }
@@ -521,6 +541,36 @@ export function CardClient({ initial, logoDataUri }: { initial: SiriResponse; lo
             <div className="siri-sub">
               {isLive ? <span className="siri-live-pill">LIVE</span> : null}
               <span>{data.subtitle}</span>
+              {data.event?.weather ? (
+                data.event.weather.indoor ? (
+                  <span
+                    className="siri-wx-pill indoor"
+                    title={`${data.event.weather.venue}${data.event.weather.city ? `, ${data.event.weather.city}` : ''} · ${data.event.weather.summary}`}
+                  >
+                    Dome
+                  </span>
+                ) : (
+                  <span
+                    className="siri-wx-pill"
+                    title={[
+                      [data.event.weather.venue, data.event.weather.city].filter(Boolean).join(', '),
+                      data.event.weather.summary,
+                      data.event.weather.windMph != null ? `Wind ${data.event.weather.windMph} mph` : '',
+                    ].filter(Boolean).join(' · ')}
+                  >
+                    <span>
+                      {data.event.weather.country === 'INTL'
+                        ? `${data.event.weather.tempC ?? 0}°C`
+                        : `${data.event.weather.tempF ?? 0}°F`}
+                    </span>
+                    {data.event.weather.precipChance != null ? (
+                      <span className={data.event.weather.precipChance >= 40 ? 'wet' : undefined}>
+                        · {data.event.weather.precipChance}% precip
+                      </span>
+                    ) : null}
+                  </span>
+                )
+              ) : null}
             </div>
           </div>
 

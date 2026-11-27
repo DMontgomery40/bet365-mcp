@@ -5,6 +5,8 @@
 //   BET365_ACCOUNT_PROVIDER   sandbox  | internal                 account, balance, bets, promos, limits, location
 //   ODDS_API_KEY              Odds-API.io v3 API key (aliases: ODDS_API_IO_KEY, UPDATED_ODDS_KEY); auto-enables odds-api-io when BET365_ODDS_PROVIDER is unset
 //   ODDS_API_BOOKMAKER        bookmaker name on Odds-API.io (default: "bet365 NJ")
+//   OPENWEATHER_API_KEY       OpenWeatherMap API key for stadium kickoff weather badges (falls back to free Open-Meteo when unset)
+//   BET365_WEATHER            set to "off" to disable stadium weather badges entirely
 //   ODDS_FEED_URL             base URL of the legacy dev odds feed (dev-feed only)
 //   PUBLIC_BASE_URL           exact internal corporate dev origin
 //   MCP_ALLOWED_ORIGINS       hostnames of browser-based MCP clients allowed to call /mcp (see src/http/mcp.ts)

@@ -65,6 +65,8 @@ const ui = {
   // Transient status toast
   toast: '' as string,
   streamingHint: '' as string,
+  // Weather temperature unit override (null = auto by venue country: US -> °F, INTL -> °C)
+  tempUnit: null as 'F' | 'C' | null,
 }
 
 const when = (e: Any) =>
@@ -90,8 +92,47 @@ const fmtToggle = () =>
 const sitePill = (label = 'bet365 ↗', url = siteUrl) =>
   url ? `<button class="site-link" data-open="${esc(url)}">${esc(label)}</button>` : ''
 
+const WX_ICONS: Record<string, string> = {
+  clear: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="3.2" fill="var(--b-gold)"/><path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.4 3.4l1.3 1.3M11.3 11.3l1.3 1.3M12.6 3.4l-1.3 1.3M4.7 11.3l-1.3 1.3" stroke="var(--b-gold)" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  partly_cloudy: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="6.2" cy="5.6" r="2.5" fill="var(--b-gold)"/><path d="M5.5 13h6.8a2.3 2.3 0 0 0 .3-4.6A3.4 3.4 0 0 0 6 7.7a2.6 2.6 0 0 0-.5 5.3Z" fill="var(--b-muted)" opacity="0.88"/></svg>',
+  cloudy: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.6 12.5h7.2a2.5 2.5 0 0 0 .3-5 3.6 3.6 0 0 0-6.9-.8A2.8 2.8 0 0 0 4.6 12.5Z" fill="var(--b-muted)" opacity="0.85"/></svg>',
+  drizzle: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.4 10.3h7.3a2.2 2.2 0 0 0 .3-4.4A3.3 3.3 0 0 0 5.6 5a2.5 2.5 0 0 0-1.2 5.3Z" fill="var(--b-muted)" opacity="0.85"/><path d="M5.6 12.3l-.5 1.4M8.3 12.3l-.5 1.4M11 12.3l-.5 1.4" stroke="var(--b-blue)" stroke-width="1.3" stroke-linecap="round"/></svg>',
+  rain: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.4 9.8h7.3a2.2 2.2 0 0 0 .3-4.4A3.3 3.3 0 0 0 5.6 4.5a2.5 2.5 0 0 0-1.2 5.3Z" fill="var(--b-muted)" opacity="0.88"/><path d="M5.5 11.4l-.8 2.4M8.4 11.4l-.8 2.4M11.2 11.4l-.8 2.4" stroke="var(--b-blue)" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  storm: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.4 9.6h7.3a2.2 2.2 0 0 0 .3-4.4A3.3 3.3 0 0 0 5.6 4.3a2.5 2.5 0 0 0-1.2 5.3Z" fill="var(--b-muted)" opacity="0.9"/><path d="M8.6 9.6 6.8 12.4h1.7l-.7 2.4 2.7-3.4H8.8l.8-1.8Z" fill="var(--b-gold)"/></svg>',
+  snow: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v12M2.8 5l10.4 6M13.2 5 2.8 11" stroke="var(--b-blue)" stroke-width="1.35" stroke-linecap="round"/><circle cx="8" cy="8" r="1.5" fill="var(--b-blue)"/></svg>',
+  fog: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 5.5h11M3.5 8.5h9M2.5 11.5h11" stroke="var(--b-muted)" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  indoor: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 11.5a6 6 0 0 1 12 0M1.5 11.5h13M4.2 11.5v2M8 11.5v2M11.8 11.5v2" stroke="var(--b-muted)" stroke-width="1.35" stroke-linecap="round"/></svg>',
+}
+const DROP_ICON = '<svg width="9" height="10" viewBox="0 0 10 12" fill="none" aria-hidden="true"><path d="M5 1.2C5 1.2 1.8 5.2 1.8 7.6a3.2 3.2 0 0 0 6.4 0C8.2 5.2 5 1.2 5 1.2Z" fill="currentColor"/></svg>'
+
+function weatherPill(w?: Any): string {
+  if (!w) return ''
+  if (w.indoor || w.condition === 'indoor') {
+    const tip = [w.venue, w.city, w.summary || 'Indoor dome'].filter(Boolean).join(' · ')
+    return `<span class="wx-pill indoor" title="${esc(tip)}" aria-label="${esc(tip)}">${WX_ICONS.indoor}<span>Dome</span></span>`
+  }
+  const unit: 'F' | 'C' = ui.tempUnit ?? (w.country === 'INTL' ? 'C' : 'F')
+  const tempVal = unit === 'C' ? (w.tempC ?? Math.round(((w.tempF ?? 0) - 32) * 5 / 9)) : (w.tempF ?? Math.round(((w.tempC ?? 0) * 9) / 5 + 32))
+  const precip = typeof w.precipChance === 'number' ? w.precipChance : null
+  const icon = WX_ICONS[w.condition] ?? WX_ICONS.cloudy
+  const tipParts = [
+    [w.venue, w.city].filter(Boolean).join(', '),
+    w.summary,
+    w.tempF != null && w.tempC != null ? `${w.tempF}°F (${w.tempC}°C)` : `${tempVal}°${unit}`,
+    precip != null ? `${precip}% precip` : '',
+    w.windMph != null ? `Wind ${w.windMph} mph` : '',
+    `Click for °${unit === 'F' ? 'C' : 'F'}`,
+  ].filter(Boolean)
+  const tip = tipParts.join(' · ')
+  const rainPart =
+    precip != null
+      ? `<span class="wx-sep" aria-hidden="true">·</span><span class="wx-rain${precip >= 40 ? ' wet' : ''}">${DROP_ICON}${precip}%</span>`
+      : ''
+  return `<button type="button" class="wx-pill" data-act="toggle-temp" title="${esc(tip)}" aria-label="${esc(tip)}">${icon}<span>${tempVal}°${unit}</span>${rainPart}</button>`
+}
+
 const header = (title: string, sub = '', right = '') =>
-  `<header><div class="head-left"><div class="logo"><img src="${brandLogo}" alt="bet365" width="91" height="20"></div><div><div class="title">${title}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></div>${right ? `<div class="head-right">${right}</div>` : ''}</header>`
+  `<header><div class="head-left"><div class="logo"><img src="${brandLogo}" alt="bet365" width="91" height="20"></div><div class="head-meta"><div class="title">${title}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></div>${right ? `<div class="head-right">${right}</div>` : ''}</header>`
 
 const regionFoot = (r?: string, allowSite = true) =>
   r || (allowSite && siteUrl)
@@ -190,7 +231,7 @@ function sportsView(d: Any, meta?: Any): string {
     const own: Any[] = markets[f.eventId] ?? []
     const player = d.matched?.kind === 'player'
     title = asked || esc(f.name)
-    sub = f.status === 'pre_match' ? (player || d.matched?.kind === 'team' ? 'Next game' : esc(f.league)) : 'Playing now'
+    sub = (f.status === 'pre_match' ? (player || d.matched?.kind === 'team' ? 'Next game' : esc(f.league)) : 'Playing now') + weatherPill(f.weather)
     const ml = !player ? own.find((m) => m.type === 'moneyline' || m.type === 'result_1x2') : null
     const mlBar = c && ml ? probSplitBar(ml.selections, analyzeMarket(ml).fairProb, true) : ''
     if (c && !player && own.length > 0) {
@@ -573,7 +614,7 @@ function eventWorkbench(d: Any): string {
       : renderQuantTabBody(ev.id, markets, allSels)
 
   return (
-    header(esc(ev.name), `${esc(ev.league?.name)} · ${when(ev)}`, rightControls) +
+    header(esc(ev.name), `${esc(ev.league?.name)} · ${when(ev)}${weatherPill(d.weather)}`, rightControls) +
     eventTabsHtml() +
     (ui.toast ? `<p class="toast">${esc(ui.toast)}</p>` : '') +
     tabBody +
@@ -642,7 +683,7 @@ function propsView(d: Any): string {
   return (
     header(
       esc(d.player),
-      `${esc(d.event?.name)} · ${when(d.event ?? {})}`,
+      `${esc(d.event?.name)} · ${when(d.event ?? {})}${weatherPill(d.weather)}`,
       fmtToggle() + fsBtn(),
     ) +
     statFilter +
@@ -1372,6 +1413,12 @@ root.addEventListener('click', (e) => {
     return
   }
   if (ds.act === 'toggle-fs') return void requestDisplayMode(hostState.displayMode === 'fullscreen' ? 'inline' : 'fullscreen')
+  if (ds.act === 'toggle-temp') {
+    const w = currentView.data?.weather ?? currentView.data?.fixture?.weather
+    const cur: 'F' | 'C' = ui.tempUnit ?? (w?.country === 'INTL' ? 'C' : 'F')
+    ui.tempUnit = cur === 'F' ? 'C' : 'F'
+    return paint()
+  }
   if (ds.act === 'back-slate' && slateSnapshot) {
     stopLivePolling()
     currentView = { kind: 'events', ...slateSnapshot }

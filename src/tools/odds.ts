@@ -14,6 +14,7 @@ import { timeZoneFor } from '../jurisdiction'
 import { PricesWithheld, priceAccess } from '../prices'
 import { defineTool, oddsFormatFor, ok, type ToolContext } from './define'
 import { Suggestion, suggestionLine, teamNewsSuggestion } from '../suggestions'
+import { GameWeather, getEventWeather } from '../weather'
 
 const kickoff = (iso: string, tz = 'UTC') =>
   new Date(iso).toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
@@ -222,6 +223,7 @@ export const getEventMarkets = defineTool({
     suggestion: Suggestion.optional(),
     alternatesOmitted: z.number().int().optional().describe('Alternate lines left out, furthest from the main lines first; get_alternate_lines has more of the spread and total ladders'),
     oddsUpdatedAt: OddsUpdatedAt.optional(),
+    weather: GameWeather.optional(),
     pricesWithheld: PricesWithheld.optional(),
   }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -233,6 +235,7 @@ export const getEventMarkets = defineTool({
     const access = await priceAccess(ctx)
     const availability = access.availability
     const { event, others } = await findEvent(ctx, args)
+    const weatherPromise = getEventWeather(event)
     const tz = timeZoneFor(availability.jurisdiction)
     const live = event.status === 'in_play' ? `LIVE${event.inPlay?.score ? ` ${event.away.name} ${event.inPlay.score.away}-${event.inPlay.score.home} ${event.home.name}` : ''}` : kickoff(event.startsAt, tz)
     // A team name can match more than one game ("United", or a team that plays twice this week), and
@@ -242,14 +245,17 @@ export const getEventMarkets = defineTool({
     const otherEvents = others.map((e) => ({ id: e.id, name: e.name, startsAt: e.startsAt }))
     if (!access.show) {
       // Team news is not a price, so the occasional offer of it is unchanged (src/suggestions.ts).
-      const suggestion = await teamNewsSuggestion(ctx, event)
+      const [suggestion, weather] = await Promise.all([teamNewsSuggestion(ctx, event), weatherPromise])
       const alsoMatches = others.length ? `\n"${args.team}" also matches: ${otherGames}. This is ${event.name}: check with the customer which game they mean. For another game, call get_event_markets with its eventId.` : ''
       return ok(
-        { event: { ...event, kickoff: kickoff(event.startsAt, tz) }, markets: [], playerPropsAvailable: false, otherEvents, priceRegion: odds.priceRegion, inPlayPrices: odds.capabilities.inPlayPrices, availability, suggestion, pricesWithheld: access.withheld },
+        { event: { ...event, kickoff: kickoff(event.startsAt, tz) }, markets: [], playerPropsAvailable: false, otherEvents, priceRegion: odds.priceRegion, inPlayPrices: odds.capabilities.inPlayPrices, availability, suggestion, ...(weather ? { weather } : {}), pricesWithheld: access.withheld },
         `${event.name} (${event.league.name}, ${live}) [${event.id}]${alsoMatches}\n${access.withheld.message}${suggestionLine(suggestion)}`,
       )
     }
-    const fetched = await odds.getMarkets(event.id, { types: args.marketTypes?.length ? args.marketTypes : MAIN, includeAlternates: args.includeAlternates })
+    const [fetched, weather] = await Promise.all([
+      odds.getMarkets(event.id, { types: args.marketTypes?.length ? args.marketTypes : MAIN, includeAlternates: args.includeAlternates }),
+      weatherPromise,
+    ])
     // Alternates are windowed around each main line to fit the host's result limit
     // (`fitAlternates`); without them, main lines only. The text says when it leaves markets out.
     const windowed = args.includeAlternates ? fitAlternates(fetched, ctx.platform.limits.maxResultChars * MARKETS_SHARE, EVENT_ALT_WINDOWS, sentSize) : null
@@ -289,6 +295,7 @@ export const getEventMarkets = defineTool({
         suggestion,
         ...(windowed?.omitted ? { alternatesOmitted: windowed.omitted } : {}),
         ...(oddsUpdatedAt.length ? { oddsUpdatedAt } : {}),
+        ...(weather ? { weather } : {}),
       }
       const text = (n: number) =>
         `${event.name} (${event.league.name}, ${live}) [${event.id}]${alsoMatches}\n${marketText(n).join('\n')}${freshnessLine(shown)}\nPrices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id for quote_bet_slip.${stale}${availabilityNote(ctx, availability)}${suggestionLine(suggestion)}`
@@ -348,6 +355,7 @@ export const getPlayerProps = defineTool({
     didYouMean: z.array(z.string()),
     priceRegion: z.string(),
     note: z.string().optional(),
+    weather: GameWeather.optional(),
     pricesWithheld: PricesWithheld.optional(),
   }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -366,16 +374,19 @@ export const getPlayerProps = defineTool({
     if (!args.player) {
       if (!args.eventId && !args.team) throw new Bet365Error('NOT_FOUND', 'Give a player name, a team name, or an eventId.')
       const { event } = await findEvent(ctx, { eventId: args.eventId, team: args.team })
-      if (!access.show)
+      const weatherPromise = getEventWeather(event)
+      if (!access.show) {
+        const weather = await weatherPromise
         return ok(
-          { player: event.name, event: { ...event, kickoff: kickoff(event.startsAt, tz) }, markets: [], didYouMean: [], priceRegion: odds.priceRegion, ...withheld },
+          { player: event.name, event: { ...event, kickoff: kickoff(event.startsAt, tz) }, markets: [], didYouMean: [], priceRegion: odds.priceRegion, ...(weather ? { weather } : {}), ...withheld },
           `${event.name} (${kickoff(event.startsAt, tz)}) [${event.id}]${withheldLine}`,
         )
-      let allProps = await odds.getMarkets(event.id, { types: ['player_prop'], includeAlternates: true })
+      }
+      let [allProps, weather] = await Promise.all([odds.getMarkets(event.id, { types: ['player_prop'], includeAlternates: true }), weatherPromise])
       if (args.stat) allProps = allProps.filter((m) => statMatches(m, args.stat!))
       if (!allProps.length) {
         const msg = `bet365 lists no${args.stat ? ` ${args.stat}` : ''} player props for ${event.name} right now.`
-        return ok({ player: null, event: { ...event, kickoff: kickoff(event.startsAt, tz) }, markets: [], didYouMean: [], priceRegion: odds.priceRegion, note: msg }, msg)
+        return ok({ player: null, event: { ...event, kickoff: kickoff(event.startsAt, tz) }, markets: [], didYouMean: [], priceRegion: odds.priceRegion, ...(weather ? { weather } : {}), note: msg }, msg)
       }
       // Rank game-wide props by headline likelihood (shortest price first, real players ahead of "No ... Scorer")
       // rather than A-Z alphabetically so starters and key lines lead instead of backup fullbacks.
@@ -391,7 +402,7 @@ export const getPlayerProps = defineTool({
       const format = await oddsFormatFor(ctx)
       const lines = shown.map((m) => marketLine(m, format))
       return ok(
-        { player: event.name, event: { ...event, kickoff: kickoff(event.startsAt, tz) }, markets: shown, didYouMean: [], priceRegion: odds.priceRegion },
+        { player: event.name, event: { ...event, kickoff: kickoff(event.startsAt, tz) }, markets: shown, didYouMean: [], priceRegion: odds.priceRegion, ...(weather ? { weather } : {}) },
         `${event.name} player props (${kickoff(event.startsAt, tz)}) [${event.id}]\n${lines.join('\n')}${more}\nPrices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id for quote_bet_slip.`,
       )
     }
@@ -405,15 +416,16 @@ export const getPlayerProps = defineTool({
         { player: null, event: null, markets: [], didYouMean, priceRegion: odds.priceRegion, note: 'bet365 lists no props for that player in upcoming games right now.', ...withheld },
         (didYouMean.length ? `No exact match. Did you mean: ${didYouMean.join(', ')}?` : 'bet365 lists no props for that player in upcoming games right now.') + withheldLine,
       )
+    const weather = await getEventWeather(hit.event)
     if (!access.show)
       return ok(
-        { player: hit.player, event: { ...hit.event, kickoff: kickoff(hit.event.startsAt, tz) }, markets: [], didYouMean: [], priceRegion: odds.priceRegion, ...withheld },
+        { player: hit.player, event: { ...hit.event, kickoff: kickoff(hit.event.startsAt, tz) }, markets: [], didYouMean: [], priceRegion: odds.priceRegion, ...(weather ? { weather } : {}), ...withheld },
         `${hit.player}, ${hit.event.name} (${kickoff(hit.event.startsAt, tz)}) [${hit.event.id}]${withheldLine}`,
       )
     const format = await oddsFormatFor(ctx)
     const lines = hit.markets.map((m) => marketLine(m, format))
     return ok(
-      { player: hit.player, event: { ...hit.event, kickoff: kickoff(hit.event.startsAt, tz) }, markets: hit.markets, didYouMean: [], priceRegion: odds.priceRegion },
+      { player: hit.player, event: { ...hit.event, kickoff: kickoff(hit.event.startsAt, tz) }, markets: hit.markets, didYouMean: [], priceRegion: odds.priceRegion, ...(weather ? { weather } : {}) },
       `${hit.player}, ${hit.event.name} (${kickoff(hit.event.startsAt, tz)}) [${hit.event.id}]\n${lines.join('\n')}\nPrices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id for quote_bet_slip.`,
     )
   },

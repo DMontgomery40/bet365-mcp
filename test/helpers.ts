@@ -3,6 +3,7 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 
 process.env.PUBLIC_BASE_URL = 'https://mcp.test'
+process.env.BET365_WEATHER = 'off'
 
 export const { config, setProviders, configProblems } = await import('../src/config')
 export const { useMemoryStore, getStore } = await import('../src/store')

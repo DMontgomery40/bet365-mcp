@@ -42,11 +42,21 @@ main { padding: 12px 14px; max-width: 680px; margin: 0 auto; }
 
 header { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .head-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.head-meta { min-width: 0; }
 .head-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .logo { display: inline-flex; flex: none; align-items: center; background: #fff; padding: 7px 12px; border-radius: 5px; }
 .logo img { display: block; width: 82px; height: auto; }
 .title { font-weight: 700; font-size: 15px; letter-spacing: -0.01em; }
 .sub { color: var(--b-muted); font-size: 12px; }
+header .sub { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 6px; margin-top: 2px; }
+.wx-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--b-line); background: var(--b-surface); color: var(--b-ink); font: 600 11px/1.25 system-ui, -apple-system, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; transition: border-color .12s; }
+.wx-pill:hover { border-color: var(--b-green); }
+.wx-pill.indoor { color: var(--b-muted); cursor: default; }
+.wx-pill.indoor:hover { border-color: var(--b-line); }
+.wx-pill svg { display: block; flex: none; }
+.wx-sep { opacity: 0.45; }
+.wx-rain { display: inline-flex; align-items: center; gap: 2px; color: var(--b-muted); font-weight: 600; }
+.wx-rain.wet { color: var(--b-blue); }
 .live { color: var(--b-live); font-weight: 700; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-variant-numeric: tabular-nums; }
 

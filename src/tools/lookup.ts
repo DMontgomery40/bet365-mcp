@@ -31,6 +31,7 @@ import { firstShowing, sportsCardsHeld, stopSportsCards as stopCards } from '../
 import { priceAccess } from '../prices'
 import { cardsOf, defineTool, oddsFormatFor, ok, type ToolContext } from './define'
 import { marketLine } from './odds'
+import { GameWeather, getEventWeather } from '../weather'
 
 /** Reverse-DNS vendor `_meta` key for the card's markets and prices, beside `com.bet365/oddsFormat`. Outside `outputSchema`. */
 export const CARD_META_KEY = 'com.bet365/card'
@@ -59,6 +60,7 @@ const Fixture = z.object({
   score: z.object({ home: z.number().int(), away: z.number().int() }).optional().describe('The score, once the game has started'),
   clock: z.string().optional().describe('Game clock while live, e.g. "08:12"'),
   period: z.string().optional().describe('Period while live, e.g. "Q2", "2nd half"'),
+  weather: GameWeather.optional(),
 })
 type Fixture = z.infer<typeof Fixture>
 
@@ -378,8 +380,12 @@ export const sportsLookup = defineTool({
     // Said to be shown only where the client declared cards, or the endpoint always serves them.
     const cardShown = cards && !ctx.cardsByDefault
 
-    // Prices are read only when they may be shown.
-    const { byEvent, noInPlay, unread } = g.show ? await marketsFor(found, ctx) : { byEvent: {}, noInPlay: false, unread: false }
+    // Prices are read only when they may be shown; venue weather for a single fixture fetches alongside.
+    const [{ byEvent, noInPlay, unread }, weather] = await Promise.all([
+      g.show ? marketsFor(found, ctx) : Promise.resolve({ byEvent: {} as CardData['markets'], noInPlay: false, unread: false }),
+      found.event ? getEventWeather(found.event) : Promise.resolve(undefined),
+    ])
+    if (fixture && weather) fixture.weather = weather
     const total = Object.values(byEvent).reduce((n, ms) => n + ms.length, 0)
     const facts = factsText(found, fixture, list, others, args)
     let text = facts

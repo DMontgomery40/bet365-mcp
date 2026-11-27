@@ -12,6 +12,7 @@ import { priceAccess } from '../prices'
 import type { Caller } from '../providers/types'
 import { PLATFORMS } from '../platforms'
 import type { ToolContext } from '../tools/define'
+import { getEventWeather, type GameWeather } from '../weather'
 
 export type SiriIntent = 'odds' | 'live' | 'props' | 'futures' | 'boosts' | 'events'
 
@@ -60,6 +61,7 @@ export interface SiriEventItem {
   clock?: string
   period?: string
   headlineMarkets?: Market[]
+  weather?: GameWeather
 }
 
 export interface SiriResponse {
@@ -138,7 +140,7 @@ function localTime(iso: string, tz: string): string {
   })
 }
 
-function eventItemOf(e: Event, tz: string, headlineMarkets?: Market[]): SiriEventItem {
+function eventItemOf(e: Event, tz: string, headlineMarkets?: Market[], weather?: GameWeather): SiriEventItem {
   return {
     eventId: e.id,
     name: e.name,
@@ -153,6 +155,7 @@ function eventItemOf(e: Event, tz: string, headlineMarkets?: Market[]): SiriEven
     ...(e.status === 'in_play' && e.inPlay?.clock ? { clock: e.inPlay.clock } : {}),
     ...(e.status === 'in_play' && e.inPlay?.period ? { period: e.inPlay.period } : {}),
     ...(headlineMarkets?.length ? { headlineMarkets } : {}),
+    ...(weather ? { weather } : {}),
   }
 }
 
@@ -513,7 +516,7 @@ export async function resolveSiriQuery(req: SiriRequest): Promise<SiriResponse> 
       const hit = open.find((m) => m.event.status !== 'pre_match') ?? [...open].sort((a, b) => Date.parse(a.event.startsAt) - Date.parse(b.event.startsAt))[0]
       if (hit) {
         const fresh = (await odds.getEvent(hit.event.id)) ?? hit.event
-        const item = eventItemOf(fresh, tz)
+        const item = eventItemOf(fresh, tz, undefined, await getEventWeather(fresh))
         const ms = access.show ? hit.markets.slice(0, 6) : []
         const spoken = access.show && ms.length
           ? `${hit.player} in ${item.name}, ${statePhrase(item)}. On bet365: ${ms.slice(0, 2).map((m) => summarizeMarketSpoken(m, format)).join('. ')}.`
@@ -651,7 +654,7 @@ export async function resolveSiriQuery(req: SiriRequest): Promise<SiriResponse> 
         if (open.length) {
           const hit = open[0]
           const fresh = (await odds.getEvent(hit.event.id)) ?? hit.event
-          const item = eventItemOf(fresh, tz)
+          const item = eventItemOf(fresh, tz, undefined, await getEventWeather(fresh))
           const ms = access.show ? hit.markets.slice(0, 6) : []
           const spoken = access.show && ms.length
             ? `${hit.player} in ${item.name}, ${statePhrase(item)}. On bet365: ${ms.slice(0, 2).map((m) => summarizeMarketSpoken(m, format)).join('. ')}.`
@@ -680,7 +683,7 @@ export async function resolveSiriQuery(req: SiriRequest): Promise<SiriResponse> 
   }
 
   // ── 7. Single Event Odds (+ optional read-only Stake Return Preview) ───────
-  const item = eventItemOf(targetEvent, tz)
+  const weatherPromise = getEventWeather(targetEvent)
   const canShowPrices = access.show && (targetEvent.status === 'pre_match' || odds.capabilities.inPlayPrices)
   let markets: Market[] = []
   if (canShowPrices) {
@@ -691,6 +694,7 @@ export async function resolveSiriQuery(req: SiriRequest): Promise<SiriResponse> 
       markets = (await odds.getMarkets(targetEvent.id, { types: MAIN_TYPES })).filter((m) => m.isMainLine !== false)
     }
   }
+  const item = eventItemOf(targetEvent, tz, undefined, await weatherPromise)
 
   let stakePreview: SiriStakePreview | undefined
   if (parsed.stake && parsed.stake > 0 && markets.length) {
