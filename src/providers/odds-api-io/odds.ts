@@ -5,13 +5,25 @@ import { Bet365Error } from '../../canonical/errors'
 import { price as mkPrice } from '../../canonical/price'
 import type { Event, EventStatus, Market, MarketType, Price, Selection, Sport } from '../../canonical/schemas'
 import { matchName, norm, teamMatches } from '../../lib/names'
+import { getStore } from '../../store'
 import type { EventQuery, OddsProvider, PlayerPropsMatch, ResolvedSelection } from '../types'
 
 const API_BASE = 'https://api.odds-api.io/v3'
 const EVENTS_TTL_MS = 60_000
-const LIVE_TTL_MS = 15_000
+const LIVE_TTL_MS = 10_000
 const ODDS_TTL_MS = 30_000
+const LIVE_ODDS_TTL_MS = 10_000
+const LIVE_MARKET_HOLD_MS = 120_000
+const LIVE_UPDATED_WINDOW_SEC = 80
 const BATCH_MAX = 10
+
+interface ApiClock {
+  minute?: number
+  playedSeconds?: number
+  period?: number
+  running?: boolean
+  statusDetail?: string
+}
 
 interface ApiEvent {
   id: number | string
@@ -22,13 +34,17 @@ interface ApiEvent {
   sport?: { name?: string; slug?: string }
   league?: { name?: string; slug?: string }
   scores?: { home?: number; away?: number; periods?: Record<string, unknown> } | null
+  clock?: ApiClock | null
   bookmakers?: Record<string, ApiMarket[]>
 }
 
 interface ApiMarket {
   name: string
   updatedAt?: string
+  basis?: string
   odds?: ApiOddsRow[]
+  /** Internal flag: carried over briefly from the live cache while bet365 pauses between plays. */
+  _suspended?: boolean
 }
 
 interface ApiOddsRow {
@@ -191,6 +207,30 @@ function rawMarketCount(raw: ApiMarket[] | undefined): number | undefined {
   return count
 }
 
+function formatPeriod(c: ApiClock | null | undefined): string | undefined {
+  const detail = c?.statusDetail?.trim()
+  if (!detail) return undefined
+  const lower = detail.toLowerCase()
+  if (/halftime|half\s*time/.test(lower)) return 'HT'
+  if (/overtime|\bot\b/.test(lower)) return 'OT'
+  const q = /^([1-4])(?:st|nd|rd|th)\s+quarter/.exec(lower)
+  if (q) return `Q${q[1]}`
+  const p = /^([1-3])(?:st|nd|rd|th)\s+period/.exec(lower)
+  if (p) return `P${p[1]}`
+  const h = /^([1-2])(?:st|nd)\s+half/.exec(lower)
+  if (h) return `${h[1]}H`
+  return detail
+}
+
+function formatClock(c: ApiClock | null | undefined, sport: Sport): string | undefined {
+  if (!c || typeof c.minute !== 'number' || !Number.isFinite(c.minute) || c.minute < 0) return undefined
+  // Soccer / rugby minute is the official match clock (e.g. "62'"). For US quarter/period sports,
+  // Odds-API.io reports cumulative elapsed minutes since tip/kickoff rather than countdown clock,
+  // so only display the period ("Q1", "P3") there to avoid misleading countdown numbers.
+  if (sport === 'soccer' || sport === 'rugby_union') return `${Math.floor(c.minute)}'`
+  return undefined
+}
+
 export function toCanonicalEvent(e: ApiEvent, bookmaker?: string): Event {
   const cfg = BY_API_SPORT.get(e.sport?.slug ?? '') ?? { sport: 'other' as Sport, apiSport: e.sport?.slug ?? 'other', draw: false, unit: 'Points', defaultLeagues: [] }
   const id = String(e.id)
@@ -201,6 +241,9 @@ export function toCanonicalEvent(e: ApiEvent, bookmaker?: string): Event {
     e.scores && typeof e.scores.home === 'number' && typeof e.scores.away === 'number' && status !== 'pre_match'
       ? { home: e.scores.home, away: e.scores.away }
       : undefined
+  const period = status === 'in_play' ? formatPeriod(e.clock) : undefined
+  const clock = status === 'in_play' ? formatClock(e.clock, cfg.sport) : undefined
+  const inPlay = score || period || clock ? { ...(score ? { score } : {}), ...(period ? { period } : {}), ...(clock ? { clock } : {}) } : undefined
   const raw = e.bookmakers ? (bookmaker ? e.bookmakers[bookmaker] : Object.values(e.bookmakers)[0]) : undefined
   const marketCount = rawMarketCount(raw)
   return {
@@ -212,7 +255,7 @@ export function toCanonicalEvent(e: ApiEvent, bookmaker?: string): Event {
     away: { name: e.away, shortName: nickname(e.away, cfg.draw) },
     startsAt,
     status,
-    inPlay: score ? { score } : undefined,
+    inPlay,
     ...(marketCount !== undefined ? { marketCount } : {}),
   }
 }
@@ -288,20 +331,23 @@ const STANDALONE_PLAYER_MARKETS = new Set([
 export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] | undefined): Market[] {
   const event = toCanonicalEvent(apiEvent)
   const cfg = BY_API_SPORT.get(apiEvent.sport?.slug ?? '') ?? { sport: event.sport, apiSport: apiEvent.sport?.slug ?? 'other', draw: event.sport === 'soccer', unit: event.sport === 'soccer' || event.sport === 'ice_hockey' ? 'Goals' : 'Points', defaultLeagues: [] }
-  const started = event.status !== 'pre_match'
-  const status: Market['status'] = started ? 'suspended' : 'open'
+  const isLive = event.status === 'in_play'
+  const closed = event.status === 'finished' || event.status === 'cancelled' || event.status === 'suspended'
   const markets: Market[] = []
   const raw = rawMarkets ?? []
 
-  const makeSel = (marketId: string, key: string, name: string, label: string, rawPrice: unknown, side?: Selection['side'], line?: number): Selection | null => {
+  const marketStatus = (from?: ApiMarket): Market['status'] => (closed || from?._suspended ? 'suspended' : 'open')
+
+  const makeSel = (marketId: string, key: string, name: string, label: string, rawPrice: unknown, side?: Selection['side'], line?: number, selStatus: Market['status'] = 'open'): Selection | null => {
     const pr = toPrice(rawPrice)
-    return pr ? { id: `${event.id}|${key}`, marketId, eventId: event.id, name, label, side, line, price: pr, status } : null
+    return pr ? { id: `${event.id}|${key}`, marketId, eventId: event.id, name, label, side, line, price: pr, status: selStatus } : null
   }
 
   const push = (m: Omit<Market, 'selections' | 'eventId' | 'status' | 'inPlay' | 'period' | 'updatedAt'> & { period?: Market['period'] }, sels: (Selection | null)[], from?: ApiMarket) => {
-    const selections = sels.filter((s): s is Selection => !!s)
+    const st = marketStatus(from)
+    const selections = sels.filter((s): s is Selection => !!s).map((s) => (s.status === st ? s : { ...s, status: st }))
     const updatedAt = stamp(from?.updatedAt)
-    if (selections.length) markets.push({ period: 'full_game', ...m, eventId: event.id, status, inPlay: false, ...(updatedAt ? { updatedAt } : {}), selections })
+    if (selections.length) markets.push({ period: 'full_game', ...m, eventId: event.id, status: st, inPlay: isLive, ...(updatedAt ? { updatedAt } : {}), selections })
   }
 
   // 1. Money Line / Full Time Result (1X2)
@@ -339,11 +385,12 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
     const main = pickMainLine(candidates, (c) => [c.row.home, c.row.away])
     const homeShort = event.home.shortName ?? event.home.name
     const awayShort = event.away.shortName ?? event.away.name
+    const spreadLabel = spreadRaw.basis === 'rest_of_match' ? (cfg.draw ? 'Handicap (Rest of Match)' : 'Spread (Rest of Match)') : (cfg.draw ? 'Handicap' : 'Spread')
     for (const c of candidates.sort((a, b) => a.hdp - b.hdp)) {
       const id = `${event.id}:spread:${c.hdp}`
       const awayLine = c.hdp === 0 ? 0 : -c.hdp
       push(
-        { id, type: 'spread', name: cfg.draw ? 'Handicap' : 'Spread', line: c.hdp, isMainLine: c === main, cashOutEligible: true, sameGameParlayEligible: true },
+        { id, type: 'spread', name: spreadLabel, line: c.hdp, isMainLine: c === main, cashOutEligible: true, sameGameParlayEligible: true },
         [
           makeSel(id, `spread:${c.hdp}|home`, `${homeShort} ${fmtHandicap(c.hdp)}`, `${event.home.name} ${fmtHandicap(c.hdp)}`, c.row.home, 'home', c.hdp),
           makeSel(id, `spread:${c.hdp}|away`, `${awayShort} ${fmtHandicap(awayLine)}`, `${event.away.name} ${fmtHandicap(awayLine)}`, c.row.away, 'away', awayLine),
@@ -503,12 +550,37 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
     .sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || (a.type === 'player_prop' ? a.name.localeCompare(b.name) : (a.line ?? 0) - (b.line ?? 0)))
 }
 
+function mergeApiEvent(prev: ApiEvent | undefined, next: ApiEvent): ApiEvent {
+  if (!prev) return next
+  return {
+    ...prev,
+    ...next,
+    scores: next.scores ?? prev.scores,
+    clock: next.clock ?? prev.clock,
+    bookmakers: next.bookmakers && Object.keys(next.bookmakers).length ? next.bookmakers : prev.bookmakers,
+  }
+}
+
+const LIVE_UPDATED_MARKETS: Record<string, string> = {
+  football: 'ML,Spread,Totals,Both Teams To Score',
+  'american-football': 'ML,Spread,Totals',
+  basketball: 'ML,Spread,Totals',
+  'ice-hockey': 'ML,Spread,Totals',
+  baseball: 'ML,Spread,Totals',
+  tennis: 'ML,Spread,Totals',
+}
+
+interface CachedLiveMarket {
+  market: ApiMarket
+  seenAt: number
+}
+
 export class OddsApiIoOdds implements OddsProvider {
   readonly name = 'odds-api-io'
   readonly priceRegion: string
   readonly capabilities = {
     sports: SPORT_CFGS.map((c) => c.sport),
-    inPlayPrices: false,
+    inPlayPrices: true,
     playerProps: true,
     alternateLines: true,
     sameGameParlayPricing: false,
@@ -519,8 +591,9 @@ export class OddsApiIoOdds implements OddsProvider {
   }
 
   private cache = new Map<string, { at: number; ttl: number; data: unknown }>()
-  private eventsById = new Map<string, ApiEvent>()
-  private oddsCache = new Map<string, { at: number; event: ApiEvent }>()
+  private eventsById = new Map<string, { at: number; event: ApiEvent }>()
+  private oddsCache = new Map<string, { at: number; ttl: number; event: ApiEvent }>()
+  private liveMarketsCache = new Map<string, Map<string, CachedLiveMarket>>()
   private pendingBatch = new Map<string, { resolve: (e: ApiEvent | null) => void; reject: (err: unknown) => void }[]>()
   private batchTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -555,11 +628,130 @@ export class OddsApiIoOdds implements OddsProvider {
     return data
   }
 
+  private rememberEvent(e: ApiEvent): ApiEvent {
+    const sid = String(e.id)
+    const merged = mergeApiEvent(this.eventsById.get(sid)?.event, e)
+    this.eventsById.set(sid, { at: Date.now(), event: merged })
+    return merged
+  }
+
   private async fetchEvents(params: Record<string, string>, ttlMs: number): Promise<ApiEvent[]> {
     const rows = await this.request<ApiEvent[]>('events', { bookmaker: this.bookmaker, ...params }, ttlMs)
     const list = Array.isArray(rows) ? rows : []
-    for (const e of list) this.eventsById.set(String(e.id), e)
-    return list
+    return list.map((e) => this.rememberEvent(e))
+  }
+
+  private liveStoreKey(eventId: string) {
+    return `live-mkts:${this.bookmaker}:${eventId}`
+  }
+
+  private async loadLiveCache(eventId: string): Promise<Map<string, CachedLiveMarket>> {
+    const now = Date.now()
+    const mem = this.liveMarketsCache.get(eventId)
+    if (mem) {
+      for (const [k, v] of mem) if (now - v.seenAt > LIVE_MARKET_HOLD_MS) mem.delete(k)
+      if (mem.size) return mem
+    }
+    try {
+      const saved = await getStore().get<CachedLiveMarket[]>(this.liveStoreKey(eventId))
+      if (Array.isArray(saved) && saved.length) {
+        const fresh = new Map<string, CachedLiveMarket>()
+        for (const row of saved) {
+          if (row?.market?.name && typeof row.seenAt === 'number' && now - row.seenAt <= LIVE_MARKET_HOLD_MS) {
+            fresh.set(row.market.name, row)
+          }
+        }
+        if (fresh.size) {
+          this.liveMarketsCache.set(eventId, fresh)
+          return fresh
+        }
+      }
+    } catch {
+      // Cache read failure is harmless; fall through to live fetch.
+    }
+    return mem ?? new Map()
+  }
+
+  private async saveLiveCache(eventId: string, entries: Map<string, CachedLiveMarket>) {
+    this.liveMarketsCache.set(eventId, entries)
+    try {
+      await getStore().set(this.liveStoreKey(eventId), [...entries.values()], Math.ceil(LIVE_MARKET_HOLD_MS / 1000))
+    } catch {
+      // Best-effort cross-instance cache.
+    }
+  }
+
+  /**
+   * On Odds-API.io, `/v3/odds` and `/v3/odds/multi` return `bookmakers: {}` for live `bet365 NJ`
+   * events while `/v3/odds/updated` streams their active live markets (`ML`, `Spread`, `Totals`,
+   * etc.) within the trailing 90-second window. Merge fresh live markets with a brief 120s cache
+   * (marking paused-between-plays markets as `_suspended: true`) so live cards stay populated.
+   */
+  private async hydrateLiveMarkets(events: ApiEvent[]): Promise<void> {
+    const need = events.filter((e) => {
+      const st = mapStatus(e.date ?? '', e.status)
+      const existing = e.bookmakers?.[this.bookmaker]
+      return st === 'in_play' && (!existing || !existing.length) && !!e.sport?.slug
+    })
+    if (!need.length) return
+
+    const bySport = new Map<string, ApiEvent[]>()
+    for (const e of need) {
+      const slug = e.sport!.slug!
+      bySport.set(slug, [...(bySport.get(slug) ?? []), e])
+    }
+
+    // Round `since` to 5-second buckets so concurrent calls share the 10s request cache.
+    const bucketSec = Math.floor(Date.now() / 5_000) * 5 - LIVE_UPDATED_WINDOW_SEC
+    const freshByEvent = new Map<string, ApiMarket[]>()
+
+    await Promise.all(
+      [...bySport.keys()].map(async (apiSport) => {
+        const markets = LIVE_UPDATED_MARKETS[apiSport] ?? 'ML,Spread,Totals'
+        try {
+          const rows = await this.request<ApiEvent[]>(
+            'odds/updated',
+            { since: String(bucketSec), bookmaker: this.bookmaker, sport: apiSport, markets },
+            LIVE_ODDS_TTL_MS,
+          )
+          for (const row of Array.isArray(rows) ? rows : []) {
+            if (row?.id == null) continue
+            const ms = row.bookmakers?.[this.bookmaker]
+            if (ms?.length) freshByEvent.set(String(row.id), ms)
+          }
+        } catch {
+          // Non-fatal: fall back to any brief cached live snapshot or empty markets.
+        }
+      }),
+    )
+
+    const now = Date.now()
+    await Promise.all(
+      need.map(async (ev) => {
+        const sid = String(ev.id)
+        const active = freshByEvent.get(sid) ?? []
+        const cached = await this.loadLiveCache(sid)
+        const activeNames = new Set(active.map((m) => m.name))
+
+        const merged: ApiMarket[] = []
+        for (const m of active) {
+          const clean: ApiMarket = { ...m, _suspended: false }
+          cached.set(m.name, { market: clean, seenAt: now })
+          merged.push(clean)
+        }
+        // Keep recently-seen markets (< 120s) marked suspended during brief mid-play pauses.
+        for (const [name, entry] of cached) {
+          if (activeNames.has(name)) continue
+          if (now - entry.seenAt <= LIVE_MARKET_HOLD_MS) {
+            merged.push({ ...entry.market, _suspended: true })
+          }
+        }
+        if (active.length) await this.saveLiveCache(sid, cached)
+        if (merged.length) {
+          ev.bookmakers = { ...(ev.bookmakers ?? {}), [this.bookmaker]: merged }
+        }
+      }),
+    )
   }
 
   private async fetchOddsBatch(ids: string[]): Promise<Map<string, ApiEvent>> {
@@ -568,29 +760,31 @@ export class OddsApiIoOdds implements OddsProvider {
     const now = Date.now()
     for (const id of ids) {
       const hit = this.oddsCache.get(id)
-      if (hit && now - hit.at < ODDS_TTL_MS) out.set(id, hit.event)
+      if (hit && now - hit.at < hit.ttl) out.set(id, hit.event)
       else missing.push(id)
     }
+    const fetched: ApiEvent[] = []
     for (let i = 0; i < missing.length; i += BATCH_MAX) {
       const chunk = missing.slice(i, i + BATCH_MAX)
       if (chunk.length === 1) {
-        const single = await this.request<ApiEvent>('odds', { eventId: chunk[0], bookmakers: this.bookmaker }, ODDS_TTL_MS)
-        if (single && single.id != null) {
-          const sid = String(single.id)
-          this.oddsCache.set(sid, { at: Date.now(), event: single })
-          this.eventsById.set(sid, single)
-          out.set(sid, single)
-        }
+        const single = await this.request<ApiEvent>('odds', { eventId: chunk[0], bookmakers: this.bookmaker }, LIVE_ODDS_TTL_MS)
+        if (single && single.id != null) fetched.push(this.rememberEvent(single))
       } else {
-        const multi = await this.request<ApiEvent[]>('odds/multi', { eventIds: chunk.join(','), bookmakers: this.bookmaker }, ODDS_TTL_MS)
+        const multi = await this.request<ApiEvent[]>('odds/multi', { eventIds: chunk.join(','), bookmakers: this.bookmaker }, LIVE_ODDS_TTL_MS)
         for (const item of Array.isArray(multi) ? multi : []) {
-          if (item && item.id != null) {
-            const sid = String(item.id)
-            this.oddsCache.set(sid, { at: Date.now(), event: item })
-            this.eventsById.set(sid, item)
-            out.set(sid, item)
-          }
+          if (item && item.id != null) fetched.push(this.rememberEvent(item))
         }
+      }
+    }
+    if (fetched.length) {
+      await this.hydrateLiveMarkets(fetched)
+      const stamped = Date.now()
+      for (const ev of fetched) {
+        const sid = String(ev.id)
+        const merged = this.rememberEvent(ev)
+        const isLive = mapStatus(merged.date ?? '', merged.status) === 'in_play'
+        this.oddsCache.set(sid, { at: stamped, ttl: isLive ? LIVE_ODDS_TTL_MS : ODDS_TTL_MS, event: merged })
+        out.set(sid, merged)
       }
     }
     return out
@@ -599,7 +793,7 @@ export class OddsApiIoOdds implements OddsProvider {
   /** Coalesce concurrent getMarkets calls in the same tick into one /v3/odds/multi request. */
   private getEventWithOdds(eventId: string): Promise<ApiEvent | null> {
     const hit = this.oddsCache.get(eventId)
-    if (hit && Date.now() - hit.at < ODDS_TTL_MS) return Promise.resolve(hit.event)
+    if (hit && Date.now() - hit.at < hit.ttl) return Promise.resolve(hit.event)
     return new Promise((resolve, reject) => {
       const waiters = this.pendingBatch.get(eventId) ?? []
       waiters.push({ resolve, reject })
@@ -700,14 +894,24 @@ export class OddsApiIoOdds implements OddsProvider {
   }
 
   async getEvent(eventId: string): Promise<Event | null> {
-    const cached = this.eventsById.get(eventId)
-    if (cached) return toCanonicalEvent(cached, this.bookmaker)
+    const entry = this.eventsById.get(eventId)
+    const isLive = entry ? mapStatus(entry.event.date ?? '', entry.event.status) === 'in_play' : false
+    // For live games, refresh /v3/events/{id} every LIVE_TTL_MS so score and period/clock stay current
+    // (because /v3/odds omits scores and clock).
+    if (entry && (!isLive || (Date.now() - entry.at < LIVE_TTL_MS && entry.event.scores !== undefined))) {
+      return toCanonicalEvent(entry.event, this.bookmaker)
+    }
+    const detail = await this.request<ApiEvent>(`events/${encodeURIComponent(eventId)}`, {}, LIVE_TTL_MS).catch(() => null)
+    if (detail && detail.id != null) {
+      return toCanonicalEvent(this.rememberEvent(detail), this.bookmaker)
+    }
+    if (entry) return toCanonicalEvent(entry.event, this.bookmaker)
     const fetched = await this.getEventWithOdds(eventId).catch(() => null)
     return fetched ? toCanonicalEvent(fetched, this.bookmaker) : null
   }
 
   hasPlayerProps(eventId: string): boolean {
-    const ev = this.oddsCache.get(eventId)?.event ?? this.eventsById.get(eventId)
+    const ev = this.oddsCache.get(eventId)?.event ?? this.eventsById.get(eventId)?.event
     const raw = ev?.bookmakers?.[this.bookmaker]
     if (!raw) return false
     return buildOddsApiMarkets(ev, raw).some((m) => m.type === 'player_prop')

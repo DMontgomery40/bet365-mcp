@@ -69,10 +69,14 @@ const ui = {
   tempUnit: null as 'F' | 'C' | null,
 }
 
-const when = (e: Any) =>
-  e.status === 'in_play'
-    ? `<span class="live">LIVE${e.inPlay?.score ? ` ${esc(e.inPlay.score.away)}-${esc(e.inPlay.score.home)}` : ''}</span>`
-    : esc(e.kickoff ?? new Date(e.startsAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))
+const when = (e: Any) => {
+  if (e.status !== 'in_play')
+    return esc(e.kickoff ?? new Date(e.startsAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))
+  const s = e.inPlay?.score
+  const score = s ? (/ @ /.test(String(e.name ?? '')) ? ` ${esc(s.away)}-${esc(s.home)}` : ` ${esc(s.home)}-${esc(s.away)}`) : ''
+  const meta = [e.inPlay?.period, e.inPlay?.clock].filter(Boolean).map(esc).join(' ')
+  return `<span class="live">LIVE${score}${meta ? ` · ${meta}` : ''}</span>`
+}
 
 const odds = (p?: Any) => esc(fmtPrice(p, oddsFormat))
 const money = (m?: Any) => esc(m?.display ?? '')
@@ -610,7 +614,7 @@ function eventWorkbench(d: Any): string {
     ui.eventTab === 'markets'
       ? (mainMarkets.length
           ? `<div class="q-strip"><span><b>${mainMarkets.length}</b> main markets${d.playerPropsAvailable ? ' · Props live' : ''}${ui.liveTickCount ? ` · ${ui.liveTickCount} live polls` : ''}</span><span>Implied win % &amp; volatility β</span></div>`
-          : '') + `<div class="grid-fs">${mainMarkets.map((m) => quantMarket(m, true)).join('') || '<p class="sub">No main markets open.</p>'}</div>`
+          : '') + `<div class="grid-fs">${mainMarkets.map((m) => quantMarket(m, true)).join('') || `<p class="sub">${ev.status === 'in_play' ? 'Live markets are momentarily suspended — tap ↻ or Live 15s to check again.' : 'No main markets open.'}</p>`}</div>`
       : renderQuantTabBody(ev.id, markets, allSels)
 
   return (

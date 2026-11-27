@@ -639,3 +639,112 @@ test('get_event_markets caps oversized player_prop slates by headline likelihood
   }
   reset()
 })
+
+test('OddsApiIoOdds hydrates live in-play markets via /v3/odds/updated, preserves live score/clock, and holds paused markets briefly as suspended', async () => {
+  const startedAt = new Date(Date.now() - 25 * 60_000).toISOString()
+  const liveEventRow = {
+    id: 71516060,
+    home: 'Pittsburgh Steelers',
+    away: 'Denver Broncos',
+    date: startedAt,
+    status: 'live',
+    sport: { name: 'American Football', slug: 'american-football' },
+    league: { name: 'USA - NFL', slug: 'usa-nfl' },
+    scores: { home: 3, away: 7 },
+    clock: { minute: 14, period: 1, running: false, statusDetail: '1st quarter' },
+  }
+  const emptyOddsRow = {
+    id: 71516060,
+    home: 'Pittsburgh Steelers',
+    away: 'Denver Broncos',
+    date: startedAt,
+    status: 'live',
+    sport: { name: 'American Football', slug: 'american-football' },
+    league: { name: 'USA - NFL', slug: 'usa-nfl' },
+    bookmakers: {},
+  }
+  let tick = 1
+  const fetcher: typeof fetch = async (input) => {
+    const u = String(input)
+    if (u.includes('/v3/events/71516060')) return Response.json(liveEventRow)
+    if (u.includes('/v3/events?')) return Response.json([liveEventRow])
+    if (u.includes('/v3/odds/updated')) {
+      const mkts =
+        tick === 1
+          ? [
+              { name: 'ML', updatedAt: new Date().toISOString(), odds: [{ home: '2.85', away: '1.41' }] },
+              { name: 'Spread', updatedAt: new Date().toISOString(), odds: [{ hdp: 3.5, home: '1.87', away: '1.87' }] },
+              { name: 'Totals', updatedAt: new Date().toISOString(), odds: [{ hdp: 30.5, over: '1.91', under: '1.83' }] },
+            ]
+          : [
+              // Tick 2: ML paused between plays, Totals still actively updating
+              { name: 'Totals', updatedAt: new Date().toISOString(), odds: [{ hdp: 31.5, over: '1.88', under: '1.86' }] },
+            ]
+      return Response.json([{ ...emptyOddsRow, bookmakers: { 'bet365 NJ': mkts } }])
+    }
+    if (u.includes('/v3/odds')) return Response.json(emptyOddsRow)
+    return new Response('not found', { status: 404 })
+  }
+
+  reset()
+  const p = new OddsApiIoOdds('test-key', 'bet365 NJ', fetcher)
+  assert.equal(p.capabilities.inPlayPrices, true)
+  install({ odds: p })
+  const c = await connect()
+
+  const r1 = await call(c, 'get_event_markets', { team: 'Broncos' })
+  assert.equal(r1.isError, undefined, r1.content[0].text)
+  assert.deepEqual(r1.structuredContent!.event.inPlay, { score: { home: 3, away: 7 }, period: 'Q1' })
+  assert.equal(r1.structuredContent!.inPlayPrices, true)
+  const mkts1 = r1.structuredContent!.markets as any[]
+  assert.deepEqual(mkts1.map((m) => [m.type, m.status, m.inPlay]), [
+    ['moneyline', 'open', true],
+    ['spread', 'open', true],
+    ['total', 'open', true],
+  ])
+
+  // Score and clock survive direct getEvent lookup after /v3/odds ran
+  const ev = await p.getEvent('71516060')
+  assert.deepEqual(ev?.inPlay, { score: { home: 3, away: 7 }, period: 'Q1' })
+
+  // Tick 2 on a fresh cold instance sharing the same store: Totals stays open at 31.5 while
+  // paused ML & Spread remain visible marked suspended rather than flashing empty.
+  tick = 2
+  const p2 = new OddsApiIoOdds('test-key', 'bet365 NJ', fetcher)
+  const mkts2 = await p2.getMarkets('71516060')
+  const byType = Object.fromEntries(mkts2.map((m) => [m.type, m]))
+  assert.equal(byType.total.status, 'open')
+  assert.equal(byType.total.line, 31.5)
+  assert.equal(byType.moneyline.status, 'suspended')
+  assert.equal(byType.spread.status, 'suspended')
+
+  // Soccer live clock + rest_of_match handicap label
+  const liveSoccer = toCanonicalEvent({
+    id: 72221428,
+    home: 'Nottingham Forest',
+    away: 'Chelsea FC',
+    date: startedAt,
+    status: 'live',
+    sport: { name: 'Football', slug: 'football' },
+    league: { name: 'England - Premier League', slug: 'england-premier-league' },
+    scores: { home: 1, away: 1 },
+    clock: { minute: 62, period: 2, running: true, statusDetail: '2nd half' },
+  })
+  assert.deepEqual(liveSoccer.inPlay, { score: { home: 1, away: 1 }, period: '2H', clock: "62'" })
+  const soccerMkts = buildOddsApiMarkets(
+    {
+      id: 72221428,
+      home: 'Nottingham Forest',
+      away: 'Chelsea FC',
+      date: startedAt,
+      status: 'live',
+      sport: { name: 'Football', slug: 'football' },
+      league: { name: 'England - Premier League', slug: 'england-premier-league' },
+    },
+    [{ name: 'Spread', basis: 'rest_of_match', odds: [{ hdp: 0, home: '2.00', away: '1.85' }] }],
+  )
+  assert.equal(soccerMkts[0].name, 'Handicap (Rest of Match)')
+  assert.equal(soccerMkts[0].status, 'open')
+  assert.equal(soccerMkts[0].inPlay, true)
+  reset()
+})
