@@ -10,11 +10,11 @@ import type { EventQuery, OddsProvider, PlayerPropsMatch, ResolvedSelection } fr
 
 const API_BASE = 'https://api.odds-api.io/v3'
 const EVENTS_TTL_MS = 60_000
-const LIVE_TTL_MS = 10_000
+const LIVE_TTL_MS = 5_000
 const ODDS_TTL_MS = 30_000
-const LIVE_ODDS_TTL_MS = 10_000
+const LIVE_ODDS_TTL_MS = 5_000
 const LIVE_MARKET_HOLD_MS = 10 * 60_000
-const LIVE_UPDATED_WINDOW_SEC = 80
+const LIVE_UPDATED_WINDOW_SEC = 84
 const BATCH_MAX = 10
 
 interface ApiClock {
@@ -624,14 +624,15 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
     .sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || (a.type === 'player_prop' ? a.name.localeCompare(b.name) : (a.line ?? 0) - (b.line ?? 0)))
 }
 
-function mergeApiEvent(prev: ApiEvent | undefined, next: ApiEvent): ApiEvent {
-  if (!prev) return next
+function mergeEventMeta(prev: ApiEvent | undefined, next: ApiEvent): ApiEvent {
+  const { bookmakers: _drop, ...meta } = next
+  void _drop
+  if (!prev) return meta
   return {
     ...prev,
-    ...next,
-    scores: next.scores ?? prev.scores,
-    clock: next.clock ?? prev.clock,
-    bookmakers: next.bookmakers && Object.keys(next.bookmakers).length ? next.bookmakers : prev.bookmakers,
+    ...meta,
+    scores: meta.scores ?? prev.scores,
+    clock: meta.clock ?? prev.clock,
   }
 }
 
@@ -708,11 +709,16 @@ export class OddsApiIoOdds implements OddsProvider {
     return data
   }
 
+  /**
+   * Cache event metadata (scores, clock, teams, status) in `eventsById` without ever storing or
+   * carrying over `bookmakers`, so a subsequent live `/v3/odds` response with `bookmakers: {}`
+   * never inherits stale lines and skips `/v3/odds/updated` hydration.
+   */
   private rememberEvent(e: ApiEvent): ApiEvent {
     const sid = String(e.id)
-    const merged = mergeApiEvent(this.eventsById.get(sid)?.event, e)
-    this.eventsById.set(sid, { at: Date.now(), event: merged })
-    return merged
+    const meta = mergeEventMeta(this.eventsById.get(sid)?.event, e)
+    this.eventsById.set(sid, { at: Date.now(), event: meta })
+    return e.bookmakers ? { ...meta, bookmakers: { ...e.bookmakers } } : { ...meta }
   }
 
   private async fetchEvents(params: Record<string, string>, ttlMs: number): Promise<ApiEvent[]> {
@@ -727,29 +733,28 @@ export class OddsApiIoOdds implements OddsProvider {
 
   private async loadLiveCache(eventId: string): Promise<Map<string, CachedLiveMarket>> {
     const now = Date.now()
+    const merged = new Map<string, CachedLiveMarket>()
     const mem = this.liveMarketsCache.get(eventId)
     if (mem) {
-      for (const [k, v] of mem) if (now - v.seenAt > LIVE_MARKET_HOLD_MS) mem.delete(k)
-      if (mem.size) return mem
+      for (const [k, v] of mem) {
+        if (now - v.seenAt <= LIVE_MARKET_HOLD_MS) merged.set(k, v)
+      }
     }
     try {
       const saved = await getStore().get<CachedLiveMarket[]>(this.liveStoreKey(eventId))
       if (Array.isArray(saved) && saved.length) {
-        const fresh = new Map<string, CachedLiveMarket>()
         for (const row of saved) {
           if (row?.market?.name && typeof row.seenAt === 'number' && now - row.seenAt <= LIVE_MARKET_HOLD_MS) {
-            fresh.set(row.market.name, row)
+            const prev = merged.get(row.market.name)
+            if (!prev || row.seenAt > prev.seenAt) merged.set(row.market.name, row)
           }
-        }
-        if (fresh.size) {
-          this.liveMarketsCache.set(eventId, fresh)
-          return fresh
         }
       }
     } catch {
-      // Cache read failure is harmless; fall through to live fetch.
+      // Cache read failure is harmless; fall through to in-memory entries.
     }
-    return mem ?? new Map()
+    if (merged.size) this.liveMarketsCache.set(eventId, merged)
+    return merged
   }
 
   private async saveLiveCache(eventId: string, entries: Map<string, CachedLiveMarket>) {
@@ -788,8 +793,9 @@ export class OddsApiIoOdds implements OddsProvider {
       bySport.set(slug, [...(bySport.get(slug) ?? []), e])
     }
 
-    // Round `since` to 5-second buckets so concurrent calls share the 10s request cache.
-    const bucketSec = Math.floor(Date.now() / 5_000) * 5 - LIVE_UPDATED_WINDOW_SEC
+    // Round `since` to 2-second buckets (84–86s window, safely under the 90s API ceiling) so concurrent
+    // calls share the 5s request cache while live polls always fetch fresh odds.
+    const bucketSec = Math.floor(Date.now() / 2_000) * 2 - LIVE_UPDATED_WINDOW_SEC
     const freshByEvent = new Map<string, ApiMarket[]>()
     const fallbackPropsByEvent = new Map<string, ApiMarket[]>()
 

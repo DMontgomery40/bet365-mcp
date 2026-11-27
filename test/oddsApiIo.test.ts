@@ -707,16 +707,23 @@ test('OddsApiIoOdds hydrates live in-play markets via /v3/odds/updated, preserve
   const ev = await p.getEvent('71516060')
   assert.deepEqual(ev?.inPlay, { score: { home: 3, away: 7 }, period: 'Q1' })
 
-  // Tick 2 on a fresh cold instance sharing the same store: Totals stays open at 31.5 while
-  // paused ML & Spread remain visible marked suspended rather than flashing empty.
+  // Tick 2 on the SAME warm instance after TTL expiry: must NOT freeze stale Tick 1 lines!
+  // Totals updates from 30.5 -> 31.5, ML & Spread drop into suspended hold cleanly,
+  // and on Tick 3 ML & Spread come back open with updated live prices.
   tick = 2
-  const p2 = new OddsApiIoOdds('test-key', 'bet365 NJ', fetcher)
-  const mkts2 = await p2.getMarkets('71516060')
+  ;(p as any).oddsCache.clear()
+  ;(p as any).cache.clear()
+  const mkts2 = await p.getMarkets('71516060')
   const byType = Object.fromEntries(mkts2.map((m) => [m.type, m]))
   assert.equal(byType.total.status, 'open')
   assert.equal(byType.total.line, 31.5)
   assert.equal(byType.moneyline.status, 'suspended')
   assert.equal(byType.spread.status, 'suspended')
+
+  // Also verify cold instance sharing the same store reads the updated snapshot.
+  const p2 = new OddsApiIoOdds('test-key', 'bet365 NJ', fetcher)
+  const mkts2Cold = await p2.getMarkets('71516060')
+  assert.equal(mkts2Cold.find((m) => m.type === 'total')?.line, 31.5)
 
   // Soccer live clock + rest_of_match handicap label
   const liveSoccer = toCanonicalEvent({
