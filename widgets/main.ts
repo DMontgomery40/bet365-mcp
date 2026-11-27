@@ -138,13 +138,27 @@ function weatherPill(w?: Any): string {
 const header = (title: string, sub = '', right = '') =>
   `<header><div class="head-left"><div class="logo"><img src="${brandLogo}" alt="bet365" width="91" height="20"></div><div class="head-meta"><div class="title">${title}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></div>${right ? `<div class="head-right">${right}</div>` : ''}</header>`
 
-const regionFoot = (r?: string, allowSite = true) =>
-  r || (allowSite && siteUrl)
-    ? `<footer class="foot-row"><span>${r ? `Prices: ${esc(r)}. Odds can change.` : ''}</span>${allowSite ? sitePill() : ''}</footer>`
+function relUpdated(items?: Any[]): string {
+  if (!Array.isArray(items) || !items.length) return ''
+  const times = items.map((x) => Date.parse(x?.at ?? '')).filter(Number.isFinite)
+  if (!times.length) return ''
+  const sec = Math.max(0, Math.round((Date.now() - Math.max(...times)) / 1000))
+  if (sec < 60) return 'Updated just now'
+  const min = Math.round(sec / 60)
+  if (min < 60) return `Updated ${min}m ago`
+  const hr = Math.round(min / 60)
+  return hr < 24 ? `Updated ${hr}h ago` : `Updated ${Math.round(hr / 24)}d ago`
+}
+
+const regionFoot = (r?: string, allowSite = true, updatedAt?: Any[]) => {
+  const upd = relUpdated(updatedAt)
+  return r || upd || (allowSite && siteUrl)
+    ? `<footer class="foot-row"><span>${r ? `Prices: ${esc(r)}. Odds can change.` : ''}${upd ? `${r ? ' · ' : ''}${esc(upd)}` : ''}</span>${allowSite ? sitePill() : ''}</footer>`
     : ''
+}
 
 const pricesFoot = (d: Any, allowSite = true) =>
-  d.pricesWithheld?.message ? `<p class="notice">${esc(d.pricesWithheld.message)}</p>` : regionFoot(d.priceRegion, allowSite && !d.pricesWithheld) + notes(d.availability)
+  d.pricesWithheld?.message ? `<p class="notice">${esc(d.pricesWithheld.message)}</p>` : regionFoot(d.priceRegion, allowSite && !d.pricesWithheld, d.oddsUpdatedAt) + notes(d.availability)
 
 /**
  * Plain selection pill (used on sports_lookup where test regex checks `Raiders +450 Broncos -625`).
@@ -622,9 +636,8 @@ function eventWorkbench(d: Any): string {
     eventTabsHtml() +
     (ui.toast ? `<p class="toast">${esc(ui.toast)}</p>` : '') +
     tabBody +
-    // Preserve exact pre_match check + wording asserted by test/review.test.ts
-    (d.event?.name && (d.event?.status === 'pre_match' || d.playerPropsAvailable)
-      ? `<div class="links">${d.playerPropsAvailable ? `<button data-ask="Show player props for ${esc(d.event.name)}">Player props</button>` : ''}${d.event?.status === 'pre_match' ? `<button data-ask="Check the latest team news for ${esc(d.event.name)}">Check team news</button>` : ''}</div>`
+    (d.event?.name && (d.event?.status === 'pre_match' || d.event?.status === 'in_play' || d.playerPropsAvailable)
+      ? `<div class="links">${d.playerPropsAvailable ? `<button data-ask="Show player props for ${esc(d.event.name)}">Player props</button>` : ''}${d.event?.status === 'pre_match' || d.event?.status === 'in_play' ? `<button data-ask="Check the latest team news for ${esc(d.event.name)}">Check team news</button>` : ''}</div>`
       : '') +
     pricesFoot(d)
   )
@@ -673,6 +686,7 @@ function propsView(d: Any): string {
           return dec > 1 ? { line: Number(m.line), label: `${m.line}`, probPct: impliedProb(dec) * 100, priceText: fmtPrice(ov.price, oddsFormat) } : null
         })
         .filter(Boolean) as { line: number; label: string; probPct: number; priceText: string }[]
+      pts.sort((a, b) => a.line - b.line)
       if (pts.length >= 2) curveHtml = lineLadderSvg(pts, `${ladder[0]}: Over implied probability by line`)
     }
   }
@@ -693,7 +707,7 @@ function propsView(d: Any): string {
     statFilter +
     curveHtml +
     `<div class="grid-fs">${shown.map((m: Any) => quantMarket({ ...m, name: multiPlayer ? m.name : (m.stat ?? m.name) + (m.line != null ? ` ${m.line}` : '') }, true)).join('')}</div>` +
-    pricesFoot({ pricesWithheld: d.pricesWithheld, priceRegion: d.priceRegion })
+    pricesFoot({ pricesWithheld: d.pricesWithheld, priceRegion: d.priceRegion, oddsUpdatedAt: d.oddsUpdatedAt })
   )
 }
 

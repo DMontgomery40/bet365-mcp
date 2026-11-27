@@ -318,6 +318,10 @@ const STANDALONE_PLAYER_MARKETS = new Set([
   'Anytime Goalscorer',
   'First Goalscorer',
   'Last Goalscorer',
+  'Anytime Goalscorer 2H',
+  'Anytime Goalscorer HT',
+  'Anytime Goalscorer Header',
+  'Anytime Goalscorer Outside Box',
   'To Score 2+ Goals',
   'To Score 3+ Goals',
   'Anytime Touchdown Scorer',
@@ -325,7 +329,32 @@ const STANDALONE_PLAYER_MARKETS = new Set([
   'Player First Rebound',
   'Player First Assist',
   'Player First Basket',
+  'Player Shots',
+  'Player Shots on Target',
+  'Player Shots on Target Outside Box',
+  'Player Headed Shots on Target',
+  'Player To Assist',
+  'Player To Score or Assist',
+  'Player Cards',
+  'Player to be Booked',
+  'Player Tackles',
+  'Player Fouls',
+  'Player To Be Fouled',
+  'Player Offsides',
 ])
+
+const STANDALONE_LADDER_MARKETS = new Set([
+  'Player Shots',
+  'Player Shots on Target',
+  'Player Shots on Target Outside Box',
+  'Player Headed Shots on Target',
+  'Player Tackles',
+  'Player Fouls',
+  'Player To Be Fouled',
+  'Player Offsides',
+])
+
+const isPlayerPropApiMarket = (m: ApiMarket) => m.name === 'Player Props' || STANDALONE_PLAYER_MARKETS.has(m.name)
 
 /** Build canonical bet365 markets from one Odds-API.io v3 event + bookmaker market array. */
 export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] | undefined): Market[] {
@@ -525,23 +554,68 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
     )
   }
 
-  // 7. Standalone player prop markets (e.g. NHL Anytime Goalscorer, To Score 2+ Goals, Player First Rebound)
+  // 7. Standalone player prop markets (e.g. NHL/Soccer Anytime Goalscorer, Player Shots, Player Tackles, Player Cards)
+  const standaloneLadders = new Map<string, { player: string; stat: string; from: ApiMarket; rows: { hdp: number; price: unknown }[] }>()
   for (const m of raw) {
     if (!STANDALONE_PLAYER_MARKETS.has(m.name)) continue
+    const isCountLadder = STANDALONE_LADDER_MARKETS.has(m.name)
     for (const row of m.odds ?? []) {
-      const player = String(row.label ?? '').trim()
-      const pVal = toPrice(row.over) !== null ? row.over : toPrice(row.yes) !== null ? row.yes : null
-      if (!player || pVal == null) continue
-      const id = `${event.id}:prop:${player}:${m.name}`
-      if (ouSeen.has(id)) continue
-      ouSeen.add(id)
-      const short = m.name === 'Anytime Goalscorer' ? 'Anytime' : m.name
-      push(
-        { id, type: 'player_prop', name: `${player} ${m.name}`, player: { name: player }, stat: m.name, sameGameParlayEligible: true },
-        [makeSel(id, `prop:${player}:${m.name}|yes`, short, `${player} ${m.name}`, pVal, 'yes')],
-        m,
-      )
+      const cleaned = String(row.label ?? '').replace(/\s*\(\d+\)$/, '').trim()
+      if (!cleaned) continue
+      const subMatch = /^(.+?)\s*\(([^()]+)\)$/.exec(cleaned)
+      const player = (subMatch ? subMatch[1] : cleaned).trim()
+      const stat = (subMatch ? subMatch[2] : m.name).trim()
+      const hdp = num(row.hdp)
+      const hasOver = toPrice(row.over) !== null
+      const hasUnder = toPrice(row.under) !== null
+      if (!player) continue
+
+      if (hasOver && hasUnder && hdp != null) {
+        const id = `${event.id}:prop:${player}:${stat}:${hdp}`
+        if (ouSeen.has(id)) continue
+        ouSeen.add(id)
+        const key = `prop:${player}:${stat}:${hdp}`
+        push(
+          { id, type: 'player_prop', name: `${player} ${stat} ${hdp}`, line: hdp, player: { name: player }, stat, sameGameParlayEligible: true },
+          [
+            makeSel(id, `${key}|over`, `Over ${hdp}`, `${player} Over ${hdp} ${stat}`, row.over, 'over', hdp),
+            makeSel(id, `${key}|under`, `Under ${hdp}`, `${player} Under ${hdp} ${stat}`, row.under, 'under', hdp),
+          ],
+          m,
+        )
+      } else if (isCountLadder && hasOver && hdp != null) {
+        const lk = `${player}|${stat}`
+        const grp = standaloneLadders.get(lk) ?? { player, stat, from: m, rows: [] }
+        if (!grp.rows.some((r) => r.hdp === hdp)) grp.rows.push({ hdp, price: row.over })
+        standaloneLadders.set(lk, grp)
+      } else {
+        const pVal = hasOver ? row.over : toPrice(row.yes) !== null ? row.yes : null
+        if (pVal == null) continue
+        const id = `${event.id}:prop:${player}:${stat}`
+        if (ouSeen.has(id)) continue
+        ouSeen.add(id)
+        const short = stat === 'Anytime Goalscorer' ? 'Anytime' : stat
+        push(
+          { id, type: 'player_prop', name: `${player} ${stat}`, player: { name: player }, stat, sameGameParlayEligible: true },
+          [makeSel(id, `prop:${player}:${stat}|yes`, short, `${player} ${stat}`, pVal, 'yes')],
+          m,
+        )
+      }
     }
+  }
+  for (const grp of standaloneLadders.values()) {
+    grp.rows.sort((a, b) => a.hdp - b.hdp)
+    const id = `${event.id}:prop:${grp.player}:${grp.stat}`
+    if (ouSeen.has(id)) continue
+    ouSeen.add(id)
+    push(
+      { id, type: 'player_prop', name: `${grp.player} ${grp.stat}`, player: { name: grp.player }, stat: grp.stat, sameGameParlayEligible: true },
+      grp.rows.map((r) => {
+        const pill = milestoneDisplay(r.hdp)
+        return makeSel(id, `prop:${grp.player}:${grp.stat}:${r.hdp}|over`, pill, `${grp.player} ${pill} ${grp.stat}`, r.price, 'over', r.hdp)
+      }),
+      grp.from,
+    )
   }
 
   const order: MarketType[] = ['moneyline', 'result_1x2', 'spread', 'total', 'team_total', 'both_teams_to_score', 'player_prop']
@@ -597,13 +671,19 @@ export class OddsApiIoOdds implements OddsProvider {
   private pendingBatch = new Map<string, { resolve: (e: ApiEvent | null) => void; reject: (err: unknown) => void }[]>()
   private batchTimer: ReturnType<typeof setTimeout> | null = null
 
+  private livePropsFallbackBookmaker: string | null
+
   constructor(
     private apiKey: string,
     private bookmaker = 'bet365 NJ',
     private fetcher: typeof fetch = fetch,
     priceRegion?: string,
+    livePropsFallbackBookmaker: string | null = 'Kalshi',
   ) {
     this.priceRegion = priceRegion || bookmaker
+    const fb = livePropsFallbackBookmaker?.trim()
+    this.livePropsFallbackBookmaker =
+      fb && fb.toLowerCase() !== 'off' && fb.toLowerCase() !== 'none' && fb !== bookmaker ? fb : null
   }
 
   private async request<T>(path: string, params: Record<string, string>, ttlMs: number): Promise<T> {
@@ -683,20 +763,27 @@ export class OddsApiIoOdds implements OddsProvider {
 
   /**
    * On Odds-API.io, `/v3/odds` and `/v3/odds/multi` return `bookmakers: {}` for live `bet365 NJ`
-   * events while `/v3/odds/updated` streams their active live markets (`ML`, `Spread`, `Totals`,
-   * etc.) within the trailing 90-second window. Merge fresh live markets with a brief 120s cache
-   * (marking paused-between-plays markets as `_suspended: true`) so live cards stay populated.
+   * events while `/v3/odds/updated` streams their active live main lines (`ML`, `Spread`, `Totals`,
+   * etc.) within the trailing 90-second window. Merge fresh live markets with a 10m cache (marking
+   * paused-between-plays markets as `_suspended: true`) so live cards stay populated. When a live
+   * event still has no player props on the primary bookmaker, hydrate ONLY live player prop markets
+   * from `livePropsFallbackBookmaker` in parallel so live props stay available alongside bet365 main lines.
    */
   private async hydrateLiveMarkets(events: ApiEvent[]): Promise<void> {
-    const need = events.filter((e) => {
-      const st = mapStatus(e.date ?? '', e.status)
+    const liveEvents = events.filter((e) => mapStatus(e.date ?? '', e.status) === 'in_play')
+    if (!liveEvents.length) return
+
+    const needMain = liveEvents.filter((e) => {
       const existing = e.bookmakers?.[this.bookmaker]
-      return st === 'in_play' && (!existing || !existing.length) && !!e.sport?.slug
+      return (!existing || !existing.length) && !!e.sport?.slug
     })
-    if (!need.length) return
+    const needProps = this.livePropsFallbackBookmaker
+      ? liveEvents.filter((e) => !(e.bookmakers?.[this.bookmaker] ?? []).some(isPlayerPropApiMarket))
+      : []
+    if (!needMain.length && !needProps.length) return
 
     const bySport = new Map<string, ApiEvent[]>()
-    for (const e of need) {
+    for (const e of needMain) {
       const slug = e.sport!.slug!
       bySport.set(slug, [...(bySport.get(slug) ?? []), e])
     }
@@ -704,34 +791,69 @@ export class OddsApiIoOdds implements OddsProvider {
     // Round `since` to 5-second buckets so concurrent calls share the 10s request cache.
     const bucketSec = Math.floor(Date.now() / 5_000) * 5 - LIVE_UPDATED_WINDOW_SEC
     const freshByEvent = new Map<string, ApiMarket[]>()
+    const fallbackPropsByEvent = new Map<string, ApiMarket[]>()
 
-    await Promise.all(
-      [...bySport.keys()].map(async (apiSport) => {
-        const markets = LIVE_UPDATED_MARKETS[apiSport] ?? 'ML,Spread,Totals'
-        try {
-          const rows = await this.request<ApiEvent[]>(
-            'odds/updated',
-            { since: String(bucketSec), bookmaker: this.bookmaker, sport: apiSport, markets },
-            LIVE_ODDS_TTL_MS,
-          )
-          for (const row of Array.isArray(rows) ? rows : []) {
-            if (row?.id == null) continue
-            const ms = row.bookmakers?.[this.bookmaker]
-            if (ms?.length) freshByEvent.set(String(row.id), ms)
-          }
-        } catch {
-          // Non-fatal: fall back to any brief cached live snapshot or empty markets.
+    const fetchMainUpdates = [...bySport.keys()].map(async (apiSport) => {
+      const markets = LIVE_UPDATED_MARKETS[apiSport] ?? 'ML,Spread,Totals'
+      try {
+        const rows = await this.request<ApiEvent[]>(
+          'odds/updated',
+          { since: String(bucketSec), bookmaker: this.bookmaker, sport: apiSport, markets },
+          LIVE_ODDS_TTL_MS,
+        )
+        for (const row of Array.isArray(rows) ? rows : []) {
+          if (row?.id == null) continue
+          const ms = row.bookmakers?.[this.bookmaker]
+          if (ms?.length) freshByEvent.set(String(row.id), ms)
         }
-      }),
-    )
+      } catch {
+        // Non-fatal: fall back to any brief cached live snapshot or empty markets.
+      }
+    })
+
+    const fetchLiveFallbackProps: Promise<void>[] = []
+    if (this.livePropsFallbackBookmaker && needProps.length) {
+      const fb = this.livePropsFallbackBookmaker
+      const ids = needProps.map((e) => String(e.id))
+      for (let i = 0; i < ids.length; i += BATCH_MAX) {
+        const chunk = ids.slice(i, i + BATCH_MAX)
+        fetchLiveFallbackProps.push(
+          (async () => {
+            try {
+              const items: ApiEvent[] =
+                chunk.length === 1
+                  ? [await this.request<ApiEvent>('odds', { eventId: chunk[0], bookmakers: fb }, LIVE_ODDS_TTL_MS)]
+                  : ((await this.request<ApiEvent[]>('odds/multi', { eventIds: chunk.join(','), bookmakers: fb }, LIVE_ODDS_TTL_MS)) ?? [])
+              for (const item of Array.isArray(items) ? items : []) {
+                if (item?.id == null) continue
+                const props = (item.bookmakers?.[fb] ?? []).filter(isPlayerPropApiMarket)
+                if (props.length) fallbackPropsByEvent.set(String(item.id), props)
+              }
+            } catch {
+              // Non-fatal: live player prop fallback is best-effort.
+            }
+          })(),
+        )
+      }
+    }
+
+    await Promise.all([...fetchMainUpdates, ...fetchLiveFallbackProps])
 
     const now = Date.now()
-    const needIds = new Set(need.map((e) => String(e.id)))
+    const needMainIds = new Set(needMain.map((e) => String(e.id)))
+    const touchEvents = new Map<string, ApiEvent>()
+    for (const ev of [...needMain, ...needProps]) touchEvents.set(String(ev.id), ev)
+
     await Promise.all([
-      ...need.map(async (ev) => {
+      ...[...touchEvents.values()].map(async (ev) => {
         const sid = String(ev.id)
-        const active = freshByEvent.get(sid) ?? []
         const cached = await this.loadLiveCache(sid)
+        const base = needMainIds.has(sid) ? (freshByEvent.get(sid) ?? []) : (ev.bookmakers?.[this.bookmaker] ?? [])
+        const active: ApiMarket[] = [...base]
+        if (!active.some(isPlayerPropApiMarket)) {
+          const fbProps = fallbackPropsByEvent.get(sid)
+          if (fbProps?.length) active.push(...fbProps)
+        }
         const activeNames = new Set(active.map((m) => m.name))
 
         const merged: ApiMarket[] = []
@@ -755,7 +877,7 @@ export class OddsApiIoOdds implements OddsProvider {
       // Also opportunistically cache other live events returned by `/v3/odds/updated` (up to 15)
       // so sibling games asked about during a commercial break already have a recent snapshot in Redis.
       ...[...freshByEvent.entries()]
-        .filter(([sid]) => !needIds.has(sid))
+        .filter(([sid]) => !touchEvents.has(sid))
         .slice(0, 15)
         .map(async ([sid, ms]) => {
           const cached = await this.loadLiveCache(sid)
@@ -967,7 +1089,7 @@ export class OddsApiIoOdds implements OddsProvider {
       eventIds = [q.eventId]
     } else {
       const evs = await this.searchEvents({ text: q.team, status: 'pre_match', limit: 25 })
-      eventIds = evs.filter((e) => e.status === 'pre_match').slice(0, 20).map((e) => e.id)
+      eventIds = evs.filter((e) => e.status === 'in_play' || e.status === 'pre_match').slice(0, 20).map((e) => e.id)
     }
     const fetched = await this.fetchOddsBatch(eventIds)
     const pool = new Map<string, PlayerPropsMatch>()

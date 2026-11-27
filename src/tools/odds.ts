@@ -124,11 +124,50 @@ export function withoutTime(m: z.infer<typeof Market>): z.infer<typeof Market> {
   void updatedAt
   return rest
 }
-/** Rank player props by headline likelihood (real players ahead of "No ... Scorer", shortest price first). */
+/** Positive-side price (`over`/`yes`) so 50-to-1 longshots with a 1.01 `under` never outrank starters. */
+function positiveSidePrice(m: z.infer<typeof Market>): number {
+  const pos = m.selections.filter((s) => s.side === 'over' || s.side === 'yes' || !s.side)
+  const pool = pos.length ? pos : m.selections
+  return Math.min(...pool.map((s) => s.price.decimal), 999)
+}
+
+/** Distance from a 50/50 split on a two-way market (0 = even money, 1 = extreme longshot). */
+function twoWayBalance(m: z.infer<typeof Market>): number {
+  if (m.selections.length !== 2) return 1
+  const [a, b] = m.selections.map((s) => s.price.decimal)
+  if (!(a > 1 && b > 1)) return 1
+  return Math.abs(b - a) / (a + b)
+}
+
+/** Rank player props by headline likelihood (real players ahead of "No ... Scorer", shortest positive-side price first). */
 function rankPlayerProps(props: z.infer<typeof Market>[]): z.infer<typeof Market>[] {
-  const minDec = (m: z.infer<typeof Market>) => Math.min(...m.selections.map((s) => s.price.decimal), 999)
   const isNoneLabel = (m: z.infer<typeof Market>) => /^no\s/i.test(m.player?.name ?? m.name)
-  return [...props].sort((a, b) => Number(isNoneLabel(a)) - Number(isNoneLabel(b)) || minDec(a) - minDec(b) || a.name.localeCompare(b.name))
+  return [...props].sort(
+    (a, b) => Number(isNoneLabel(a)) - Number(isNoneLabel(b)) || positiveSidePrice(a) - positiveSidePrice(b) || a.name.localeCompare(b.name),
+  )
+}
+
+/** For game-wide prop lists, lead with the single most balanced headline line per (player, stat). */
+function rankGamePlayerProps(props: z.infer<typeof Market>[]): z.infer<typeof Market>[] {
+  const groups = new Map<string, z.infer<typeof Market>[]>()
+  for (const m of props) {
+    const k = `${m.player?.name ?? ''}|${m.stat ?? m.name}`
+    const list = groups.get(k)
+    if (list) list.push(m)
+    else groups.set(k, [m])
+  }
+  const primary: z.infer<typeof Market>[] = []
+  const extras: z.infer<typeof Market>[] = []
+  for (const list of groups.values()) {
+    if (list.length === 1) {
+      primary.push(list[0])
+      continue
+    }
+    const sorted = [...list].sort((a, b) => twoWayBalance(a) - twoWayBalance(b) || positiveSidePrice(a) - positiveSidePrice(b) || (a.line ?? 0) - (b.line ?? 0))
+    primary.push(sorted[0])
+    extras.push(...sorted.slice(1))
+  }
+  return [...rankPlayerProps(primary), ...rankPlayerProps(extras)]
 }
 
 const sentSize = (ms: z.infer<typeof Market>[]) => JSON.stringify(ms.map(withoutTime)).length
@@ -355,6 +394,7 @@ export const getPlayerProps = defineTool({
     didYouMean: z.array(z.string()),
     priceRegion: z.string(),
     note: z.string().optional(),
+    oddsUpdatedAt: OddsUpdatedAt.optional(),
     weather: GameWeather.optional(),
     pricesWithheld: PricesWithheld.optional(),
   }),
@@ -388,12 +428,11 @@ export const getPlayerProps = defineTool({
         const msg = `bet365 lists no${args.stat ? ` ${args.stat}` : ''} player props for ${event.name} right now.`
         return ok({ player: null, event: { ...event, kickoff: kickoff(event.startsAt, tz) }, markets: [], didYouMean: [], priceRegion: odds.priceRegion, ...(weather ? { weather } : {}), note: msg }, msg)
       }
-      // Rank game-wide props by headline likelihood (shortest price first, real players ahead of "No ... Scorer")
-      // rather than A-Z alphabetically so starters and key lines lead instead of backup fullbacks.
-      const minDec = (m: z.infer<typeof Market>) => Math.min(...m.selections.map((s) => s.price.decimal), 999)
-      const isNoneLabel = (m: z.infer<typeof Market>) => /^no\s/i.test(m.player?.name ?? m.name)
-      allProps = [...allProps].sort((a, b) => Number(isNoneLabel(a)) - Number(isNoneLabel(b)) || minDec(a) - minDec(b) || a.name.localeCompare(b.name))
+      // Rank game-wide props by headline likelihood (one balanced line per player+stat ahead of alternates
+      // and longshots, real players ahead of "No ... Scorer") rather than A-Z alphabetically.
+      allProps = rankGamePlayerProps(allProps)
       const shown = allProps.slice(0, GAME_PROPS_MAX)
+      const oddsUpdatedAt = oddsFreshness(shown)
       const players = [...new Set(allProps.map((m) => m.player?.name).filter((n): n is string => !!n))]
       const more =
         allProps.length > shown.length
@@ -402,8 +441,16 @@ export const getPlayerProps = defineTool({
       const format = await oddsFormatFor(ctx)
       const lines = shown.map((m) => marketLine(m, format))
       return ok(
-        { player: event.name, event: { ...event, kickoff: kickoff(event.startsAt, tz) }, markets: shown, didYouMean: [], priceRegion: odds.priceRegion, ...(weather ? { weather } : {}) },
-        `${event.name} player props (${kickoff(event.startsAt, tz)}) [${event.id}]\n${lines.join('\n')}${more}\nPrices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id for quote_bet_slip.`,
+        {
+          player: event.name,
+          event: { ...event, kickoff: kickoff(event.startsAt, tz) },
+          markets: shown.map(withoutTime),
+          didYouMean: [],
+          priceRegion: odds.priceRegion,
+          ...(oddsUpdatedAt.length ? { oddsUpdatedAt } : {}),
+          ...(weather ? { weather } : {}),
+        },
+        `${event.name} player props (${kickoff(event.startsAt, tz)}) [${event.id}]\n${lines.join('\n')}${more}${freshnessLine(shown)}\nPrices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id for quote_bet_slip.`,
       )
     }
 
@@ -413,8 +460,8 @@ export const getPlayerProps = defineTool({
     const hit = matches.find((m) => !args.team || teamMatches(args.team, m.event.home.name) || teamMatches(args.team, m.event.away.name)) ?? matches[0]
     if (!hit)
       return ok(
-        { player: null, event: null, markets: [], didYouMean, priceRegion: odds.priceRegion, note: 'bet365 lists no props for that player in upcoming games right now.', ...withheld },
-        (didYouMean.length ? `No exact match. Did you mean: ${didYouMean.join(', ')}?` : 'bet365 lists no props for that player in upcoming games right now.') + withheldLine,
+        { player: null, event: null, markets: [], didYouMean, priceRegion: odds.priceRegion, note: 'bet365 lists no props for that player right now.', ...withheld },
+        (didYouMean.length ? `No exact match. Did you mean: ${didYouMean.join(', ')}?` : 'bet365 lists no props for that player right now.') + withheldLine,
       )
     const weather = await getEventWeather(hit.event)
     if (!access.show)
@@ -422,11 +469,21 @@ export const getPlayerProps = defineTool({
         { player: hit.player, event: { ...hit.event, kickoff: kickoff(hit.event.startsAt, tz) }, markets: [], didYouMean: [], priceRegion: odds.priceRegion, ...(weather ? { weather } : {}), ...withheld },
         `${hit.player}, ${hit.event.name} (${kickoff(hit.event.startsAt, tz)}) [${hit.event.id}]${withheldLine}`,
       )
+    const ordered = [...hit.markets].sort((a, b) => (a.stat ?? a.name).localeCompare(b.stat ?? b.name) || (a.line ?? 0) - (b.line ?? 0))
+    const oddsUpdatedAt = oddsFreshness(ordered)
     const format = await oddsFormatFor(ctx)
-    const lines = hit.markets.map((m) => marketLine(m, format))
+    const lines = ordered.map((m) => marketLine(m, format))
     return ok(
-      { player: hit.player, event: { ...hit.event, kickoff: kickoff(hit.event.startsAt, tz) }, markets: hit.markets, didYouMean: [], priceRegion: odds.priceRegion, ...(weather ? { weather } : {}) },
-      `${hit.player}, ${hit.event.name} (${kickoff(hit.event.startsAt, tz)}) [${hit.event.id}]\n${lines.join('\n')}\nPrices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id for quote_bet_slip.`,
+      {
+        player: hit.player,
+        event: { ...hit.event, kickoff: kickoff(hit.event.startsAt, tz) },
+        markets: ordered.map(withoutTime),
+        didYouMean: [],
+        priceRegion: odds.priceRegion,
+        ...(oddsUpdatedAt.length ? { oddsUpdatedAt } : {}),
+        ...(weather ? { weather } : {}),
+      },
+      `${hit.player}, ${hit.event.name} (${kickoff(hit.event.startsAt, tz)}) [${hit.event.id}]\n${lines.join('\n')}${freshnessLine(ordered)}\nPrices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id for quote_bet_slip.`,
     )
   },
 })

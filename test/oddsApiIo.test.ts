@@ -748,3 +748,117 @@ test('OddsApiIoOdds hydrates live in-play markets via /v3/odds/updated, preserve
   assert.equal(soccerMkts[0].inPlay, true)
   reset()
 })
+
+test('live in-play player props fall back when bet365 NJ omits them, keep bet365 main lines intact, and rank balanced starter lines first', async () => {
+  const startedAt = new Date(Date.now() - 35 * 60_000).toISOString()
+  const nowIso = new Date().toISOString()
+  const liveEv = {
+    id: 71516099,
+    home: 'Pittsburgh Steelers',
+    away: 'Denver Broncos',
+    date: startedAt,
+    status: 'live',
+    sport: { name: 'American Football', slug: 'american-football' },
+    league: { name: 'USA - NFL', slug: 'usa-nfl' },
+    scores: { home: 7, away: 10 },
+    clock: { minute: 6, period: 2, running: true, statusDetail: '2nd quarter' },
+  }
+  let fallbackCalls = 0
+  const fetcher: typeof fetch = async (input) => {
+    const u = String(input)
+    if (u.includes('/v3/events/71516099')) return Response.json(liveEv)
+    if (u.includes('/v3/events?')) return Response.json([liveEv])
+    if (u.includes('/v3/odds/updated')) {
+      return Response.json([
+        {
+          ...liveEv,
+          bookmakers: {
+            'bet365 NJ': [
+              { name: 'ML', updatedAt: nowIso, odds: [{ home: '2.60', away: '1.52' }] },
+              { name: 'Totals', updatedAt: nowIso, odds: [{ hdp: 34.5, over: '1.90', under: '1.85' }] },
+            ],
+          },
+        },
+      ])
+    }
+    if (u.includes('/v3/odds') && u.includes('bookmakers=Kalshi')) {
+      fallbackCalls++
+      return Response.json({
+        ...liveEv,
+        bookmakers: {
+          Kalshi: [
+            // Must be ignored — main lines stay 100% bet365 NJ
+            { name: 'ML', updatedAt: nowIso, odds: [{ home: '3.50', away: '1.25' }] },
+            {
+              name: 'Player Props',
+              updatedAt: nowIso,
+              odds: [
+                { label: 'Adam Backup (Anytime TD)', hdp: 0.5, over: '25.00', under: '1.03' },
+                { label: 'Bo Nix (TD Passes)', hdp: 3.5, over: '50.00', under: '1.01' },
+                { label: 'Bo Nix (Passing Yards)', hdp: 174.5, over: '1.32', under: '4.00' },
+                { label: 'Bo Nix (Passing Yards)', hdp: 224.5, over: '1.95', under: '1.92' },
+                { label: 'Bo Nix (Passing Yards)', hdp: 274.5, over: '5.50', under: '1.15' },
+                { label: 'Courtland Sutton (Receiving Yards)', hdp: 24.5, over: '1.98', under: '1.94' },
+              ],
+            },
+          ],
+        },
+      })
+    }
+    if (u.includes('/v3/odds')) return Response.json({ ...liveEv, bookmakers: {} })
+    return new Response('not found', { status: 404 })
+  }
+
+  reset()
+  install({ odds: new OddsApiIoOdds('test-key', 'bet365 NJ', fetcher, 'bet365 NJ', 'Kalshi') })
+  const c = await connect()
+
+  // 1. Event card has bet365 NJ main lines (2.60/1.52, NOT Kalshi 3.50/1.25) AND playerPropsAvailable: true
+  const evRes = await call(c, 'get_event_markets', { team: 'Broncos' })
+  assert.equal(evRes.isError, undefined, evRes.content[0].text)
+  assert.equal(evRes.structuredContent!.playerPropsAvailable, true)
+  const ml = (evRes.structuredContent!.markets as any[]).find((m) => m.type === 'moneyline')
+  assert.deepEqual(ml.selections.map((s: any) => s.price.decimal), [1.52, 2.6], 'live main lines stay bet365 NJ')
+
+  // 2. Game-wide props lead with balanced starter lines instead of 1.01/1.03 extreme Under blowouts
+  const gameProps = await call(c, 'get_player_props', { team: 'Broncos' })
+  assert.equal(gameProps.isError, undefined, gameProps.content[0].text)
+  const gm = gameProps.structuredContent!.markets as any[]
+  assert.equal(gm[0].player.name, 'Bo Nix')
+  assert.equal(gm[0].line, 224.5, 'headline balanced line leads per (player, stat)')
+  assert.equal(gm[1].player.name, 'Courtland Sutton')
+  assert.equal(gm[1].line, 24.5)
+  assert.ok(gameProps.structuredContent!.oddsUpdatedAt?.length === 1)
+
+  // 3. Direct player search finds live players (not just pre-match) and orders their ladder ascending
+  const playerProps = await call(c, 'get_player_props', { player: 'Bo Nix' })
+  assert.equal(playerProps.isError, undefined, playerProps.content[0].text)
+  const passLines = (playerProps.structuredContent!.markets as any[]).filter((m) => m.stat === 'Passing Yards').map((m) => m.line)
+  assert.deepEqual(passLines, [174.5, 224.5, 274.5])
+  assert.ok(fallbackCalls >= 1)
+
+  // 4. Extra standalone soccer markets (Player Shots ladder with trailing "(1)", Player Cards sub-labels, Player To Assist)
+  const soccerProps = buildOddsApiMarkets(
+    {
+      id: 72221499,
+      home: 'Leeds United',
+      away: 'Arsenal',
+      date: future,
+      status: 'pending',
+      sport: { name: 'Football', slug: 'football' },
+      league: { name: 'England - Premier League', slug: 'england-premier-league' },
+    },
+    [
+      { name: 'Player Shots', updatedAt: nowIso, odds: [{ label: 'Bukayo Saka (2)', hdp: 0.5, over: '1.20' }, { label: 'Bukayo Saka (2)', hdp: 1.5, over: '1.80' }] },
+      { name: 'Player Cards', updatedAt: nowIso, odds: [{ label: 'Declan Rice (1st Card)', hdp: 0.5, over: '11.00' }, { label: 'Declan Rice (Sent Off)', hdp: 0.5, over: '34.00' }] },
+      { name: 'Player To Assist', updatedAt: nowIso, odds: [{ label: 'Bukayo Saka', hdp: 0.5, over: '3.25' }] },
+    ],
+  )
+  const shots = soccerProps.find((m) => m.stat === 'Player Shots')
+  assert.equal(shots?.player?.name, 'Bukayo Saka', 'strips trailing team-index suffix')
+  assert.deepEqual(shots?.selections.map((s) => s.name), ['1+', '2+'])
+  assert.ok(soccerProps.some((m) => m.player?.name === 'Declan Rice' && m.stat === '1st Card'))
+  assert.ok(soccerProps.some((m) => m.player?.name === 'Declan Rice' && m.stat === 'Sent Off'))
+  assert.ok(soccerProps.some((m) => m.player?.name === 'Bukayo Saka' && m.stat === 'Player To Assist'))
+  reset()
+})

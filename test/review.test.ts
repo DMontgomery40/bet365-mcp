@@ -361,12 +361,13 @@ test('team news cannot be seen being taken up, so it just gets rarer: three time
   assert.ok((await lookedUp(c, 'E3')).suggestion, 'once more after two months')
 })
 
-test('the event card has a button for team news before the game, and none once it is live', async () => {
+test('the event card has a button for team news before and during a live game', async () => {
   const { WIDGETS } = await import('../src/widgets')
   const html = WIDGETS.find((w) => w.name === 'event')!.html()
   assert.match(html, /Check team news/)
   assert.match(html, /Check the latest team news for /)
   assert.match(html, /status\s*===?\s*"pre_match"/)
+  assert.match(html, /status\s*===?\s*"in_play"/)
 })
 
 test('offers and calls arriving at once: one offer, and a stop or a quiet period is never undone', async () => {

@@ -5,6 +5,7 @@
 //   BET365_ACCOUNT_PROVIDER   sandbox  | internal                 account, balance, bets, promos, limits, location
 //   ODDS_API_KEY              Odds-API.io v3 API key (aliases: ODDS_API_IO_KEY, UPDATED_ODDS_KEY); auto-enables odds-api-io when BET365_ODDS_PROVIDER is unset
 //   ODDS_API_BOOKMAKER        bookmaker name on Odds-API.io (default: "bet365 NJ")
+//   ODDS_API_LIVE_PROPS_BOOKMAKER  optional fallback bookmaker for live in-play player props when primary omits them (default: "Kalshi"; set "off" to disable)
 //   OPENWEATHER_API_KEY       OpenWeatherMap API key for stadium kickoff weather badges (falls back to free Open-Meteo when unset)
 //   BET365_WEATHER            set to "off" to disable stadium weather badges entirely
 //   ODDS_FEED_URL             base URL of the legacy dev odds feed (dev-feed only)
@@ -230,7 +231,7 @@ export function getProviders(): Providers {
     config.oddsProvider === 'internal'
       ? new InternalOdds()
       : config.oddsProvider === 'odds-api-io'
-        ? new OddsApiIoOdds(oddsApiKey() ?? '', env('ODDS_API_BOOKMAKER', 'bet365 NJ')!, fetch, env('ODDS_FEED_LABEL'))
+        ? new OddsApiIoOdds(oddsApiKey() ?? '', env('ODDS_API_BOOKMAKER', 'bet365 NJ')!, fetch, env('ODDS_FEED_LABEL'), env('ODDS_API_LIVE_PROPS_BOOKMAKER', 'Kalshi')!)
         : new DevFeedOdds(env('ODDS_FEED_URL') ?? '')
   providers =
     config.accountProvider === 'internal'
