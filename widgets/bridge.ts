@@ -216,6 +216,13 @@ export async function requestDisplayMode(mode: 'inline' | 'fullscreen'): Promise
 let ctxTimer: ReturnType<typeof setTimeout> | undefined
 onTeardown(() => clearTimeout(ctxTimer))
 
+/** Drops a model-context update still waiting out its debounce (prices it names may have been withdrawn). */
+export function cancelModelContext() {
+  if (ctxTimer === undefined) return
+  clearTimeout(ctxTimer)
+  ctxTimer = undefined
+}
+
 /** Silently syncs active widget state to the host's model context for the next user turn. */
 export function updateModelContext(text: string, structuredContent?: Json) {
   if (window.parent === window || !hostState.capabilities.updateModelContext) return

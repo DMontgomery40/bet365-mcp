@@ -371,8 +371,12 @@ test('the main line is the lowest-margin line near even money, not the line whos
   // The same answer whichever way round the prices come, right at the 57.5% edge.
   assert.deepEqual(pick([[1.7, 2.3], [1.95, 1.8]]), [1.7, 2.3])
   assert.deepEqual(pick([[2.3, 1.7], [1.8, 1.95]]), [2.3, 1.7])
-  // A stale or crossed pair priced under 100% is never the main line while a real one exists.
+  // A stale or crossed pair priced under 100% is never the main line while a real one exists...
   assert.deepEqual(pick([[2.1, 2.1], [1.91, 1.91]]), [1.91, 1.91])
+  // ...but exactly 100% is priced, though 1/1.08 + 1/13.5 is 0.9999999999999999 in floating point.
+  assert.deepEqual(pick([[1.08, 13.5], [1.02, 25]]), [1.08, 13.5])
+  // With every row under 100%, the best balanced of them.
+  assert.deepEqual(pick([[2.2, 2.0], [2.1, 2.1]]), [2.1, 2.1])
   // With nothing near even, the best balanced line; with nothing priced, none.
   assert.deepEqual(pick([[1.2, 4.5], [1.4, 2.9]]), [1.4, 2.9])
   assert.equal(pick([[null, 1.9]]), null)
@@ -540,6 +544,7 @@ test('get_alternate_lines sends a whole 101-line ladder where it fits, and says 
       'bet365 NJ': [
         {
           name: 'Totals',
+          updatedAt: '2026-11-27T12:28:50+02:00',
           odds: Array.from({ length: n }, (_, i) => {
             const hdp = 11.5 + i * 0.5
             if (hdp === 36.5) return { hdp, over: '1.83', under: '2.00' }
@@ -562,6 +567,9 @@ test('get_alternate_lines sends a whole 101-line ladder where it fits, and says 
   assert.equal(whole.isError, undefined, whole.content[0].text)
   assert.equal(whole.structuredContent!.markets.length, 101)
   assert.equal(whole.structuredContent!.alternatesOmitted, undefined)
+  // Its freshness, sent once and read as UTC.
+  assert.deepEqual(whole.structuredContent!.oddsUpdatedAt, [{ market: 'Total Points', at: '2026-11-27T10:28:50.000Z' }])
+  assert.match(whole.content[0].text, /\nOdds last changed upstream: Total Points 2026-11-27 10:28 UTC\.$/)
 
   const cut = await call(c, 'get_alternate_lines', { eventId: '71516064', type: 'total' })
   assert.equal(cut.isError, undefined, cut.content[0].text)
@@ -570,6 +578,28 @@ test('get_alternate_lines sends a whole 101-line ladder where it fits, and says 
   assert.ok(kept.length >= 81, `${kept.length} lines kept`)
   assert.equal(kept.length + cut.structuredContent!.alternatesOmitted, 160)
   assert.ok(kept.some((m) => m.isMainLine && m.line === 36.5))
-  assert.match(cut.content[0].text, /lines furthest from the main line are left out to fit this assistant's limit\.$/)
+  assert.match(cut.content[0].text, /lines furthest from the main line are left out to fit this assistant's limit\.\nOdds last changed upstream: Total Points 2026-11-27 10:28 UTC\.$/)
+  // The widest window that fits: one more line either side would not.
+  assert.ok(JSON.stringify(cut.structuredContent).length + cut.content[0].text.length + 2 * 1000 > PLATFORMS.chatgpt.limits.maxResultChars, 'within two lines of the limit')
+  reset()
+})
+
+test('get_event_markets lists fewer markets in its text rather than fail when 100 player props fill the result', async () => {
+  const props = {
+    ...nflEvent,
+    id: 71516065,
+    bookmakers: { 'bet365 NJ': [{ name: 'Player Props', updatedAt: '2026-11-27T16:50:19.417Z', odds: Array.from({ length: 100 }, (_, i) => ({ label: `Player ${i} (Receiving Yards)`, hdp: 30.5 + i, over: '1.87', under: '1.87' })) }] },
+  }
+  reset()
+  install({ odds: new OddsApiIoOdds('test-key', 'bet365 NJ', async (input) => (String(input).includes('/v3/odds') ? Response.json(props) : Response.json([props]))) })
+  for (const p of [PLATFORMS.chatgpt, PLATFORMS.grok, PLATFORMS.gemini]) {
+    await customer(`props100-${p.id}`)
+    const r = await call(await connect({ platform: p, token: tokenFor(`props100-${p.id}`, p.id) }), 'get_event_markets', { eventId: '71516065', marketTypes: ['player_prop'] })
+    assert.equal(r.isError, undefined, `${p.id}: ${r.content[0].text}`)
+    assert.equal(r.structuredContent!.markets.length, 100)
+    assert.ok(JSON.stringify(r).length < p.limits.maxResultChars)
+    assert.match(r.content[0].text, /more markets\. Ask for specific marketTypes/)
+    assert.match(r.content[0].text, /Odds last changed upstream: Player Props 2026-11-27 16:50 UTC\./)
+  }
   reset()
 })

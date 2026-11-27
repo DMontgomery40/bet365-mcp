@@ -673,3 +673,82 @@ test('prices withheld after a ladder was loaded clear it from the card, and a wi
   assert.deepEqual(contexts(calls), [])
   assert.match(plain(c.root.innerHTML), /Prices are not shown to customers in this region/)
 })
+
+test('withholding cancels a context update still waiting to send, and drops priced answers still on their way', async () => {
+  const calls: { method: string; params: Any }[] = []
+  const withheld = { message: 'Prices are not shown to customers in this region through an assistant.' }
+  const c = card(
+    'event',
+    (method, params) => {
+      calls.push({ method, params })
+      if (method === 'tools/call' && params.name === 'get_alternate_lines') return { result: { structuredContent: { markets: [altSpread(3.5, 1.98, 1.72, false), altSpread(4.5, 1.93, 1.88, true)] } } }
+      if (method === 'tools/call' && (params.name === 'get_event_markets' || params.name === 'get_price_history')) return { later: true }
+      return { result: {} }
+    },
+    { hostCapabilities: { updateModelContext: true } },
+  )
+  await c.settle()
+  c.render(altEvent(), false, { 'com.bet365/oddsFormat': 'decimal' })
+  await c.click({ tab: 'alts' }) // ladder loaded; its context update waits out the debounce
+  await c.click({ act: 'refresh-event' }) // held 0
+  await c.click({ tab: 'move' }) // held 1
+  c.render(altEvent({ markets: [], pricesWithheld: withheld }), false, {})
+  // The priced answers arrive after the prices were withdrawn.
+  await c.release(0, { structuredContent: altEvent({ markets: [altSpread(4.5, 1.95, 1.85, true)] }) })
+  await c.release(1, { structuredContent: { selectionId: 'h4.5', points: [{ at: '2026-11-27T12:00:00Z', price: { decimal: 2.1 } }, { at: '2026-11-27T14:00:00Z', price: { decimal: 1.93 } }], summary: 'Shortened from 2.10 to 1.93.' } })
+  c.expireRequests()
+  await c.settle()
+  assert.deepEqual(contexts(calls), [], 'no prices reach the model after they were withheld')
+  assert.doesNotMatch(c.root.innerHTML, /1\.95|1\.93|Shortened/)
+  await c.click({ tab: 'markets' })
+  assert.doesNotMatch(c.root.innerHTML, /Steelers \+4\.5/)
+  assert.match(plain(c.root.innerHTML), /Prices are not shown to customers in this region/)
+})
+
+test('a withheld ladder clears the other ladder already loaded', async () => {
+  let withhold = false
+  const withheld = { message: 'Prices are not shown to customers in this region through an assistant.' }
+  const c = card('event', (method, params) => {
+    if (method === 'tools/call' && params.name === 'get_alternate_lines')
+      return { result: { structuredContent: withhold ? { markets: [], pricesWithheld: withheld } : { markets: [altSpread(3.5, 1.98, 1.72, false), altSpread(4.5, 1.93, 1.88, true)] } } }
+    return { result: {} }
+  })
+  await c.settle()
+  c.render(altEvent(), false, { 'com.bet365/oddsFormat': 'decimal' })
+  await c.click({ tab: 'alts' })
+  assert.match(c.root.innerHTML, /Steelers \+3\.5/)
+  withhold = true
+  await c.click({ act: 'alt-total' })
+  assert.match(plain(c.root.innerHTML), /Prices are not shown to customers in this region/)
+  await c.click({ act: 'alt-spread' }) // not served from the cache: asked again, and withheld again
+  assert.doesNotMatch(c.root.innerHTML, /Steelers \+3\.5/)
+  assert.match(plain(c.root.innerHTML), /Prices are not shown to customers in this region/)
+})
+
+test('the assistant opening Alt Lines loads or re-announces the ladder as a tap does', async () => {
+  const calls: { method: string; params: Any }[] = []
+  const c = card(
+    'event',
+    (method, params) => {
+      calls.push({ method, params })
+      if (method === 'tools/call' && params.name === 'get_alternate_lines') return { result: { structuredContent: { markets: [altSpread(3.5, 1.98, 1.72, false), altSpread(4.5, 1.93, 1.88, true)] } } }
+      return { result: {} }
+    },
+    { hostCapabilities: { updateModelContext: true } },
+  )
+  await c.settle()
+  c.render(altEvent(), false, { 'com.bet365/oddsFormat': 'decimal' })
+  await c.sendFromHost('tools/call', { name: 'set_card_view', arguments: { tab: 'alts' } })
+  await c.settle()
+  c.expireRequests()
+  await c.settle()
+  assert.equal(calls.filter((x) => x.params?.name === 'get_alternate_lines').length, 1)
+  assert.match(contexts(calls).at(-1)!, /^Customer opened alternate spread lines \(2 lines; main line 4\.5/)
+  await c.sendFromHost('tools/call', { name: 'set_card_view', arguments: { tab: 'markets' } })
+  calls.length = 0
+  await c.sendFromHost('tools/call', { name: 'set_card_view', arguments: { tab: 'alts' } })
+  c.expireRequests()
+  await c.settle()
+  assert.equal(calls.filter((x) => x.params?.name === 'get_alternate_lines').length, 0, 'served from the loaded ladder')
+  assert.match(contexts(calls).at(-1)!, /^Customer opened alternate spread lines/)
+})

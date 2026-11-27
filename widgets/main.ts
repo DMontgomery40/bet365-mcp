@@ -5,7 +5,7 @@
 // state sync, `ui/download-file` for CSV exports, `ui/open-link` for subtle bet365 deep links,
 // and `ui/message` for customer-sent chat prompts. Cards display, analyze, and link out; they
 // never place bets or take payment.
-import { callTool, connect, downloadTextFile, hostState, on, onHostChange, onTeardown, openLink, registerViewTool, requestDisplayMode, sendMessage, updateModelContext } from './bridge'
+import { callTool, cancelModelContext, connect, downloadTextFile, hostState, on, onHostChange, onTeardown, openLink, registerViewTool, requestDisplayMode, sendMessage, updateModelContext } from './bridge'
 import { type Any, type OddsFmt, analyzeMarket, analyzePortfolio, betBeta, decOf, evPct, fmtMinor, fmtPrice, impliedProb, kellyFrac, toCsv, varianceCone } from './quant'
 import { equityCurveSvg, evKellyCurveSvg, lineLadderSvg, lineMoveSvg, parlayWaterfallSvg, probSplitBar, riskRewardScatterSvg, varianceConeSvg } from './charts'
 
@@ -1092,8 +1092,11 @@ function stopLivePolling() {
 async function refreshEventOnce(silent = false): Promise<boolean> {
   const eventId = currentView.data?.event?.id
   if (!eventId || window.parent === window) return false
+  const gen = priceGen
   try {
     const r = await callTool('get_event_markets', { eventId })
+    // Prices withdrawn, or another event opened, while this was on its way: it is out of date.
+    if (gen !== priceGen || currentView.data?.event?.id !== eventId) return false
     if (!oddsFormatPinned && r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY] as OddsFmt
     if (!r.isError && r.structuredContent?.event) {
       if (r.structuredContent.pricesWithheld) forgetPrices()
@@ -1183,6 +1186,8 @@ const altLatest: Record<string, number> = {}
 /** Forgets every price the card holds from earlier results: a result with prices withheld must not show them. */
 function forgetPrices() {
   priceGen++
+  cancelModelContext()
+  slateSnapshot = null
   ui.altCache = {}
   ui.moveCache = {}
   ui.livePrevDec = {}
@@ -1215,8 +1220,13 @@ async function loadAlts(eventId: string, type: 'spread' | 'total') {
     const r = await callTool('get_alternate_lines', { eventId, type })
     const sc = r?.structuredContent
     if (r.isError || !sc?.markets) entry = { error: r?._meta?.[ERROR_KEY]?.message || errorText(r) || `No alternate ${type} lines available.` }
-    else if (sc.pricesWithheld) entry = { error: sc.pricesWithheld.message || 'Prices are not shown here.' }
-    else if (!sc.markets.length) entry = { error: `No alternate ${type} lines available.` }
+    else if (sc.pricesWithheld) {
+      // Withheld now: nothing priced from before may stay on the card, the other ladder included.
+      if (gen !== priceGen) return
+      forgetPrices()
+      ui.altCache[key] = { error: sc.pricesWithheld.message || 'Prices are not shown here.' }
+      return paint()
+    } else if (!sc.markets.length) entry = { error: `No alternate ${type} lines available.` }
     else entry = { markets: sc.markets, omitted: sc.alternatesOmitted }
   } catch {
     entry = { error: `Could not load alternate ${type} lines.` }
@@ -1233,16 +1243,27 @@ async function loadMove(selectionId: string) {
   ui.moveSelId = selectionId
   ui.moveCache[selectionId] = { loading: true }
   paint()
+  const gen = priceGen
+  let entry: (typeof ui.moveCache)[string]
   try {
     const r = await callTool('get_price_history', { selectionId })
-    if (r.isError) {
-      ui.moveCache[selectionId] = { error: r?._meta?.[ERROR_KEY]?.message || errorText(r) || 'Price history is not available from this odds feed.' }
-    } else {
-      ui.moveCache[selectionId] = { points: r.structuredContent?.points ?? [], summary: r.structuredContent?.summary }
-    }
+    if (r.isError) entry = { error: r?._meta?.[ERROR_KEY]?.message || errorText(r) || 'Price history is not available from this odds feed.' }
+    else if (r.structuredContent?.pricesWithheld) entry = { error: r.structuredContent.pricesWithheld.message || 'Prices are not shown here.' }
+    else entry = { points: r.structuredContent?.points ?? [], summary: r.structuredContent?.summary }
   } catch {
-    ui.moveCache[selectionId] = { error: 'Price history could not be loaded.' }
+    entry = { error: 'Price history could not be loaded.' }
   }
+  // Prices withdrawn while this was on its way: drop it.
+  if (gen !== priceGen) return
+  ui.moveCache[selectionId] = entry
+  paint()
+}
+
+/** Opens the Alt Lines tab, by a tap or by the assistant: loads the ladder, or re-announces one already loaded. */
+function openAlts() {
+  const evId = activeEventId()
+  if (evId && !ui.altCache[`${evId}:${ui.altType}`] && window.parent !== window) return void loadAlts(evId, ui.altType)
+  if (evId) syncAltContext(ui.altType, ui.altCache[`${evId}:${ui.altType}`])
   paint()
 }
 
@@ -1323,12 +1344,8 @@ root.addEventListener('click', (e) => {
   }
   if (ds.tab && isEventInteractive()) {
     ui.eventTab = ds.tab as typeof ui.eventTab
-    const evId = activeEventId()
-    if (ui.eventTab === 'alts' && evId && !ui.altCache[`${evId}:${ui.altType}`] && window.parent !== window) void loadAlts(evId, ui.altType)
-    else if (ui.eventTab === 'alts' && evId) {
-      syncAltContext(ui.altType, ui.altCache[`${evId}:${ui.altType}`])
-      paint()
-    } else if (ui.eventTab === 'move' && window.parent !== window) {
+    if (ui.eventTab === 'alts') openAlts()
+    else if (ui.eventTab === 'move' && window.parent !== window) {
       const firstSel = activeEventMarkets()[0]?.selections?.[0]?.id
       const targetId = ui.moveSelId || firstSel
       if (targetId && hasPriceHistory() && !ui.moveCache[targetId]) void loadMove(targetId)
@@ -1370,10 +1387,7 @@ root.addEventListener('click', (e) => {
   }
   if (ds.act === 'alt-spread' || ds.act === 'alt-total') {
     ui.altType = ds.act === 'alt-spread' ? 'spread' : 'total'
-    const evId = activeEventId()
-    if (evId && !ui.altCache[`${evId}:${ui.altType}`] && window.parent !== window) return void loadAlts(evId, ui.altType)
-    if (evId) syncAltContext(ui.altType, ui.altCache[`${evId}:${ui.altType}`])
-    return paint()
+    return openAlts()
   }
   if (ds.act === 'load-alts' && activeEventId()) return void loadAlts(activeEventId()!, ui.altType)
   if (ds.act === 'set-prob' && ds.val) {
@@ -1453,11 +1467,15 @@ root.addEventListener('click', (e) => {
   }
   if (ds.event && (currentView.kind === 'events' || currentView.kind === 'sports')) {
     const prev = { data: currentView.data, meta: currentView.meta, result: currentView.result }
+    const gen = priceGen
     void callTool('get_event_markets', { eventId: ds.event }).then(
       (r) => {
+        // Prices withdrawn while this was on its way: neither it nor the slate behind it is current.
+        if (gen !== priceGen) return
         if (!oddsFormatPinned && r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY] as OddsFmt
         if (r.isError || !r.structuredContent?.event) return showFailure(r)
-        if (currentView.kind === 'events') slateSnapshot = prev
+        if (r.structuredContent.pricesWithheld) forgetPrices()
+        else if (currentView.kind === 'events') slateSnapshot = prev
         ui.eventTab = 'markets'
         ui.evSelId = ''
         ui.evProbPct = null
@@ -1538,7 +1556,9 @@ registerViewTool(
       else if (currentView.kind === 'bets') ui.betsFilter = args.filter
     }
     if (args.displayMode) await requestDisplayMode(args.displayMode)
-    paint()
+    // The assistant opening Alt Lines works as a tap does: load the ladder or re-announce it.
+    if (args.tab === 'alts' && isEventInteractive()) openAlts()
+    else paint()
     return { content: [{ type: 'text', text: `Updated open ${currentView.kind} card (format=${oddsFormat}, tab=${ui.eventTab}, mode=${ui.slateMode}).` }] }
   },
 )

@@ -258,8 +258,10 @@ export function pickMainLine<T>(candidates: T[], prices: (c: T) => [unknown, unk
     })
     .filter((s): s is { c: T; overround: number; balance: number } => !!s)
   if (!scored.length) return null
-  // A row priced under 100% (a stale or crossed pair) is never bet365's main line while a real one exists.
-  const priced = scored.some((s) => s.overround >= 1) ? scored.filter((s) => s.overround >= 1) : scored
+  // A row priced under 100% (a stale or crossed pair) is never bet365's main line while a real one
+  // exists. Exactly 100% counts as priced: 1/1.08 + 1/13.5 is 0.9999999999999999 in floating point.
+  const isPriced = (s: { overround: number }) => s.overround >= 1 - 1e-9
+  const priced = scored.some(isPriced) ? scored.filter(isPriced) : scored
   const near = priced.filter((s) => s.balance <= MAIN_LINE_BALANCE + 1e-9)
   if (!near.length) return priced.reduce((best, s) => (s.balance < best.balance ? s : best)).c
   const lowest = Math.min(...near.map((s) => s.overround))

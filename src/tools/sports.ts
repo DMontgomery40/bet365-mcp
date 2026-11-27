@@ -11,7 +11,7 @@ import { SPORT_CATALOG, sportFromText, sportName } from '../canonical/sports'
 import { norm } from '../lib/names'
 import { PricesWithheld, priceAccess } from '../prices'
 import { defineTool, oddsFormatFor, ok, type ToolContext } from './define'
-import { fitAlternates, marketLine, selectionText, withoutTime } from './odds'
+import { OddsUpdatedAt, freshnessLine, marketLine, oddsFreshness, selectionText, windowAlternates, withoutTime } from './odds'
 
 const SportText = z.string().max(40).optional().describe('A sport in the customer\'s words, e.g. "NFL", "soccer", "the dogs"')
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const
@@ -161,11 +161,6 @@ export const getPriceHistory = defineTool({
   },
 })
 
-/** Lines get_alternate_lines keeps either side of the main line when a whole ladder won't fit, widest first. */
-const ALT_LINES_WINDOWS = [Infinity, 44, 36, 30, 24, 20, 16, 12, 8, 4, 0]
-/** Room left in the host's result limit for the omitted-lines note and the result's _meta. */
-const ALT_LINES_HEADROOM = 1_500
-
 export const getAlternateLines = defineTool({
   name: 'get_alternate_lines', group: 'Sports and odds',
   title: 'Alternate lines',
@@ -179,6 +174,7 @@ export const getAlternateLines = defineTool({
   output: z.object({
     markets: z.array(Market),
     alternatesOmitted: z.number().int().optional().describe("Lines furthest from the main line left out to fit this assistant's result limit"),
+    oddsUpdatedAt: OddsUpdatedAt.optional(),
     pricesWithheld: PricesWithheld.optional(),
   }),
   annotations: READ,
@@ -191,12 +187,32 @@ export const getAlternateLines = defineTool({
     const all = await ctx.providers.odds.getMarkets(args.eventId, { types: [args.type], includeAlternates: true })
     if (!all.length) throw new Bet365Error('NOT_FOUND', 'No alternate lines for that event.')
     const format = await oddsFormatFor(ctx)
-    const text = (ms: typeof all) => ms.map((m) => marketLine(m, format, `${m.name} ${m.line}${m.isMainLine ? ' (main)' : ''}`)).join('\n')
-    // The whole ladder when it fits the host's result limit, else the most lines nearest the main
-    // line that do. Measured as sent (structured content plus text), less room for the note and _meta.
-    const { markets, omitted } = fitAlternates(all, ctx.platform.limits.maxResultChars - ALT_LINES_HEADROOM, ALT_LINES_WINDOWS, (ms) => JSON.stringify({ markets: ms.map(withoutTime), alternatesOmitted: all.length }).length + text(ms).length)
-    const more = omitted ? `\n${omitted} lines furthest from the main line are left out to fit this assistant's limit.` : ''
-    return ok({ markets: markets.map(withoutTime), ...(omitted ? { alternatesOmitted: omitted } : {}) }, text(markets) + more)
+    // The result for the lines within `perSide` of the main line, exactly as it is sent.
+    const result = (perSide: number) => {
+      const { markets, omitted } = windowAlternates(all, perSide)
+      const oddsUpdatedAt = oddsFreshness(markets)
+      const structured = { markets: markets.map(withoutTime), ...(omitted ? { alternatesOmitted: omitted } : {}), ...(oddsUpdatedAt.length ? { oddsUpdatedAt } : {}) }
+      const more = omitted ? `\n${omitted} lines furthest from the main line are left out to fit this assistant's limit.` : ''
+      const text = markets.map((m) => marketLine(m, format, `${m.name} ${m.line}${m.isMainLine ? ' (main)' : ''}`)).join('\n') + more + freshnessLine(markets)
+      return { structured, text, size: JSON.stringify(structured).length + text.length }
+    }
+    // The whole ladder when it fits the host's result limit (this tool has no card, so nothing is
+    // added to it on the way out), else the widest window around the main line that does.
+    const max = ctx.platform.limits.maxResultChars
+    let best = result(all.length)
+    if (best.size > max) {
+      let [lo, hi] = [0, all.length - 1]
+      best = result(0)
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2)
+        const r = result(mid)
+        if (r.size <= max) {
+          lo = mid
+          best = r
+        } else hi = mid - 1
+      }
+    }
+    return ok(best.structured, best.text)
   },
 })
 
