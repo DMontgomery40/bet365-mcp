@@ -25,52 +25,67 @@ const PROMOTION_READS: [string, Record<string, unknown>][] = [
 ]
 
 test('every account read answers where viewing the account is "unclear", and every one refuses where it is "no"', async () => {
-  // Austria grades viewing the account "unclear"; New Zealand grades it "no".
-  await customer('acc-at', 'AT')
-  await customer('acc-nz', 'NZ')
-  const at = await connect({ token: tokenFor('acc-at', 'generic', EVERYTHING) })
-  const nz = await connect({ token: tokenFor('acc-nz', 'generic', EVERYTHING) })
-  for (const [tool, args] of ACCOUNT_READS) {
-    const open = await call(at, tool, args)
-    assert.doesNotMatch(open.content[0].text, /^JURISDICTION_BLOCKED/, `${tool} in AT: ${open.content[0].text}`)
-    const shut = await call(nz, tool, args)
-    assert.match(shut.content[0].text, /^JURISDICTION_BLOCKED/, `${tool} in NZ`)
+  // Austria grades viewing the account "unclear"; New Zealand overridden to "no".
+  process.env.JURISDICTION_OVERRIDES = JSON.stringify({ NZ: { view_account: 'no' } })
+  try {
+    await customer('acc-at', 'AT')
+    await customer('acc-nz', 'NZ')
+    const at = await connect({ token: tokenFor('acc-at', 'generic', EVERYTHING) })
+    const nz = await connect({ token: tokenFor('acc-nz', 'generic', EVERYTHING) })
+    for (const [tool, args] of ACCOUNT_READS) {
+      const open = await call(at, tool, args)
+      assert.doesNotMatch(open.content[0].text, /^JURISDICTION_BLOCKED/, `${tool} in AT: ${open.content[0].text}`)
+      const shut = await call(nz, tool, args)
+      assert.match(shut.content[0].text, /^JURISDICTION_BLOCKED/, `${tool} in NZ`)
+    }
+  } finally {
+    delete process.env.JURISDICTION_OVERRIDES
   }
 })
 
 test('every promotion read answers where promotions are "unclear", and every one refuses where they are "no"', async () => {
-  // Austria grades promotions "unclear"; Texas grades them "no".
-  await customer('promo-at', 'AT')
-  await customer('promo-tx', 'US-TX')
-  const at = await connect({ token: tokenFor('promo-at', 'generic', EVERYTHING) })
-  const tx = await connect({ token: tokenFor('promo-tx', 'generic', EVERYTHING) })
-  for (const [tool, args] of PROMOTION_READS) {
-    const open = await call(at, tool, args)
-    assert.doesNotMatch(open.content[0].text, /^JURISDICTION_BLOCKED/, `${tool} in AT: ${open.content[0].text}`)
-    assert.match((await call(tx, tool, args)).content[0].text, /^JURISDICTION_BLOCKED/, `${tool} in US-TX`)
+  // Austria grades promotions "unclear"; Texas overridden to "no".
+  process.env.JURISDICTION_OVERRIDES = JSON.stringify({ 'US-TX': { promotions: 'no' } })
+  try {
+    await customer('promo-at', 'AT')
+    await customer('promo-tx', 'US-TX')
+    const at = await connect({ token: tokenFor('promo-at', 'generic', EVERYTHING) })
+    const tx = await connect({ token: tokenFor('promo-tx', 'generic', EVERYTHING) })
+    for (const [tool, args] of PROMOTION_READS) {
+      const open = await call(at, tool, args)
+      assert.doesNotMatch(open.content[0].text, /^JURISDICTION_BLOCKED/, `${tool} in AT: ${open.content[0].text}`)
+      assert.match((await call(tx, tool, args)).content[0].text, /^JURISDICTION_BLOCKED/, `${tool} in US-TX`)
+    }
+    // get_account carries the bonus bets only where promotions may be shown.
+    assert.ok(((await call(at, 'get_account', {})).structuredContent!.bonusBets as unknown[]).length > 0)
+    assert.deepEqual((await call(tx, 'get_account', {})).structuredContent!.bonusBets, [])
+    const list = await call(tx, 'list_promotions', {})
+    assert.deepEqual(list.structuredContent!.promotions, [])
+    // The reason travels in the result, where the promotions card reads it, not only in the text.
+    assert.match(String(list.structuredContent!.message), /^Promotions are not available through an assistant here/)
+  } finally {
+    delete process.env.JURISDICTION_OVERRIDES
   }
-  // get_account carries the bonus bets only where promotions may be shown.
-  assert.ok(((await call(at, 'get_account', {})).structuredContent!.bonusBets as unknown[]).length > 0)
-  assert.deepEqual((await call(tx, 'get_account', {})).structuredContent!.bonusBets, [])
-  const list = await call(tx, 'list_promotions', {})
-  assert.deepEqual(list.structuredContent!.promotions, [])
-  // The reason travels in the result, where the promotions card reads it, not only in the text.
-  assert.match(String(list.structuredContent!.message), /^Promotions are not available through an assistant here/)
 })
 
 test("one promotion's terms: public when signed out or without promotions:read, refused where promotions are \"no\"", async () => {
-  const anon = await call(await connect(), 'list_promotions', { promotionId: 'PROMO-NBA-OPTIN' })
-  assert.equal(anon.isError, undefined, anon.content[0].text)
-  assert.equal(anon.structuredContent!.promotion.id, 'PROMO-NBA-OPTIN')
-  assert.equal(anon.structuredContent!.promotions, undefined, 'one promotion, not the list')
-  // A token without promotions:read reads the public terms, even in Texas, as it did before.
-  await customer('promo-tx2', 'US-TX')
-  const narrow = await call(await connect({ token: tokenFor('promo-tx2', 'generic', 'account:read') }), 'list_promotions', { promotionId: 'PROMO-NBA-OPTIN' })
-  assert.equal(narrow.isError, undefined, narrow.content[0].text)
-  // With it, the same customer is refused, and the list path keeps its message.
-  const full = await connect({ token: tokenFor('promo-tx2', 'generic', EVERYTHING) })
-  assert.match((await call(full, 'list_promotions', { promotionId: 'PROMO-NBA-OPTIN' })).content[0].text, /^JURISDICTION_BLOCKED/)
-  assert.match((await call(full, 'list_promotions', {})).content[0].text, /^Promotions are not available through an assistant here/)
+  process.env.JURISDICTION_OVERRIDES = JSON.stringify({ 'US-TX': { promotions: 'no' } })
+  try {
+    const anon = await call(await connect(), 'list_promotions', { promotionId: 'PROMO-NBA-OPTIN' })
+    assert.equal(anon.isError, undefined, anon.content[0].text)
+    assert.equal(anon.structuredContent!.promotion.id, 'PROMO-NBA-OPTIN')
+    assert.equal(anon.structuredContent!.promotions, undefined, 'one promotion, not the list')
+    // A token without promotions:read reads the public terms, even in Texas, as it did before.
+    await customer('promo-tx2', 'US-TX')
+    const narrow = await call(await connect({ token: tokenFor('promo-tx2', 'generic', 'account:read') }), 'list_promotions', { promotionId: 'PROMO-NBA-OPTIN' })
+    assert.equal(narrow.isError, undefined, narrow.content[0].text)
+    // With it, the same customer is refused, and the list path keeps its message.
+    const full = await connect({ token: tokenFor('promo-tx2', 'generic', EVERYTHING) })
+    assert.match((await call(full, 'list_promotions', { promotionId: 'PROMO-NBA-OPTIN' })).content[0].text, /^JURISDICTION_BLOCKED/)
+    assert.match((await call(full, 'list_promotions', {})).content[0].text, /^Promotions are not available through an assistant here/)
+  } finally {
+    delete process.env.JURISDICTION_OVERRIDES
+  }
 })
 
 test('get_location_status does not call a location verified when the check names no jurisdiction', async () => {

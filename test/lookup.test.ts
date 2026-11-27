@@ -320,9 +320,14 @@ test('no markets for an account that is self-excluded, on a time-out, restricted
 })
 
 test('no markets where the law forbids showing odds through an assistant', async () => {
-  // Washington is graded "no" for viewing odds. Every odds tool applies the same rule (test/prices.test.ts).
-  await customer('j1', 'US-WA')
-  await factsOnly('j1', 'not_offered_here')
+  // Washington overridden to "no" for viewing odds. Every odds tool applies the same rule (test/prices.test.ts).
+  process.env.JURISDICTION_OVERRIDES = JSON.stringify({ 'US-WA': { view_odds: 'no' } })
+  try {
+    await customer('j1', 'US-WA')
+    await factsOnly('j1', 'not_offered_here')
+  } finally {
+    delete process.env.JURISDICTION_OVERRIDES
+  }
 })
 
 test('no markets after the customer has told the assistant gambling is harming them, for 90 days', async () => {

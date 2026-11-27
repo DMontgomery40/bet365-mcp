@@ -255,10 +255,12 @@ test('a bet still waiting after an approval that did not go through shows no but
   const c = await connect({ token: tokenFor('u2') })
   const { p } = await quoteAndRequest(c, ['E1|ml|away'], 5)
   const url = p.structuredContent!.approveUrl
-  const where = providers.location.getVerifiedLocation.bind(providers.location)
-  providers.location.getVerifiedLocation = async () => ({ verified: false, jurisdiction: null })
-  assert.match((await approveOnPage('u2', url)).text, /location/i)
-  providers.location.getVerifiedLocation = where
+  const resolve = providers.odds.resolveSelections.bind(providers.odds)
+  providers.odds.resolveSelections = async () => {
+    throw new Error('odds feed briefly unavailable')
+  }
+  assert.match((await approveOnPage('u2', url)).text, /unavailable|went wrong|Not done/i)
+  providers.odds.resolveSelections = resolve
   const seen = await viewPage('u2', url)
   assert.equal(seen.buttons, false, seen.text)
   assert.match(seen.text, /new link/)

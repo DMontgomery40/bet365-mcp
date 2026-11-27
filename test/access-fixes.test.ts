@@ -322,11 +322,16 @@ test('each card shows what its tool returned: boosts, one promotion, an opt-in, 
 test('a boosts card with prices withheld gives the reason, not "No promotions right now"', async () => {
   install({ promotions: new sandbox.SandboxPromotions(odds) })
   await customer('card2', 'US-WA')
-  const r = await call(await connect({ platform: PLATFORMS.chatgpt, token: tokenFor('card2', 'chatgpt', EVERYTHING) }), 'get_bet_boosts')
-  assert.ok(r.structuredContent!.pricesWithheld)
-  const html = cardHtml('promos', r)
-  assert.doesNotMatch(html, EMPTY)
-  assert.ok(html.includes("can&#39;t show odds"), 'the reason is on the card')
+  process.env.JURISDICTION_OVERRIDES = JSON.stringify({ 'US-WA': { view_odds: 'no' } })
+  try {
+    const r = await call(await connect({ platform: PLATFORMS.chatgpt, token: tokenFor('card2', 'chatgpt', EVERYTHING) }), 'get_bet_boosts')
+    assert.ok(r.structuredContent!.pricesWithheld)
+    const html = cardHtml('promos', r)
+    assert.doesNotMatch(html, EMPTY)
+    assert.ok(html.includes("can&#39;t show odds"), 'the reason is on the card')
+  } finally {
+    delete process.env.JURISDICTION_OVERRIDES
+  }
 })
 
 test('get_alternate_lines has no card that would drop its alternates', async () => {
@@ -383,10 +388,15 @@ test('a client that never says whether it shows cards still gets the lines from 
 
 test('a boosts card where promotions are off through an assistant gives that reason, not "No boosts right now"', async () => {
   install({ promotions: new sandbox.SandboxPromotions(odds) })
-  await customer('card3', 'US-TX') // odds shown, promotions graded "no"
-  const r = await call(await connect({ platform: PLATFORMS.chatgpt, token: tokenFor('card3', 'chatgpt', EVERYTHING) }), 'get_bet_boosts')
-  assert.match(r.content[0].text, /^Boosts are not available through an assistant here/)
-  const html = cardHtml('promos', r)
-  assert.doesNotMatch(html, /No (boosts|promotions) right now/)
-  assert.match(html, /Boosts are not available through an assistant here/)
+  await customer('card3', 'US-TX') // odds shown, promotions overridden to "no"
+  process.env.JURISDICTION_OVERRIDES = JSON.stringify({ 'US-TX': { promotions: 'no' } })
+  try {
+    const r = await call(await connect({ platform: PLATFORMS.chatgpt, token: tokenFor('card3', 'chatgpt', EVERYTHING) }), 'get_bet_boosts')
+    assert.match(r.content[0].text, /^Boosts are not available through an assistant here/)
+    const html = cardHtml('promos', r)
+    assert.doesNotMatch(html, /No (boosts|promotions) right now/)
+    assert.match(html, /Boosts are not available through an assistant here/)
+  } finally {
+    delete process.env.JURISDICTION_OVERRIDES
+  }
 })

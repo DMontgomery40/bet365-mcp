@@ -27,13 +27,22 @@ export const oddsMayBeShown = (grade: Grade | undefined) => grade !== 'no'
 /**
  * Whether a capability is on through assistants, from a jurisdiction's grades.
  *
- * Viewing odds, the account and promotions follow `oddsMayBeShown`, on every provider. Betting and
- * cash out need "yes" or "likely", so "unclear" stays off; and on the internal provider they need a
- * reviewed "yes": public legal research is not an internal approval to expose wagering.
+ * In development `sandbox` mode (placeholder auth, no real device geolocation), location is not
+ * load-bearing: every capability is enabled unless an explicit `JURISDICTION_OVERRIDES` entry is
+ * set for that jurisdiction and capability.
+ *
+ * On the `internal` provider, viewing odds, the account and promotions follow `oddsMayBeShown`,
+ * while betting and cash out require an explicit reviewed "yes" override: public legal research is
+ * not an internal approval to expose wagering.
  */
 export function isCapabilityEnabled(capability: Capability, researchGrade: Grade | undefined, provider: 'sandbox' | 'internal', reviewedGrade?: Grade): boolean {
+  if (provider === 'sandbox') {
+    if (reviewedGrade === undefined) return true
+    if (READ_ONLY_CAPABILITIES.has(capability)) return oddsMayBeShown(reviewedGrade)
+    return reviewedGrade === 'yes' || reviewedGrade === 'likely'
+  }
   const grade = reviewedGrade ?? researchGrade
   if (READ_ONLY_CAPABILITIES.has(capability)) return oddsMayBeShown(grade)
-  if (provider === 'internal' && REVIEW_REQUIRED.has(capability)) return reviewedGrade === 'yes'
+  if (REVIEW_REQUIRED.has(capability)) return reviewedGrade === 'yes'
   return grade === 'yes' || grade === 'likely'
 }

@@ -6,7 +6,7 @@
 import { Bet365Error, isBet365Error } from '../canonical/errors'
 import { majorOf, money } from '../canonical/price'
 import type { Bet, BetType, Money, QuotedLeg } from '../canonical/schemas'
-import { getProviders } from '../config'
+import { config, getProviders } from '../config'
 import { getStore, withLock } from '../store'
 import type { Caller, Providers, ResolvedSelection } from '../providers/types'
 import { APPROVAL_CLAIM_SECONDS, assertAllowance, audit, beforeSending, bookkeeping, outcomeOf, priceOneBet, withheldOf, type Withheld } from './quote'
@@ -166,7 +166,7 @@ export async function executeEdit(req: EditRequest, caller: Caller): Promise<Bet
         if (!offer.available || !offer.amount) throw new Bet365Error('CASH_OUT_UNAVAILABLE', offer.reason ?? 'Cash out is suspended, so the bet can’t be edited right now.')
         if (offer.amount.minor < req.offerAmount.minor) throw new Bet365Error('PRICE_CHANGED', `The bet's value dropped to ${offer.amount.display} (you approved ${req.offerAmount.display}). Ask again.`)
         const checked = await checkEdit(caller, req.keptLegs, offer.amount, p)
-        if (!checked.availability.locationVerified) throw new Bet365Error('LOCATION_REQUIRED')
+        if (config.accountProvider === 'internal' && !checked.availability.locationVerified) throw new Bet365Error('LOCATION_REQUIRED')
         maxValue = checked.maxValue
       } catch (e) {
         // An earlier approval reached bet365 and the lookup hasn't found the edit, which may still be

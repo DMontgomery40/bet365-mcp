@@ -12,7 +12,7 @@
 // cash out need "yes" or "likely". Which tools read `can.view_odds`, and how: src/prices.ts.
 import type { Availability, Capability, Helpline } from '../canonical/schemas'
 import { JURISDICTIONS, type Grade, type JurisdictionRule } from './data'
-import { READ_ONLY_CAPABILITIES, isCapabilityEnabled } from './approvalGate'
+import { READ_ONLY_CAPABILITIES, isCapabilityEnabled, oddsMayBeShown } from './approvalGate'
 import { accountProviderMode } from '../providers/mode'
 
 export type { JurisdictionRule, Grade }
@@ -124,10 +124,19 @@ export function availability(input: {
     can.view_odds = true
     reasons.push('Not signed in to bet365: odds only. Sign in to see the account and to bet where that is allowed.')
   } else if (!r) {
-    // No row for this place: nothing is known about it, so no betting. What is only seen is shown
-    // unless it is known to be prohibited, and nothing is known here.
-    for (const c of READ_ONLY_CAPABILITIES) can[c] = isCapabilityEnabled(c, undefined, accountProviderMode(process.env.BET365_ACCOUNT_PROVIDER))
-    reasons.push(`bet365 has no rules on record for ${input.jurisdiction}, so betting and cash out are not available through an assistant there.`)
+    const read = readOverrides()
+    const provider = accountProviderMode(process.env.BET365_ACCOUNT_PROVIDER)
+    if (provider === 'sandbox' && !read.problem) {
+      const reviewed = read.overrides[input.jurisdiction]
+      for (const c of CAPABILITIES) can[c] = isCapabilityEnabled(c, undefined, provider, reviewed?.[c])
+      const off = CAPABILITIES.filter((c) => !can[c])
+      if (off.length) reasons.push(`${input.jurisdiction}: not available through an assistant: ${off.map((c) => LABEL[c]).join(', ')}.`)
+    } else {
+      // No row for this place: nothing is known about it, so no betting. What is only seen is shown
+      // unless it is known to be prohibited, and nothing is known here.
+      for (const c of READ_ONLY_CAPABILITIES) can[c] = isCapabilityEnabled(c, undefined, provider)
+      reasons.push(`bet365 has no rules on record for ${input.jurisdiction}, so betting and cash out are not available through an assistant there.`)
+    }
   } else {
     const read = readOverrides()
     const provider = accountProviderMode(process.env.BET365_ACCOUNT_PROVIDER)
@@ -135,7 +144,7 @@ export function availability(input: {
       // Fail closed: the overrides that can't be read may have tightened betting or cash out here,
       // so both stay off. What is only seen keeps its research grade, under the same rule as
       // always: withheld only where that grade is "no".
-      for (const c of READ_ONLY_CAPABILITIES) can[c] = isCapabilityEnabled(c, r.capabilities[c], provider)
+      for (const c of READ_ONLY_CAPABILITIES) can[c] = oddsMayBeShown(r.capabilities[c])
       const seen = [...READ_ONLY_CAPABILITIES].filter((c) => !can[c])
       reasons.push(
         `${r.name}: betting and cash out are off through an assistant right now, because of a fault in bet365's settings for this service. Use bet365's own app for them.` +

@@ -123,6 +123,13 @@ export function withoutTime(m: z.infer<typeof Market>): z.infer<typeof Market> {
   void updatedAt
   return rest
 }
+/** Rank player props by headline likelihood (real players ahead of "No ... Scorer", shortest price first). */
+function rankPlayerProps(props: z.infer<typeof Market>[]): z.infer<typeof Market>[] {
+  const minDec = (m: z.infer<typeof Market>) => Math.min(...m.selections.map((s) => s.price.decimal), 999)
+  const isNoneLabel = (m: z.infer<typeof Market>) => /^no\s/i.test(m.player?.name ?? m.name)
+  return [...props].sort((a, b) => Number(isNoneLabel(a)) - Number(isNoneLabel(b)) || minDec(a) - minDec(b) || a.name.localeCompare(b.name))
+}
+
 const sentSize = (ms: z.infer<typeof Market>[]) => JSON.stringify(ms.map(withoutTime)).length
 
 async function findEvent(ctx: ToolContext, args: { eventId?: string; team?: string; sport?: string }) {
@@ -246,19 +253,7 @@ export const getEventMarkets = defineTool({
     // Alternates are windowed around each main line to fit the host's result limit
     // (`fitAlternates`); without them, main lines only. The text says when it leaves markets out.
     const windowed = args.includeAlternates ? fitAlternates(fetched, ctx.platform.limits.maxResultChars * MARKETS_SHARE, EVENT_ALT_WINDOWS, sentSize) : null
-    const markets = windowed?.markets ?? fetched
-    const shown = windowed ? markets : markets.filter((m) => m.isMainLine !== false)
-    // In the text, main lines lead and then the alternates nearest them, not the most extreme lines first.
-    const ordered = windowed ? [...shown].sort((a, b) => (windowed.distance.get(a.id) ?? 0) - (windowed.distance.get(b.id) ?? 0)) : shown
     const format = await oddsFormatFor(ctx)
-    // The market lines of the text, the first `n` of them; the rest are counted.
-    const marketText = (n: number) => {
-      const lines = ordered.slice(0, n).map((m) => marketLine(m, format, m.isMainLine === false && m.line != null ? `${m.name} (alternate)` : m.name))
-      if (shown.length > n) lines.push(`…and ${shown.length - n} more markets. Ask for specific marketTypes, or use search_markets or get_player_props.`)
-      if (windowed?.omitted)
-        lines.push(`${windowed.omitted} alternate lines further from the main lines are left out. For more of the spread or total ladder, call get_alternate_lines with this eventId and type spread or total.`)
-      return lines
-    }
     const stale = event.status === 'in_play' && !odds.capabilities.inPlayPrices ? ' In-play prices are not available from the connected odds service, so these markets are suspended.' : ''
     const alsoMatches = others.length
       ? `\n"${args.team}" also matches: ${otherGames}. These prices are for ${event.name} only: check with the customer which game they mean before quoting any of them. For another game, call get_event_markets with its eventId.`
@@ -269,27 +264,66 @@ export const getEventMarkets = defineTool({
       odds.capabilities.playerProps &&
       // Against everything fetched: the windowed list is shorter, and would read as props that aren't there.
       (odds.hasPlayerProps ? await odds.hasPlayerProps(event.id) : (event.marketCount ?? 0) > fetched.length)
-    const oddsUpdatedAt = oddsFreshness(shown)
-    const structured = {
-      event: { ...event, kickoff: kickoff(event.startsAt, tz) },
-      markets: markets.map(withoutTime),
-      playerPropsAvailable,
-      otherEvents,
-      priceRegion: odds.priceRegion,
-      inPlayPrices: odds.capabilities.inPlayPrices,
-      availability,
-      suggestion,
-      ...(windowed?.omitted ? { alternatesOmitted: windowed.omitted } : {}),
-      ...(oddsUpdatedAt.length ? { oddsUpdatedAt } : {}),
+
+    const buildPayload = (ms: z.infer<typeof Market>[], extraOmitted: number) => {
+      const shown = windowed ? ms : ms.filter((m) => m.isMainLine !== false)
+      // In the text, main lines lead and then the alternates nearest them, not the most extreme lines first.
+      const ordered = windowed ? [...shown].sort((a, b) => (windowed.distance.get(a.id) ?? 0) - (windowed.distance.get(b.id) ?? 0)) : shown
+      const marketText = (n: number) => {
+        const lines = ordered.slice(0, n).map((m) => marketLine(m, format, m.isMainLine === false && m.line != null ? `${m.name} (alternate)` : m.name))
+        const moreCount = Math.max(0, shown.length - n) + extraOmitted
+        if (moreCount > 0) lines.push(`…and ${moreCount} more markets. Ask for specific marketTypes, or use search_markets or get_player_props.`)
+        if (windowed?.omitted)
+          lines.push(`${windowed.omitted} alternate lines further from the main lines are left out. For more of the spread or total ladder, call get_alternate_lines with this eventId and type spread or total.`)
+        return lines
+      }
+      const oddsUpdatedAt = oddsFreshness(shown)
+      const structured = {
+        event: { ...event, kickoff: kickoff(event.startsAt, tz) },
+        markets: ms.map(withoutTime),
+        playerPropsAvailable,
+        otherEvents,
+        priceRegion: odds.priceRegion,
+        inPlayPrices: odds.capabilities.inPlayPrices,
+        availability,
+        suggestion,
+        ...(windowed?.omitted ? { alternatesOmitted: windowed.omitted } : {}),
+        ...(oddsUpdatedAt.length ? { oddsUpdatedAt } : {}),
+      }
+      const text = (n: number) =>
+        `${event.name} (${event.league.name}, ${live}) [${event.id}]${alsoMatches}\n${marketText(n).join('\n')}${freshnessLine(shown)}\nPrices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id for quote_bet_slip.${stale}${availabilityNote(ctx, availability)}${suggestionLine(suggestion)}`
+      return { structured, text }
     }
-    const text = (n: number) =>
-      `${event.name} (${event.league.name}, ${live}) [${event.id}]${alsoMatches}\n${marketText(n).join('\n')}${freshnessLine(shown)}\nPrices: ${odds.priceRegion}. The id in [brackets] after each price is its selection id for quote_bet_slip.${stale}${availabilityNote(ctx, availability)}${suggestionLine(suggestion)}`
+
+    let markets = windowed?.markets ?? fetched
+    let extraOmitted = 0
+    const maxChars = ctx.platform.limits.maxResultChars - RESULT_META_HEADROOM
+    let payload = buildPayload(markets, 0)
+    // When a game carries hundreds of player props (e.g. an NFL slate requested via
+    // marketTypes: ['player_prop']), cap the prop list by headline likelihood only if the whole
+    // result with minimal text would otherwise trip RESULT_TOO_LARGE.
+    if (JSON.stringify(payload.structured).length + payload.text(0).length > maxChars && markets.some((m) => m.type === 'player_prop')) {
+      const core = markets.filter((m) => m.type !== 'player_prop')
+      const props = rankPlayerProps(markets.filter((m) => m.type === 'player_prop'))
+      let lo = 0
+      let hi = props.length
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2)
+        const candidate = buildPayload([...core, ...props.slice(0, mid)], props.length - mid)
+        if (JSON.stringify(candidate.structured).length + candidate.text(0).length <= maxChars) lo = mid
+        else hi = mid - 1
+      }
+      markets = [...core, ...props.slice(0, lo)]
+      extraOmitted = props.length - lo
+      payload = buildPayload(markets, extraOmitted)
+    }
+
     // The text repeats markets the structured content already holds: where the whole result would be
     // over the host's limit (many player props, say), it lists fewer of them rather than fail.
-    const budget = ctx.platform.limits.maxResultChars - RESULT_META_HEADROOM - JSON.stringify(structured).length
+    const budget = maxChars - JSON.stringify(payload.structured).length
     let n = TEXT_MARKETS
-    while (n > 0 && text(n).length > budget) n--
-    return ok(structured, text(n))
+    while (n > 0 && payload.text(n).length > budget) n--
+    return ok(payload.structured, payload.text(n))
   },
 })
 

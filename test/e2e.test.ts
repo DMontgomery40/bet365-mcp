@@ -189,12 +189,17 @@ test('a price move stops the bet by default', async () => {
 })
 
 test('where betting through an assistant is not allowed, odds still work and betting says why', async () => {
-  await customer('u5', 'US-CA')
-  const c = await connect({ token: tokenFor('u5') })
-  assert.equal((await call(c, 'get_event_markets', { eventId: 'E1' })).isError, undefined)
-  const { q, p } = await quoteAndRequest(c, ['E1|ml|home'], 10)
-  assert.ok(q)
-  assert.match(p.content[0].text, /JURISDICTION_BLOCKED/)
+  process.env.JURISDICTION_OVERRIDES = JSON.stringify({ 'US-CA': { place_pre_match: 'no', place_in_play: 'no', cash_out: 'no', promotions: 'no' } })
+  try {
+    await customer('u5', 'US-CA')
+    const c = await connect({ token: tokenFor('u5') })
+    assert.equal((await call(c, 'get_event_markets', { eventId: 'E1' })).isError, undefined)
+    const { q, p } = await quoteAndRequest(c, ['E1|ml|home'], 10)
+    assert.ok(q)
+    assert.match(p.content[0].text, /JURISDICTION_BLOCKED/)
+  } finally {
+    delete process.env.JURISDICTION_OVERRIDES
+  }
 })
 
 test('safer gambling: tighten only; a time-out or self-exclusion stops betting', async () => {
@@ -288,15 +293,30 @@ test('promotion opt-in: the customer answers an in-chat form bound to this reque
   assert.equal(r.structuredContent!.status, 'opted_in', JSON.stringify(r))
 })
 
-test('US states: odds and the account work, betting says it is waiting on the state', async () => {
+test('US states: in sandbox mode location is not load-bearing; internal mode still enforces regulator approval', async () => {
   await customer('us1', 'US-PA')
   const c = await connect({ token: tokenFor('us1') })
   assert.equal((await call(c, 'get_event_markets', { eventId: 'E1' })).isError, undefined)
   const bal = (await call(c, 'get_account')).structuredContent!
   assert.equal(bal.availability.can.view_account, true)
-  assert.equal(bal.availability.can.place_pre_match, false)
-  assert.match(bal.availability.reasons.join(' '), /regulator approval/)
-  assert.match((await quoteAndRequest(c, ['E1|ml|home'], 10)).p.content[0].text, /JURISDICTION_BLOCKED/)
+  assert.equal(bal.availability.can.place_pre_match, true)
+  const { p } = await quoteAndRequest(c, ['E1|ml|home'], 10)
+  assert.equal(p.isError, undefined, p.content[0].text)
+  const placed = await approveLink(p.structuredContent!.approveUrl)
+  assert.equal(placed.bet.status, 'open')
+
+  const was = process.env.BET365_ACCOUNT_PROVIDER
+  process.env.BET365_ACCOUNT_PROVIDER = 'internal'
+  try {
+    const { availability } = await import('../src/jurisdiction')
+    const internal = availability({ jurisdiction: 'US-PA', locationVerified: true })
+    assert.equal(internal.can.view_account, true)
+    assert.equal(internal.can.place_pre_match, false)
+    assert.match(internal.reasons.join(' '), /regulator approval/)
+  } finally {
+    if (was === undefined) delete process.env.BET365_ACCOUNT_PROVIDER
+    else process.env.BET365_ACCOUNT_PROVIDER = was
+  }
 })
 
 test("counsel overrides change the gate without a code change", async () => {

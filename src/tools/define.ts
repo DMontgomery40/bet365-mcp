@@ -216,7 +216,11 @@ export function requireCaller(ctx: ToolContext, scope: Scope): Caller {
 /** Availability for this caller right now: the jurisdiction matrix plus the account's state. */
 export async function availabilityFor(caller: Caller | null, providers: Providers = getProviders()): Promise<Availability> {
   if (!caller) return availability({ jurisdiction: null, locationVerified: false })
-  const [account, location] = await Promise.all([providers.account.getAccount(caller), providers.location.getVerifiedLocation(caller)])
+  const locationPromise =
+    config.accountProvider === 'internal'
+      ? providers.location.getVerifiedLocation(caller)
+      : providers.location.getVerifiedLocation(caller).catch(() => ({ jurisdiction: null, verified: false }))
+  const [account, location] = await Promise.all([providers.account.getAccount(caller), locationPromise])
   const blocked =
     account.status === 'self_excluded' ? ERROR_CODES.SELF_EXCLUDED
     : account.status === 'timed_out' ? ERROR_CODES.TIMED_OUT

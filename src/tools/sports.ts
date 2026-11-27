@@ -100,10 +100,27 @@ export const searchMarkets = defineTool({
       }
       if (results.length >= (args.limit ?? 20)) break
     }
-    const list = results.slice(0, args.limit ?? 20)
+    const full = results.slice(0, args.limit ?? 20)
     const format = await oddsFormatFor(ctx)
-    const text = list.length ? list.map((r) => `${r.event.name} [${r.event.id}]: ${marketLine(r.market, format)}`).join('\n') : `No markets matching "${args.query}" in the next events.`
-    return ok({ results: list }, text)
+    const render = (items: typeof full, omitted: number) => {
+      if (!items.length) return `No markets matching "${args.query}" in the next events.`
+      const lines = items.map((r) => `${r.event.name} [${r.event.id}]: ${marketLine(r.market, format)}`).join('\n')
+      return omitted ? `${lines}\n…and ${omitted} more markets omitted to fit this assistant's limit. Narrow by team, sport, or query.` : lines
+    }
+    const max = ctx.platform.limits.maxResultChars - 1_000
+    let list = full
+    if (JSON.stringify(ok({ results: list }, render(list, 0))).length > max) {
+      let lo = 0
+      let hi = full.length
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2)
+        const slice = full.slice(0, mid)
+        if (JSON.stringify(ok({ results: slice }, render(slice, full.length - mid))).length <= max) lo = mid
+        else hi = mid - 1
+      }
+      list = full.slice(0, lo)
+    }
+    return ok({ results: list }, render(list, full.length - list.length))
   },
 })
 

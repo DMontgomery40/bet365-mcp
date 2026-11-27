@@ -82,16 +82,21 @@ test('resolveSiriQuery resolves player props, live scores, and sport slates clea
 })
 
 test('resolveSiriQuery respects jurisdiction priceAccess withholding', async () => {
-  await customer('siri-wa', 'US-WA')
-  const res = await resolveSiriQuery({
-    query: 'Manchester City vs Fulham',
-    origin: 'https://bet365-mcp.vercel.app',
-    caller: { userId: 'siri-wa', scopes: ['account:read'], clientId: 'test' },
-  })
-  assert.equal(res.kind, 'event')
-  assert.equal(res.markets.length, 0)
-  assert.ok(res.pricesWithheld)
-  assert.match(res.pricesWithheld.message, /Washington/)
+  process.env.JURISDICTION_OVERRIDES = JSON.stringify({ 'US-WA': { view_odds: 'no' } })
+  try {
+    await customer('siri-wa', 'US-WA')
+    const res = await resolveSiriQuery({
+      query: 'Manchester City vs Fulham',
+      origin: 'https://bet365-mcp.vercel.app',
+      caller: { userId: 'siri-wa', scopes: ['account:read'], clientId: 'test' },
+    })
+    assert.equal(res.kind, 'event')
+    assert.equal(res.markets.length, 0)
+    assert.ok(res.pricesWithheld)
+    assert.match(res.pricesWithheld.message, /Washington/)
+  } finally {
+    delete process.env.JURISDICTION_OVERRIDES
+  }
 })
 
 test('POST /api/siri/odds accepts raw query and fenced Apple Intelligence Use Model JSON', async () => {

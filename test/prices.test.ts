@@ -80,57 +80,70 @@ function priced(r: Result, tool: string) {
   if (!noBoosts) assert.match(JSON.stringify(r.structuredContent), /"price"|"boostedPrice"/, `${tool}: prices`)
 }
 
-// ── Washington: graded "no" for viewing odds ─────────────────────────────────────────────────
+// ── Washington: graded "no" for viewing odds when enforced ───────────────────────────────────
 
-test('a signed-in Washington account gets no prices from the sports lookup or from any odds tool, with the reason', async () => {
-  await customer('wa1', 'US-WA')
-  const c = await connect({ token: tokenFor('wa1') })
+test('a signed-in Washington account gets no prices from the sports lookup or from any odds tool when overridden', async () => {
+  process.env.JURISDICTION_OVERRIDES = JSON.stringify({ 'US-WA': { view_odds: 'no' } })
+  try {
+    await customer('wa1', 'US-WA')
+    const c = await connect({ token: tokenFor('wa1') })
 
-  const lookup = await call(c, 'sports_lookup', { teamName: 'broncos' })
-  assert.deepEqual(lookup.structuredContent!.markets, { shownOn: 'none', count: 0, reason: 'not_offered_here' })
-  assert.equal(card(lookup), undefined)
-  const textOnly = await call(await connect({ platform: PLATFORMS.grok, token: tokenFor('wa1', 'grok'), textOnly: true }), 'sports_lookup', { teamName: 'broncos' })
-  assert.deepEqual(textOnly.structuredContent!.markets, { shownOn: 'none', count: 0, reason: 'not_offered_here' })
-  assert.equal(textOnly.structuredContent!.mainLines, undefined)
+    const lookup = await call(c, 'sports_lookup', { teamName: 'broncos' })
+    assert.deepEqual(lookup.structuredContent!.markets, { shownOn: 'none', count: 0, reason: 'not_offered_here' })
+    assert.equal(card(lookup), undefined)
+    const textOnly = await call(await connect({ platform: PLATFORMS.grok, token: tokenFor('wa1', 'grok'), textOnly: true }), 'sports_lookup', { teamName: 'broncos' })
+    assert.deepEqual(textOnly.structuredContent!.markets, { shownOn: 'none', count: 0, reason: 'not_offered_here' })
+    assert.equal(textOnly.structuredContent!.mainLines, undefined)
 
-  for (const [tool, args] of ODDS_TOOLS) withheld(await call(c, tool, args), tool, 'not_offered_here', WASHINGTON)
+    for (const [tool, args] of ODDS_TOOLS) withheld(await call(c, tool, args), tool, 'not_offered_here', WASHINGTON)
+  } finally {
+    delete process.env.JURISDICTION_OVERRIDES
+  }
 })
 
 test('where prices are withheld, an odds tool still gives what is not a price: the games, start times, score, player and runners', async () => {
-  await customer('wa2', 'US-WA')
-  const c = await connect({ token: tokenFor('wa2') })
+  process.env.JURISDICTION_OVERRIDES = JSON.stringify({ 'US-WA': { view_odds: 'no' } })
+  try {
+    await customer('wa2', 'US-WA')
+    const c = await connect({ token: tokenFor('wa2') })
 
-  const events = await call(c, 'search_events', { query: 'broncos' })
-  assert.deepEqual(events.structuredContent!.events.map((e: any) => [e.id, e.headline]), [['E1', []]])
-  assert.match(events.content[0].text, /^Las Vegas Raiders @ Denver Broncos \(NFL, .*\) \[E1\]\n/)
-  assert.equal(events.structuredContent!.availability.can.view_odds, false)
+    const events = await call(c, 'search_events', { query: 'broncos' })
+    assert.deepEqual(events.structuredContent!.events.map((e: any) => [e.id, e.headline]), [['E1', []]])
+    assert.match(events.content[0].text, /^Las Vegas Raiders @ Denver Broncos \(NFL, .*\) \[E1\]\n/)
+    assert.equal(events.structuredContent!.availability.can.view_odds, false)
 
-  odds.events[0] = { ...odds.events[0], status: 'in_play', startsAt: soon(-1), inPlay: { score: { home: 10, away: 7 }, clock: '08:12' } }
-  const game = await call(c, 'get_event_markets', { team: 'broncos' })
-  assert.equal(game.structuredContent!.event.id, 'E1')
-  assert.deepEqual(game.structuredContent!.event.inPlay.score, { home: 10, away: 7 })
-  assert.deepEqual(game.structuredContent!.markets, [])
-  assert.equal(game.structuredContent!.playerPropsAvailable, false)
-  assert.match(game.content[0].text, /^Las Vegas Raiders @ Denver Broncos \(NFL, LIVE Las Vegas Raiders 7-10 Denver Broncos\) \[E1\]\n/)
+    odds.events[0] = { ...odds.events[0], status: 'in_play', startsAt: soon(-1), inPlay: { score: { home: 10, away: 7 }, clock: '08:12' } }
+    const game = await call(c, 'get_event_markets', { team: 'broncos' })
+    assert.equal(game.structuredContent!.event.id, 'E1')
+    assert.deepEqual(game.structuredContent!.event.inPlay.score, { home: 10, away: 7 })
+    assert.deepEqual(game.structuredContent!.markets, [])
+    assert.equal(game.structuredContent!.playerPropsAvailable, false)
+    assert.match(game.content[0].text, /^Las Vegas Raiders @ Denver Broncos \(NFL, LIVE Las Vegas Raiders 7-10 Denver Broncos\) \[E1\]\n/)
 
-  const props = await call(c, 'get_player_props', { player: 'bow nicks' })
-  assert.equal(props.structuredContent!.player, 'Bo Nix')
-  assert.equal(props.structuredContent!.event.id, 'E1')
-  assert.deepEqual(props.structuredContent!.markets, [])
+    const props = await call(c, 'get_player_props', { player: 'bow nicks' })
+    assert.equal(props.structuredContent!.player, 'Bo Nix')
+    assert.equal(props.structuredContent!.event.id, 'E1')
+    assert.deepEqual(props.structuredContent!.markets, [])
 
-  const race = await call(c, 'get_racecard', { raceId: 'R1' })
-  assert.deepEqual(race.structuredContent!.race.runners.map((r: any) => [r.number, r.name, r.jockey]), [[1, 'Northern Light', 'A Rider'], [2, 'Second Wind', 'B Rider']])
-  assert.match(race.content[0].text, /1\. Northern Light, A Rider\n2\. Second Wind, B Rider\n/)
+    const race = await call(c, 'get_racecard', { raceId: 'R1' })
+    assert.deepEqual(race.structuredContent!.race.runners.map((r: any) => [r.number, r.name, r.jockey]), [[1, 'Northern Light', 'A Rider'], [2, 'Second Wind', 'B Rider']])
+    assert.match(race.content[0].text, /1\. Northern Light, A Rider\n2\. Second Wind, B Rider\n/)
+  } finally {
+    delete process.env.JURISDICTION_OVERRIDES
+  }
 })
 
 test('where prices are withheld, a bet slip or a price alert is refused with the reason, before anything is priced or set', async () => {
-  // Washington's account is off too, so a price alert there stops at that first; an override that
-  // withholds only odds shows the alert's own check.
-  await customer('wa3', 'US-WA')
-  const c = await connect({ token: tokenFor('wa3', 'generic', EVERYTHING) })
-  const slip = await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E1|ml|home' }], stake: 5 })
-  assert.equal(slip.isError, true)
-  assert.equal(slip.content[0].text, `JURISDICTION_BLOCKED: ${WASHINGTON}`)
+  process.env.JURISDICTION_OVERRIDES = JSON.stringify({ 'US-WA': { view_odds: 'no' } })
+  try {
+    await customer('wa3', 'US-WA')
+    const c = await connect({ token: tokenFor('wa3', 'generic', EVERYTHING) })
+    const slip = await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E1|ml|home' }], stake: 5 })
+    assert.equal(slip.isError, true)
+    assert.equal(slip.content[0].text, `JURISDICTION_BLOCKED: ${WASHINGTON}`)
+  } finally {
+    delete process.env.JURISDICTION_OVERRIDES
+  }
 
   process.env.JURISDICTION_OVERRIDES = '{"GB":{"view_odds":"no"}}'
   try {
@@ -143,6 +156,24 @@ test('where prices are withheld, a bet slip or a price alert is refused with the
   } finally {
     delete process.env.JURISDICTION_OVERRIDES
   }
+})
+
+// ── Sandbox: location is not load-bearing by default ────────────────────────────────────────
+
+test('in sandbox mode without overrides, location never blocks prices, account, promos, or betting', async () => {
+  for (const code of ['US-WA', 'US-CA', 'US-TX', 'US-NJ', 'NZ', 'AT', 'ZZ']) {
+    const a = availability({ jurisdiction: code, locationVerified: false })
+    assert.deepEqual(a.can, { view_odds: true, view_account: true, place_pre_match: true, place_in_play: true, cash_out: true, promotions: true }, code)
+    assert.deepEqual(a.reasons, [], code)
+  }
+  await customer('wa-open', 'US-WA')
+  const c = await connect({ token: tokenFor('wa-open', 'generic', EVERYTHING) })
+  priced(await call(c, 'get_event_markets', { eventId: 'E1' }), 'US-WA get_event_markets')
+  assert.equal((await call(c, 'get_account')).isError, undefined)
+  const slip = await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E1|ml|home' }], stake: 5 })
+  assert.equal(slip.isError, undefined, slip.content[0].text)
+  const req = await call(c, 'place_bet', { quoteId: slip.structuredContent!.quote.quoteId })
+  assert.equal(req.isError, undefined, req.content[0].text)
 })
 
 // ── "unclear", no row, and not signed in: prices shown ──────────────────────────────────────
@@ -165,47 +196,57 @@ test('someone not signed in gets prices from the sports lookup and every odds to
   assert.ok((await call(c, 'get_bet_boosts', {})).structuredContent!.boosts.length, 'boosts too')
 })
 
-test('an account whose jurisdiction has no row: prices, the account and promotions shown, betting and cash out off', async () => {
-  const a = availability({ jurisdiction: 'ZZ', locationVerified: false })
-  assert.deepEqual(a.can, { view_odds: true, view_account: true, place_pre_match: false, place_in_play: false, cash_out: false, promotions: true })
-  assert.match(a.reasons.join(' '), /no rules on record for ZZ, so betting and cash out are not available/)
+test('an account whose jurisdiction has no row: internal keeps betting and cash out off, sandbox does not gate on location', async () => {
+  const was = process.env.BET365_ACCOUNT_PROVIDER
+  try {
+    process.env.BET365_ACCOUNT_PROVIDER = 'internal'
+    const internal = availability({ jurisdiction: 'ZZ', locationVerified: false })
+    assert.deepEqual(internal.can, { view_odds: true, view_account: true, place_pre_match: false, place_in_play: false, cash_out: false, promotions: true })
+    assert.match(internal.reasons.join(' '), /no rules on record for ZZ, so betting and cash out are not available/)
+  } finally {
+    if (was === undefined) delete process.env.BET365_ACCOUNT_PROVIDER
+    else process.env.BET365_ACCOUNT_PROVIDER = was
+  }
   await customer('z1', 'ZZ')
   const c = await connect({ token: tokenFor('z1') })
   assert.notEqual((await call(c, 'sports_lookup', { teamName: 'broncos' })).structuredContent!.markets.shownOn, 'none')
   priced(await call(c, 'get_event_markets', { eventId: 'E1' }), 'get_event_markets')
 })
 
-test('betting and cash out stay off in an "unclear" jurisdiction, on either provider; odds, the account and promotions do not', async () => {
+test('internal provider keeps betting and cash out off in an "unclear" jurisdiction; overrides enforce the same on sandbox', async () => {
   const was = process.env.BET365_ACCOUNT_PROVIDER
   try {
-    for (const provider of ['sandbox', 'internal']) {
-      process.env.BET365_ACCOUNT_PROVIDER = provider
-      for (const code of ['AT', 'MT']) {
-        const a = availability({ jurisdiction: code, locationVerified: true })
-        assert.deepEqual(a.can, { view_odds: true, view_account: true, place_pre_match: false, place_in_play: false, cash_out: false, promotions: true }, `${provider} ${code}`)
-      }
-      // Texas: odds unclear, betting graded "no".
-      assert.deepEqual(availability({ jurisdiction: 'US-TX', locationVerified: true }).can, { view_odds: true, view_account: true, place_pre_match: false, place_in_play: false, cash_out: false, promotions: false }, provider)
+    process.env.BET365_ACCOUNT_PROVIDER = 'internal'
+    for (const code of ['AT', 'MT']) {
+      const a = availability({ jurisdiction: code, locationVerified: true })
+      assert.deepEqual(a.can, { view_odds: true, view_account: true, place_pre_match: false, place_in_play: false, cash_out: false, promotions: true }, `internal ${code}`)
     }
+    // Texas: odds unclear, betting and promotions graded "no".
+    assert.deepEqual(availability({ jurisdiction: 'US-TX', locationVerified: true }).can, { view_odds: true, view_account: true, place_pre_match: false, place_in_play: false, cash_out: false, promotions: false }, 'internal')
   } finally {
     if (was === undefined) delete process.env.BET365_ACCOUNT_PROVIDER
     else process.env.BET365_ACCOUNT_PROVIDER = was
   }
-  // Through the tools: a priced slip, the reason it can't be placed, and the balance.
-  await customer('at2', 'AT')
-  const c = await connect({ token: tokenFor('at2', 'generic', EVERYTHING) })
-  const slip = await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E1|ml|home' }], stake: 5 })
-  assert.equal(slip.isError, undefined, slip.content[0].text)
-  assert.match(slip.content[0].text, /Placing this through an assistant is not available here: Austria: not available through an assistant: placing pre-match bets \(legal position unclear\)/)
-  assert.match((await call(c, 'place_bet', { quoteId: slip.structuredContent!.quote.quoteId })).content[0].text, /^JURISDICTION_BLOCKED/)
-  assert.equal((await call(c, 'get_account')).isError, undefined)
-  // Texas grades promotions "no": no boosts there, and the prices are not withheld for it.
-  await customer('tx2', 'US-TX')
-  const tx = await connect({ token: tokenFor('tx2', 'generic', EVERYTHING) })
-  const boosts = await call(tx, 'get_bet_boosts', {})
-  assert.deepEqual(boosts.structuredContent!.boosts, [])
-  assert.equal(boosts.structuredContent!.pricesWithheld, undefined)
-  assert.match(boosts.content[0].text, /^Boosts are not available through an assistant here/)
+  // Through the tools with explicit overrides: a priced slip, the reason it can't be placed, and the balance.
+  process.env.JURISDICTION_OVERRIDES = JSON.stringify({ AT: { place_pre_match: 'unclear' }, 'US-TX': { promotions: 'no' } })
+  try {
+    await customer('at2', 'AT')
+    const c = await connect({ token: tokenFor('at2', 'generic', EVERYTHING) })
+    const slip = await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E1|ml|home' }], stake: 5 })
+    assert.equal(slip.isError, undefined, slip.content[0].text)
+    assert.match(slip.content[0].text, /Placing this through an assistant is not available here: Austria: not available through an assistant: placing pre-match bets \(legal position unclear\)/)
+    assert.match((await call(c, 'place_bet', { quoteId: slip.structuredContent!.quote.quoteId })).content[0].text, /^JURISDICTION_BLOCKED/)
+    assert.equal((await call(c, 'get_account')).isError, undefined)
+    // Texas overridden to promotions "no": no boosts there, and the prices are not withheld for it.
+    await customer('tx2', 'US-TX')
+    const tx = await connect({ token: tokenFor('tx2', 'generic', EVERYTHING) })
+    const boosts = await call(tx, 'get_bet_boosts', {})
+    assert.deepEqual(boosts.structuredContent!.boosts, [])
+    assert.equal(boosts.structuredContent!.pricesWithheld, undefined)
+    assert.match(boosts.content[0].text, /^Boosts are not available through an assistant here/)
+  } finally {
+    delete process.env.JURISDICTION_OVERRIDES
+  }
 })
 
 // ── Overrides ────────────────────────────────────────────────────────────────────────────────

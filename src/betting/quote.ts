@@ -681,7 +681,7 @@ async function placeClaimed(quoteId: string, caller: Caller, p: Providers, held:
     if (!avail.can[inPlay ? 'place_in_play' : 'place_pre_match']) throw new Bet365Error('JURISDICTION_BLOCKED', avail.reasons.join(' ') || undefined, { appLink: avail.appLink })
     if ((rec.quote.bonusBet || rec.quote.boost) && !avail.can.promotions)
       throw new Bet365Error('JURISDICTION_BLOCKED', `Bonus bets and boosts are not available through an assistant here. ${avail.reasons.join(' ')}`.trim(), { appLink: avail.appLink })
-    if (!avail.locationVerified) throw new Bet365Error('LOCATION_REQUIRED')
+    if (config.accountProvider === 'internal' && !avail.locationVerified) throw new Bet365Error('LOCATION_REQUIRED')
     // The customer's own limits count cash only: a bonus bet stakes none (exclusion and time-outs still apply).
     const bonus = !!rec.quote.bonusBet
     await p.saferGambling.assertCanBet(caller, bonus ? money(0, rec.quote.totalStake.currency) : rec.quote.totalStake)

@@ -607,3 +607,35 @@ test('get_event_markets lists fewer markets in its text rather than fail when 10
   }
   reset()
 })
+
+test('get_event_markets caps oversized player_prop slates by headline likelihood instead of RESULT_TOO_LARGE', async () => {
+  const manyProps = {
+    ...nflEvent,
+    id: 71516066,
+    bookmakers: {
+      'bet365 NJ': [
+        {
+          name: 'Player Props',
+          updatedAt: '2026-11-27T16:50:19.417Z',
+          odds: Array.from({ length: 180 }, (_, i) => ({
+            label: i === 179 ? 'No Touchdown Scorer' : `Player ${String(i).padStart(3, '0')} (Receiving Yards)`,
+            hdp: 20.5 + i,
+            over: i === 0 ? '1.35' : '1.90',
+            under: '1.90',
+          })),
+        },
+      ],
+    },
+  }
+  reset()
+  install({ odds: new OddsApiIoOdds('test-key', 'bet365 NJ', async (input) => (String(input).includes('/v3/odds') ? Response.json(manyProps) : Response.json([manyProps]))) })
+  for (const p of [PLATFORMS.chatgpt, PLATFORMS.grok, PLATFORMS.gemini]) {
+    await customer(`props180-${p.id}`)
+    const r = await call(await connect({ platform: p, token: tokenFor(`props180-${p.id}`, p.id) }), 'get_event_markets', { eventId: '71516066', marketTypes: ['player_prop'] })
+    assert.equal(r.isError, undefined, `${p.id}: ${r.content[0].text}`)
+    assert.ok(JSON.stringify(r).length < p.limits.maxResultChars, `${p.id}: ${JSON.stringify(r).length}`)
+    assert.ok(r.structuredContent!.markets.length > 50 && r.structuredContent!.markets.length < 180, `${p.id}: ${r.structuredContent!.markets.length}`)
+    assert.equal(r.structuredContent!.markets[0].player?.name, 'Player 000', 'headline shortest-price player leads')
+  }
+  reset()
+})

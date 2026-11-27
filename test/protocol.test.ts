@@ -131,22 +131,27 @@ test('server instructions: on ChatGPT, what protects the customer comes inside t
 })
 
 test('a failed call is a tool error the model can read, with nothing outside the output schema', async () => {
-  await customer('p1', 'US-CO')
-  const c = await connect({ token: tokenFor('p1') })
-  const quoted = await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E1|ml|home' }], stake: 5 })
-  const refused = await call(c, 'place_bet', { quoteId: quoted.structuredContent!.quote.quoteId })
-  assert.equal(refused.isError, true)
-  // A client that checks structured content against the tool's output schema must not have to
-  // throw an error result away: there is none on an error. The reason is in the text, with the link.
-  assert.equal(refused.structuredContent, undefined)
-  assert.match(refused.content[0].text, /^JURISDICTION_BLOCKED: .+ In bet365: https:\/\//)
-  // Cards read the same thing from `_meta`.
-  const meta = refused._meta!['com.bet365/error'] as { code: string; message: string; appLink: string }
-  assert.equal(meta.code, 'JURISDICTION_BLOCKED')
-  assert.match(meta.appLink, /^https:\/\//)
-  // ChatGPT's sign-in challenge still rides on the result, next to it.
-  const gpt = await call(await connect({ platform: PLATFORMS.chatgpt }), 'get_account')
-  assert.ok(gpt._meta!['mcp/www_authenticate'] && gpt._meta!['com.bet365/error'])
+  process.env.JURISDICTION_OVERRIDES = JSON.stringify({ 'US-CO': { place_pre_match: 'no' } })
+  try {
+    await customer('p1', 'US-CO')
+    const c = await connect({ token: tokenFor('p1') })
+    const quoted = await call(c, 'quote_bet_slip', { betType: 'single', legs: [{ selectionId: 'E1|ml|home' }], stake: 5 })
+    const refused = await call(c, 'place_bet', { quoteId: quoted.structuredContent!.quote.quoteId })
+    assert.equal(refused.isError, true)
+    // A client that checks structured content against the tool's output schema must not have to
+    // throw an error result away: there is none on an error. The reason is in the text, with the link.
+    assert.equal(refused.structuredContent, undefined)
+    assert.match(refused.content[0].text, /^JURISDICTION_BLOCKED: .+ In bet365: https:\/\//)
+    // Cards read the same thing from `_meta`.
+    const meta = refused._meta!['com.bet365/error'] as { code: string; message: string; appLink: string }
+    assert.equal(meta.code, 'JURISDICTION_BLOCKED')
+    assert.match(meta.appLink, /^https:\/\//)
+    // ChatGPT's sign-in challenge still rides on the result, next to it.
+    const gpt = await call(await connect({ platform: PLATFORMS.chatgpt }), 'get_account')
+    assert.ok(gpt._meta!['mcp/www_authenticate'] && gpt._meta!['com.bet365/error'])
+  } finally {
+    delete process.env.JURISDICTION_OVERRIDES
+  }
 })
 
 test('sign-in details: a bare challenge when no token was sent, no scope asked means no more than the endpoint lists', async () => {

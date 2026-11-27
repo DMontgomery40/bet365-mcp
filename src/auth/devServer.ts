@@ -333,7 +333,7 @@ export async function authorizePage(request: Request) {
   const csrf = sign({ typ: 'consent', g: r.params, n: nonce }, 600)
   const writes = r.params.scope.filter((s) => (WRITE_SCOPES as string[]).includes(s))
   const options = JURISDICTIONS.filter((j) => j.bet365Live === true)
-    .map((j) => `<option value="${esc(j.code)}">${esc(j.name)} (${esc(j.code)}), ${esc(currencyFor(j.code))}</option>`)
+    .map((j) => `<option value="${esc(j.code)}"${j.code === 'US-NJ' ? ' selected' : ''}>${esc(j.name)} (${esc(j.code)}), ${esc(currencyFor(j.code))}</option>`)
     .join('')
   const res = html(`<div class="brand">bet<b>365</b></div>
 <h1>${esc(r.client!.name)} wants to connect to bet365</h1>
@@ -341,7 +341,7 @@ export async function authorizePage(request: Request) {
 ${writes.length ? '<p>Every bet and cash out still needs your own approval on bet365.</p>' : ''}
 <div class="note"><strong>Development sign-in.</strong> This server isn't connected to bet365 accounts yet, so it creates a development account instead of asking for your bet365 login. In production, this page is bet365's own login.</div>
 <form method="post" action="/oauth/authorize"><input type="hidden" name="csrf" value="${esc(csrf)}">
-<label for="j">Development account location (sets which rules apply)</label><p style="font-size:13px">In US states, assistants can show odds and the account, but placing bets waits on each state approving assistant betting. Pick Great Britain or Ireland to try betting end to end.</p><select id="j" name="jurisdiction" required><option value="" disabled selected>Choose where the account is</option>${options}<option value="US-CA">California (US-CA), ${esc(currencyFor('US-CA'))}: bet365 not licensed</option></select>
+<label for="j">Development account region (optional: currency, time zone, odds format)</label><p style="font-size:13px">Prototype sign-in: location is not enforced here, so any region can test odds, account, and sandbox betting end to end.</p><select id="j" name="jurisdiction">${options}<option value="US-CA">California (US-CA), ${esc(currencyFor('US-CA'))}</option></select>
 ${writes.includes('bets:place') ? `<label><input type="checkbox" name="allow_bets" value="1"> Let assistants ask to place bets, which I approve on bet365 each time</label>
 <label for="pb">Assistant allowance per slip, in the account's currency</label><select id="pb" name="per_bet">${PER_BET.map((v) => `<option value="${v}"${v === 25 ? ' selected' : ''}>${v}</option>`).join('')}</select>
 <label for="pd">Assistant allowance per day, in the account's currency</label><select id="pd" name="per_day">${PER_DAY.map((v) => `<option value="${v}"${v === 100 ? ' selected' : ''}>${v}</option>`).join('')}</select>` : ''}
@@ -368,8 +368,9 @@ export async function authorizeDecision(request: Request) {
   }
   // One development account per browser: reuse it, moving it if a different location was picked.
   const cookie = readDevBrowserId(request.headers.get('cookie'), config.signingSecret)
-  const jurisdiction = String(form.get('jurisdiction') ?? '')
-  if (!/^[A-Z]{2}(-[A-Z]+)?$/.test(jurisdiction)) return html('<h1>Choose where the account is</h1><p>Go back and pick a location.</p>', 400)
+  const rawJurisdiction = String(form.get('jurisdiction') ?? '').trim()
+  const jurisdiction = rawJurisdiction || 'US-NJ'
+  if (!/^[A-Z]{2}(-[A-Z]+)?$/.test(jurisdiction)) return html('<h1>Choose a valid region</h1><p>Go back and pick a valid region.</p>', 400)
   // The development account id carries its location (dev.GB.x1y2...), so it can be rebuilt if the
   // store is reset. Picking a different location makes a different account.
   const sub = cookie && cookie.split('.')[1] === jurisdiction ? cookie : `dev.${jurisdiction}.${randomId(9).replace(/[^\w]/g, '')}`
