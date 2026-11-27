@@ -11,7 +11,7 @@ import { SPORT_CATALOG, sportFromText, sportName } from '../canonical/sports'
 import { norm } from '../lib/names'
 import { PricesWithheld, priceAccess } from '../prices'
 import { defineTool, oddsFormatFor, ok, type ToolContext } from './define'
-import { fitAlternates, marketLine, selectionText } from './odds'
+import { fitAlternates, marketLine, selectionText, withoutTime } from './odds'
 
 const SportText = z.string().max(40).optional().describe('A sport in the customer\'s words, e.g. "NFL", "soccer", "the dogs"')
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const
@@ -161,6 +161,11 @@ export const getPriceHistory = defineTool({
   },
 })
 
+/** Lines get_alternate_lines keeps either side of the main line when a whole ladder won't fit, widest first. */
+const ALT_LINES_WINDOWS = [Infinity, 44, 36, 30, 24, 20, 16, 12, 8, 4, 0]
+/** Room left in the host's result limit for the omitted-lines note and the result's _meta. */
+const ALT_LINES_HEADROOM = 1_500
+
 export const getAlternateLines = defineTool({
   name: 'get_alternate_lines', group: 'Sports and odds',
   title: 'Alternate lines',
@@ -171,7 +176,11 @@ export const getAlternateLines = defineTool({
     eventId: z.string().min(1).max(200).describe('The game\'s event id, exactly as search_events returned it'),
     type: z.enum(['spread', 'total']).describe('spread: handicaps; total: over/under lines'),
   }),
-  output: z.object({ markets: z.array(Market), pricesWithheld: PricesWithheld.optional() }),
+  output: z.object({
+    markets: z.array(Market),
+    alternatesOmitted: z.number().int().optional().describe("Lines furthest from the main line left out to fit this assistant's result limit"),
+    pricesWithheld: PricesWithheld.optional(),
+  }),
   annotations: READ,
   scope: null,
   optionalAuth: true,
@@ -183,10 +192,11 @@ export const getAlternateLines = defineTool({
     if (!all.length) throw new Bet365Error('NOT_FOUND', 'No alternate lines for that event.')
     const format = await oddsFormatFor(ctx)
     const text = (ms: typeof all) => ms.map((m) => marketLine(m, format, `${m.name} ${m.line}${m.isMainLine ? ' (main)' : ''}`)).join('\n')
-    // The whole ladder when it fits the host's result limit, else the lines nearest the main line.
-    const { markets, omitted } = fitAlternates(all, ctx.platform.limits.maxResultChars * 0.85, [Infinity, 24, 16, 10, 6, 3, 0], (ms) => JSON.stringify(ms).length + text(ms).length)
+    // The whole ladder when it fits the host's result limit, else the most lines nearest the main
+    // line that do. Measured as sent (structured content plus text), less room for the note and _meta.
+    const { markets, omitted } = fitAlternates(all, ctx.platform.limits.maxResultChars - ALT_LINES_HEADROOM, ALT_LINES_WINDOWS, (ms) => JSON.stringify({ markets: ms.map(withoutTime), alternatesOmitted: all.length }).length + text(ms).length)
     const more = omitted ? `\n${omitted} lines furthest from the main line are left out to fit this assistant's limit.` : ''
-    return ok({ markets }, text(markets) + more)
+    return ok({ markets: markets.map(withoutTime), ...(omitted ? { alternatesOmitted: omitted } : {}) }, text(markets) + more)
   },
 })
 

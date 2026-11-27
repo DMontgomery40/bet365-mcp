@@ -7,7 +7,8 @@ import { WIDGET_JS } from '../src/widgets/generated'
 import { betOutcome } from '../src/betting/quote'
 
 type Any = Record<string, any>
-type Host = (method: string, params: Any) => { result?: Any; error?: { message: string } } | undefined
+/** A host's answer; `later` holds the request until the test releases it (`release`). */
+type Host = (method: string, params: Any) => { result?: Any; error?: { message: string }; later?: true } | undefined
 
 /** One card in a sandboxed page, with a host that answers its requests through `host` (or not at all). */
 function card(widget: string, host: Host = () => ({ result: {} }), init: Any = {}) {
@@ -21,7 +22,7 @@ function card(widget: string, host: Host = () => ({ result: {} }), init: Any = {
   let clicks: (e: unknown) => void = () => {}
   let receive: (e: unknown) => void = () => {}
   const intervals = new Map<number, () => Promise<void>>()
-  const timeouts: (() => void)[] = []
+  const timeouts = new Map<number, () => void>()
   const parent = {
     postMessage(msg: Any) {
       if (msg.id != null && !msg.method) {
@@ -30,10 +31,12 @@ function card(widget: string, host: Host = () => ({ result: {} }), init: Any = {
       }
       if (msg.id == null || !msg.method) return
       const answer = msg.method === 'ui/initialize' ? { result: init } : host(msg.method, msg.params)
-      if (answer) setImmediate(() => receive({ source: parent, data: { jsonrpc: '2.0', id: msg.id, ...answer } }))
+      if (answer?.later) held.push(msg.id)
+      else if (answer) setImmediate(() => receive({ source: parent, data: { jsonrpc: '2.0', id: msg.id, ...answer } }))
     },
   }
   const hostReplies = new Map<number, Any>()
+  const held: number[] = []
   let hostReqId = 9000
   const window: Any = { parent, addEventListener: (type: string, fn: (e: unknown) => void) => type === 'message' && (receive = fn) }
   let next = 1
@@ -42,8 +45,8 @@ function card(widget: string, host: Host = () => ({ result: {} }), init: Any = {
     document: { getElementById: () => root, body: { dataset: { widget } }, documentElement: { dataset: {}, style: { setProperty() {} }, getBoundingClientRect: () => ({ height: 1 }) } },
     setInterval: (fn: () => Promise<void>) => (intervals.set(next, fn), next++),
     clearInterval: (id: number) => intervals.delete(id),
-    setTimeout: (fn: () => void) => (timeouts.push(fn), 0),
-    clearTimeout: () => {},
+    setTimeout: (fn: () => void) => (timeouts.set(next, fn), next++),
+    clearTimeout: (id: number) => timeouts.delete(id),
     ResizeObserver: class {
       observe() {}
     },
@@ -63,7 +66,11 @@ function card(widget: string, host: Host = () => ({ result: {} }), init: Any = {
       await settle()
       return true
     },
-    expireRequests: () => timeouts.splice(0).forEach((fn) => fn()),
+    expireRequests: () => {
+      const due = [...timeouts.values()]
+      timeouts.clear()
+      due.forEach((fn) => fn())
+    },
     /** Sends a Host -> View JSON-RPC request (such as `tools/list`, `tools/call`, or `ui/resource-teardown`). */
     async sendFromHost(method: string, params: Any = {}) {
       const id = ++hostReqId
@@ -74,6 +81,11 @@ function card(widget: string, host: Host = () => ({ result: {} }), init: Any = {
     /** Sends a Host -> View JSON-RPC notification (such as `ui/notifications/tool-input-partial`). */
     notifyFromHost(method: string, params: Any = {}) {
       receive({ source: parent, data: { jsonrpc: '2.0', method, params } })
+    },
+    /** Answers the `n`th request held back by `later`, in whatever order the test likes. */
+    async release(n: number, result: Any) {
+      receive({ source: parent, data: { jsonrpc: '2.0', id: held[n], result } })
+      await settle()
     },
     settle,
   }
@@ -580,4 +592,84 @@ test('opening alternate lines tells the model the main line and that the card al
   const sync = calls.filter((x) => x.method === 'ui/update-model-context').at(-1)
   assert.ok(sync, 'the card syncs model context')
   assert.equal(sync.params.content[0].text, 'Customer opened alternate spread lines (3 lines; main line 4.5: Steelers +4.5 1.93 / Broncos -4.5 1.88) in the bet365 card, which already shows those lines.')
+})
+
+// The same event card set-up for the alternate-ladder lifecycle tests below.
+const altSel = (id: string, name: string, decimal: number) => ({ id, name, label: name, price: { decimal, american: decimal >= 2 ? `+${Math.round((decimal - 1) * 100)}` : `${Math.round(-100 / (decimal - 1))}` }, status: 'open' })
+const altSpread = (line: number, home: number, away: number, isMainLine: boolean) => ({ id: `E1:spread:${line}`, eventId: 'E1', type: 'spread', name: 'Spread', line, isMainLine, status: 'open', inPlay: false, selections: [altSel(`h${line}`, `Steelers +${line}`, home), altSel(`a${line}`, `Broncos -${line}`, away)] })
+const altTotal = (line: number, over: number, under: number, isMainLine: boolean) => ({ id: `E1:total:${line}`, eventId: 'E1', type: 'total', name: 'Total Points', line, isMainLine, status: 'open', inPlay: false, selections: [altSel(`o${line}`, `Over ${line}`, over), altSel(`u${line}`, `Under ${line}`, under)] })
+const altEvent = (extra: Any = {}) => ({
+  event: { id: 'E1', name: 'Denver Broncos @ Pittsburgh Steelers', status: 'pre_match', startsAt: '2026-11-27T20:00:00Z', league: { name: 'NFL' }, home: { name: 'Pittsburgh Steelers' }, away: { name: 'Denver Broncos' } },
+  markets: [altSpread(4.5, 1.93, 1.88, true)],
+  playerPropsAvailable: false,
+  otherEvents: [],
+  priceRegion: 'bet365 NJ',
+  ...extra,
+})
+const contexts = (calls: { method: string; params: Any }[]) => calls.filter((x) => x.method === 'ui/update-model-context').map((x) => x.params.content[0].text as string)
+
+test('an older ladder answer arriving last is not announced as on screen, and switching back to a loaded ladder re-syncs', async () => {
+  const calls: { method: string; params: Any }[] = []
+  const c = card(
+    'event',
+    (method, params) => {
+      calls.push({ method, params })
+      return method === 'tools/call' && params.name === 'get_alternate_lines' ? { later: true } : { result: {} }
+    },
+    { hostCapabilities: { updateModelContext: true } },
+  )
+  await c.settle()
+  c.render(altEvent(), false, { 'com.bet365/oddsFormat': 'decimal' })
+  await c.click({ tab: 'alts' }) // spreads requested (held 0)
+  await c.click({ act: 'alt-total' }) // totals requested (held 1)
+  await c.release(1, { structuredContent: { markets: [altTotal(36.5, 1.83, 2.0, true), altTotal(37, 1.84, 1.81, false)] } })
+  await c.release(0, { structuredContent: { markets: [altSpread(3.5, 1.98, 1.72, false), altSpread(4.5, 1.93, 1.88, true)] } })
+  c.expireRequests()
+  await c.settle()
+  assert.deepEqual(contexts(calls), ['Customer opened alternate total lines (2 lines; main line 36.5: Over 36.5 1.83 / Under 36.5 2.00) in the bet365 card, which already shows those lines.'])
+  assert.match(c.root.innerHTML, /Over 36\.5/)
+
+  await c.click({ act: 'alt-spread' }) // already loaded: no new request, but the model is told
+  c.expireRequests()
+  await c.settle()
+  assert.equal(calls.filter((x) => x.params?.name === 'get_alternate_lines').length, 2)
+  assert.match(contexts(calls).at(-1)!, /^Customer opened alternate spread lines \(2 lines; main line 4\.5: Steelers \+4\.5 1\.93 \/ Broncos -4\.5 1\.88\)/)
+})
+
+test('prices withheld after a ladder was loaded clear it from the card, and a withheld ladder is never announced', async () => {
+  const calls: { method: string; params: Any }[] = []
+  let withhold = false
+  const withheld = { message: 'Prices are not shown to customers in this region through an assistant.' }
+  const c = card(
+    'event',
+    (method, params) => {
+      calls.push({ method, params })
+      if (method === 'tools/call' && params.name === 'get_alternate_lines')
+        return { result: { structuredContent: withhold ? { markets: [], pricesWithheld: withheld } : { markets: [altSpread(3.5, 1.98, 1.72, false), altSpread(4.5, 1.93, 1.88, true)], alternatesOmitted: 74 } } }
+      return { result: {} }
+    },
+    { hostCapabilities: { updateModelContext: true } },
+  )
+  await c.settle()
+  c.render(altEvent(), false, { 'com.bet365/oddsFormat': 'decimal' })
+  await c.click({ tab: 'alts' })
+  assert.match(c.root.innerHTML, /Steelers \+3\.5/)
+  assert.match(plain(c.root.innerHTML), /74 lines furthest from the main line are not shown/)
+  c.expireRequests()
+  await c.settle()
+  assert.match(contexts(calls).at(-1)!, /; 74 lines furthest out not shown\) in the bet365 card/)
+
+  c.render(altEvent({ markets: [], pricesWithheld: withheld }), false, {})
+  assert.doesNotMatch(c.root.innerHTML, /Steelers \+3\.5/, 'no price loaded before is shown once prices are withheld')
+  assert.match(plain(c.root.innerHTML), /Prices are not shown to customers in this region/)
+
+  // A ladder answer that withholds prices is shown as such, never as "0 lines".
+  withhold = true
+  c.render(altEvent(), false, { 'com.bet365/oddsFormat': 'decimal' })
+  calls.length = 0
+  await c.click({ act: 'load-alts' })
+  c.expireRequests()
+  await c.settle()
+  assert.deepEqual(contexts(calls), [])
+  assert.match(plain(c.root.innerHTML), /Prices are not shown to customers in this region/)
 })

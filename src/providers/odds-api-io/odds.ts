@@ -252,13 +252,16 @@ export function pickMainLine<T>(candidates: T[], prices: (c: T) => [unknown, unk
     .map((c) => {
       const [a, b] = prices(c).map((p) => num(p))
       if (a == null || b == null || a <= 1 || b <= 1) return null
-      const overround = 1 / a + 1 / b
-      return { c, overround, balance: Math.abs(1 / a / overround - 0.5) }
+      // Fair probability of the first side is b / (a + b); its distance from 50%, written so that
+      // swapping the two prices gives exactly the same number.
+      return { c, overround: 1 / a + 1 / b, balance: Math.abs(b - a) / (2 * (a + b)) }
     })
     .filter((s): s is { c: T; overround: number; balance: number } => !!s)
   if (!scored.length) return null
-  const near = scored.filter((s) => s.balance <= MAIN_LINE_BALANCE)
-  if (!near.length) return scored.reduce((best, s) => (s.balance < best.balance ? s : best)).c
+  // A row priced under 100% (a stale or crossed pair) is never bet365's main line while a real one exists.
+  const priced = scored.some((s) => s.overround >= 1) ? scored.filter((s) => s.overround >= 1) : scored
+  const near = priced.filter((s) => s.balance <= MAIN_LINE_BALANCE + 1e-9)
+  if (!near.length) return priced.reduce((best, s) => (s.balance < best.balance ? s : best)).c
   const lowest = Math.min(...near.map((s) => s.overround))
   return near.filter((s) => s.overround <= lowest + 0.005).reduce((best, s) => (s.balance < best.balance ? s : best)).c
 }
@@ -372,6 +375,8 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
   }
 
   // 4. Team Totals
+  // Team totals are named by short name unless both teams share one (Auburn Tigers v LSU Tigers).
+  const sameShort = (event.home.shortName ?? event.home.name) === (event.away.shortName ?? event.away.name)
   for (const [mName, side, team] of [
     ['Team Total Home', 'home', event.home],
     ['Team Total Away', 'away', event.away],
@@ -384,7 +389,7 @@ export function buildOddsApiMarkets(apiEvent: ApiEvent, rawMarkets: ApiMarket[] 
       const hdp = num(r.hdp)!
       const id = `${event.id}:tt:${side}:${hdp}`
       push(
-        { id, type: 'team_total', name: `${team.shortName ?? team.name} Team Total`, line: hdp, isMainLine: r === best, sameGameParlayEligible: true },
+        { id, type: 'team_total', name: `${sameShort ? team.name : (team.shortName ?? team.name)} Team Total`, line: hdp, isMainLine: r === best, sameGameParlayEligible: true },
         [
           makeSel(id, `tt:${side}:${hdp}|over`, `Over ${hdp}`, `${team.name} Over ${hdp} ${cfg.unit.toLowerCase()}`, r.over, 'over', hdp),
           makeSel(id, `tt:${side}:${hdp}|under`, `Under ${hdp}`, `${team.name} Under ${hdp} ${cfg.unit.toLowerCase()}`, r.under, 'under', hdp),

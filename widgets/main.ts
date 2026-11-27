@@ -34,7 +34,7 @@ const ui = {
   // Event workbench state
   eventTab: 'markets' as 'markets' | 'compare' | 'alts' | 'ev' | 'move',
   altType: 'spread' as 'spread' | 'total',
-  altCache: {} as Record<string, { loading?: boolean; error?: string; markets?: Any[] }>,
+  altCache: {} as Record<string, { loading?: boolean; error?: string; markets?: Any[]; omitted?: number }>,
   moveCache: {} as Record<string, { loading?: boolean; error?: string; points?: Any[]; summary?: string }>,
   evSelId: '' as string,
   evProbPct: null as number | null,
@@ -438,6 +438,8 @@ function renderQuantTabBody(
       `<button class="seg-btn${ui.altType === 'spread' ? ' on' : ''}" data-act="alt-spread">Alt Spreads</button>` +
       `<button class="seg-btn${ui.altType === 'total' ? ' on' : ''}" data-act="alt-total">Alt Totals</button>` +
       `</div><button class="chip" data-act="load-alts">Reload ladder</button></div>`
+    // Prices withheld for this customer: never fall back to lines loaded before (`forgetPrices`).
+    if (currentView.data?.pricesWithheld) return `<p class="notice">${esc(currentView.data.pricesWithheld.message ?? 'Prices are not shown here.')}</p>`
     if (cached?.loading) return switcher + '<p class="sub">Loading alternate line ladder…</p>'
     if (cached?.error) return switcher + `<p class="notice">${esc(cached.error)}</p>`
     if (altMarkets?.length) {
@@ -462,7 +464,8 @@ function renderQuantTabBody(
           })
           .join('') +
         `</tbody></table></div>`
-      return switcher + curve + ladder
+      const omitted = cached?.omitted ? `<p class="sub">${cached.omitted} lines furthest from the main line are not shown.</p>` : ''
+      return switcher + curve + ladder + omitted
     }
     return switcher + `<p class="sub">No alternate ${ui.altType} lines loaded yet. Tap Reload ladder to fetch live alternate markets.</p>`
   }
@@ -1048,6 +1051,7 @@ function render(data: Any | undefined, isError?: boolean, meta?: Any, result?: A
   if (!oddsFormatPinned && meta?.[FORMAT_KEY]) oddsFormat = meta[FORMAT_KEY] as OddsFmt
   if (meta?.[SITE_KEY]) siteUrl = String(meta[SITE_KEY])
   ui.streamingHint = ''
+  if (data?.pricesWithheld) forgetPrices()
   if (kind === 'event' && data?.markets) recordTicks(data.markets, false)
   currentView = { kind, data, isError, meta, result }
   paint()
@@ -1092,6 +1096,7 @@ async function refreshEventOnce(silent = false): Promise<boolean> {
     const r = await callTool('get_event_markets', { eventId })
     if (!oddsFormatPinned && r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY] as OddsFmt
     if (!r.isError && r.structuredContent?.event) {
+      if (r.structuredContent.pricesWithheld) forgetPrices()
       recordTicks(r.structuredContent.markets ?? [], true)
       ui.liveTickCount++
       currentView = { kind: 'event', data: r.structuredContent, isError: false, meta: r._meta, result: r }
@@ -1169,26 +1174,58 @@ function flashToast(msg: string) {
   }, 2400)
 }
 
+// Bumped whenever the card forgets its prices, so a ladder still loading from before is dropped.
+let priceGen = 0
+// The latest ladder request for each event and type, so an older answer arriving last is dropped.
+let altSeq = 0
+const altLatest: Record<string, number> = {}
+
+/** Forgets every price the card holds from earlier results: a result with prices withheld must not show them. */
+function forgetPrices() {
+  priceGen++
+  ui.altCache = {}
+  ui.moveCache = {}
+  ui.livePrevDec = {}
+  ui.liveDeltas = {}
+  ui.liveTicks = {}
+}
+
+/**
+ * Tells the model which ladder is on screen. Names the main line and says the ladder is already
+ * shown, so the next turn can answer from it instead of fetching every alternate again into a
+ * second card.
+ */
+function syncAltContext(type: 'spread' | 'total', entry?: { markets?: Any[]; omitted?: number }) {
+  const ms = entry?.markets
+  if (!ms?.length) return
+  const main = ms.find((m) => m.isMainLine)
+  const mainText = main ? `; main line ${main.line}: ${(main.selections ?? []).map((s: Any) => `${s.name} ${fmtPrice(s.price, oddsFormat)}`).join(' / ')}` : ''
+  const omitted = entry?.omitted ? `; ${entry.omitted} lines furthest out not shown` : ''
+  updateModelContext(`Customer opened alternate ${type} lines (${ms.length} lines${mainText}${omitted}) in the bet365 card, which already shows those lines.`)
+}
+
 async function loadAlts(eventId: string, type: 'spread' | 'total') {
   const key = `${eventId}:${type}`
+  const gen = priceGen
+  const seq = (altLatest[key] = ++altSeq)
   ui.altCache[key] = { loading: true }
   paint()
+  let entry: (typeof ui.altCache)[string]
   try {
     const r = await callTool('get_alternate_lines', { eventId, type })
-    if (r.isError || !r.structuredContent?.markets) {
-      ui.altCache[key] = { error: r?._meta?.[ERROR_KEY]?.message || errorText(r) || `No alternate ${type} lines available.` }
-    } else {
-      const ms: Any[] = r.structuredContent.markets
-      ui.altCache[key] = { markets: ms }
-      // Name the main line and say the ladder is already on screen, so the next turn can answer from
-      // it instead of fetching every alternate again into a second card.
-      const main = ms.find((m) => m.isMainLine)
-      const mainText = main ? `; main line ${main.line}: ${(main.selections ?? []).map((s: Any) => `${s.name} ${fmtPrice(s.price, oddsFormat)}`).join(' / ')}` : ''
-      updateModelContext(`Customer opened alternate ${type} lines (${ms.length} lines${mainText}) in the bet365 card, which already shows those lines.`)
-    }
+    const sc = r?.structuredContent
+    if (r.isError || !sc?.markets) entry = { error: r?._meta?.[ERROR_KEY]?.message || errorText(r) || `No alternate ${type} lines available.` }
+    else if (sc.pricesWithheld) entry = { error: sc.pricesWithheld.message || 'Prices are not shown here.' }
+    else if (!sc.markets.length) entry = { error: `No alternate ${type} lines available.` }
+    else entry = { markets: sc.markets, omitted: sc.alternatesOmitted }
   } catch {
-    ui.altCache[key] = { error: `Could not load alternate ${type} lines.` }
+    entry = { error: `Could not load alternate ${type} lines.` }
   }
+  // Superseded by a newer request for this ladder, or the card has since forgotten its prices.
+  if (gen !== priceGen || altLatest[key] !== seq) return
+  ui.altCache[key] = entry
+  // Only the ladder actually on screen is announced.
+  if (activeEventId() === eventId && ui.eventTab === 'alts' && ui.altType === type) syncAltContext(type, entry)
   paint()
 }
 
@@ -1288,7 +1325,10 @@ root.addEventListener('click', (e) => {
     ui.eventTab = ds.tab as typeof ui.eventTab
     const evId = activeEventId()
     if (ui.eventTab === 'alts' && evId && !ui.altCache[`${evId}:${ui.altType}`] && window.parent !== window) void loadAlts(evId, ui.altType)
-    else if (ui.eventTab === 'move' && window.parent !== window) {
+    else if (ui.eventTab === 'alts' && evId) {
+      syncAltContext(ui.altType, ui.altCache[`${evId}:${ui.altType}`])
+      paint()
+    } else if (ui.eventTab === 'move' && window.parent !== window) {
       const firstSel = activeEventMarkets()[0]?.selections?.[0]?.id
       const targetId = ui.moveSelId || firstSel
       if (targetId && hasPriceHistory() && !ui.moveCache[targetId]) void loadMove(targetId)
@@ -1332,6 +1372,7 @@ root.addEventListener('click', (e) => {
     ui.altType = ds.act === 'alt-spread' ? 'spread' : 'total'
     const evId = activeEventId()
     if (evId && !ui.altCache[`${evId}:${ui.altType}`] && window.parent !== window) return void loadAlts(evId, ui.altType)
+    if (evId) syncAltContext(ui.altType, ui.altCache[`${evId}:${ui.altType}`])
     return paint()
   }
   if (ds.act === 'load-alts' && activeEventId()) return void loadAlts(activeEventId()!, ui.altType)

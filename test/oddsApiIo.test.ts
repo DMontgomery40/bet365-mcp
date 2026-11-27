@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { OddsApiIoOdds, buildOddsApiMarkets, pickMainLine, toCanonicalEvent } from '../src/providers/odds-api-io/odds'
-import { windowAlternates } from '../src/tools/odds'
+import { freshnessLine, windowAlternates } from '../src/tools/odds'
 import { config, configProblems, getProviders, setProviders } from '../src/config'
 import { PLATFORMS, call, connect, customer, install, reset, tokenFor } from './helpers'
 
@@ -363,10 +363,19 @@ test('the main line is the lowest-margin line near even money, not the line whos
   assert.equal(mkts.filter((m) => m.type === 'spread').length, 78)
   assert.equal(mkts.filter((m) => m.type === 'total').length, 81)
 
-  // Ties on margin go to the better balanced line; with nothing near even, the best balanced line.
-  assert.deepEqual(pickMainLine([[1.9, 1.92], [1.91, 1.91]], (c) => [c[0], c[1]]), [1.91, 1.91])
-  assert.deepEqual(pickMainLine([[1.2, 4.5], [1.4, 2.9]], (c) => [c[0], c[1]]), [1.4, 2.9])
-  assert.equal(pickMainLine([[null, 1.9]], (c) => [c[0], c[1]]), null)
+  const pick = (rows: (number | null)[][]) => pickMainLine(rows, (c) => [c[0], c[1]])
+  // Overrounds within 0.5% tie (1.0482 v 1.0526), and then the better balanced line wins...
+  assert.deepEqual(pick([[1.85, 1.97], [1.9, 1.9]]), [1.9, 1.9])
+  // ...but a clearly lower margin wins over balance (1.0434 v 1.0526).
+  assert.deepEqual(pick([[1.8, 2.05], [1.9, 1.9]]), [1.8, 2.05])
+  // The same answer whichever way round the prices come, right at the 57.5% edge.
+  assert.deepEqual(pick([[1.7, 2.3], [1.95, 1.8]]), [1.7, 2.3])
+  assert.deepEqual(pick([[2.3, 1.7], [1.8, 1.95]]), [2.3, 1.7])
+  // A stale or crossed pair priced under 100% is never the main line while a real one exists.
+  assert.deepEqual(pick([[2.1, 2.1], [1.91, 1.91]]), [1.91, 1.91])
+  // With nothing near even, the best balanced line; with nothing priced, none.
+  assert.deepEqual(pick([[1.2, 4.5], [1.4, 2.9]]), [1.4, 2.9])
+  assert.equal(pick([[null, 1.9]]), null)
 })
 
 test('markets carry when the odds service last saw them change, and get_event_markets says so', async () => {
@@ -381,6 +390,13 @@ test('markets carry when the odds service last saw them change, and get_event_ma
   assert.equal(r.isError, undefined, r.content[0].text)
   assert.match(r.content[0].text, /Total Points: Over 36\.5 1\.83 .*Under 36\.5 2\.00/)
   assert.match(r.content[0].text, /Odds last changed upstream: Money Line 2026-11-27 09:19 UTC, Spread 2026-11-27 14:56 UTC, Total Points 2026-11-27 10:28 UTC\./)
+  // Sent once per kind of market, not repeated on every line of every ladder.
+  assert.deepEqual(r.structuredContent!.oddsUpdatedAt, [
+    { market: 'Money Line', at: '2026-11-27T09:19:38.389Z' },
+    { market: 'Spread', at: '2026-11-27T14:56:05.702Z' },
+    { market: 'Total Points', at: '2026-11-27T10:28:50.688Z' },
+  ])
+  assert.ok(r.structuredContent!.markets.every((m: { updatedAt?: string }) => m.updatedAt === undefined))
   reset()
 })
 
@@ -415,7 +431,7 @@ test('get_event_markets with includeAlternates fits an NFL game with 150+ altern
     assert.ok(totals.some((m) => m.line === 34.5) && totals.some((m) => m.line === 40.5))
     assert.ok(!spreads.some((m) => m.line === 24.5) && !totals.some((m) => m.line === 16.5))
     assert.equal(r.structuredContent!.alternatesOmitted, 78 + 81 - spreads.length - totals.length)
-    assert.match(r.content[0].text, /alternate lines further from the main lines are left out\. For a whole ladder, call get_alternate_lines/)
+    assert.match(r.content[0].text, /alternate lines further from the main lines are left out\. For more of the spread or total ladder, call get_alternate_lines/)
     // The text leads with the main lines, then the alternates nearest them.
     const text = r.content[0].text.split('\n')
     assert.match(text[1], /^Money Line:/)
@@ -442,4 +458,118 @@ test('windowAlternates keeps each ladder centred on its main line and leaves oth
   assert.equal(distance.get('71516060:total:37'), 1)
   assert.equal(distance.get('71516060:total:36.5'), undefined)
   assert.equal(windowAlternates(mkts, 0).markets.filter((m) => m.type === 'total').length, 1)
+})
+
+test('freshness is one entry per kind of market, read as UTC, however many props carry it', async () => {
+  const at = (type: string, name: string, updatedAt: string) => ({ type, name, updatedAt }) as never
+  assert.equal(freshnessLine([at('total', 'Total Points', '2026-11-27T12:28:50+02:00')]), '\nOdds last changed upstream: Total Points 2026-11-27 10:28 UTC.')
+  assert.equal(
+    freshnessLine([at('player_prop', 'Bo Nix Passing Yards', '2026-11-27T16:00:00Z'), at('player_prop', 'Bo Nix Rushing Yards', '2026-11-27T16:50:00Z'), at('team_total', 'Broncos Team Total', '2026-11-27T15:00:00Z')]),
+    '\nOdds last changed upstream: Player Props 2026-11-27 16:50 UTC, Team Totals 2026-11-27 15:00 UTC.',
+  )
+  assert.equal(freshnessLine([at('total', 'Total Points', 'not a time')]), '')
+
+  // 80 prop markets with a timestamp still give one short line on a 100,000-character host, and
+  // add nothing to each market: the time is sent once (oddsUpdatedAt), not on every line.
+  const manyProps = {
+    ...nflEvent,
+    id: 71516061,
+    bookmakers: { 'bet365 NJ': [{ name: 'Player Props', updatedAt: '2026-11-27T16:50:19.417Z', odds: Array.from({ length: 80 }, (_, i) => ({ label: `Player ${i} (Receiving Yards)`, hdp: 30.5 + i, over: '1.87', under: '1.87' })) }] },
+  }
+  reset()
+  install({ odds: new OddsApiIoOdds('test-key', 'bet365 NJ', async (input) => (String(input).includes('/v3/odds') ? Response.json(manyProps) : Response.json([manyProps]))) })
+  await customer('fresh-props')
+  const r = await call(await connect({ platform: PLATFORMS.chatgpt, token: tokenFor('fresh-props', 'chatgpt') }), 'get_event_markets', { eventId: '71516061', marketTypes: ['player_prop'] })
+  assert.equal(r.isError, undefined, r.content[0].text)
+  assert.match(r.content[0].text, /\nOdds last changed upstream: Player Props 2026-11-27 16:50 UTC\.\n/)
+  assert.deepEqual(r.structuredContent!.oddsUpdatedAt, [{ market: 'Player Props', at: '2026-11-27T16:50:19.417Z' }])
+  assert.equal(r.structuredContent!.markets.length, 80)
+  assert.ok(r.structuredContent!.markets.every((m: { updatedAt?: string }) => m.updatedAt === undefined))
+  reset()
+})
+
+test('teams sharing a short name get team totals named in full, and no main line is ever windowed out', () => {
+  const tigers = {
+    ...nflEvent,
+    id: 71516062,
+    home: 'LSU Tigers',
+    away: 'Auburn Tigers',
+    league: { name: 'USA - NCAA', slug: 'usa-ncaa' },
+    bookmakers: {
+      'bet365 NJ': [
+        { name: 'Team Total Home', odds: [24.5, 25.5, 26.5, 27.5, 28.5].map((hdp) => ({ hdp, over: hdp === 26.5 ? '1.90' : hdp < 26.5 ? '1.60' : '2.30', under: hdp === 26.5 ? '1.90' : hdp < 26.5 ? '2.30' : '1.60' })) },
+        { name: 'Team Total Away', odds: [20.5, 21.5, 22.5].map((hdp) => ({ hdp, over: hdp === 21.5 ? '1.90' : hdp < 21.5 ? '1.60' : '2.30', under: hdp === 21.5 ? '1.90' : hdp < 21.5 ? '2.30' : '1.60' })) },
+      ],
+    },
+  }
+  const tts = buildOddsApiMarkets(tigers, tigers.bookmakers['bet365 NJ']).filter((m) => m.type === 'team_total')
+  assert.deepEqual([...new Set(tts.map((m) => m.name))].sort(), ['Auburn Tigers Team Total', 'LSU Tigers Team Total'])
+  // Even if two ladders do share a name (another provider), each keeps its main line.
+  const merged = tts.map((m) => ({ ...m, name: 'Tigers Team Total' }))
+  const kept = windowAlternates(merged, 0).markets
+  assert.deepEqual(kept.map((m) => m.line).sort((a, b) => a! - b!), [21.5, 26.5])
+  assert.ok(kept.every((m) => m.isMainLine))
+})
+
+test('windowing alternates never makes player props look available', async () => {
+  // A provider that infers props from the event's market count (no hasPlayerProps): 100 markets
+  // listed, 160 fetched with alternates, 67 after windowing. 100 > 67 must not read as props.
+  class CountOnly extends OddsApiIoOdds {
+    hasPlayerProps = undefined as never
+    async getEvent(id: string) {
+      const e = await super.getEvent(id)
+      return e && { ...e, marketCount: 100 }
+    }
+  }
+  const noProps = { ...nflEvent, bookmakers: { 'bet365 NJ': nflEvent.bookmakers['bet365 NJ'].filter((m) => m.name !== 'Player Props') } }
+  reset()
+  install({ odds: new CountOnly('test-key', 'bet365 NJ', async (input) => (String(input).includes('/v3/odds') ? Response.json(noProps) : Response.json([noProps]))) })
+  await customer('count-only')
+  const r = await call(await connect({ platform: PLATFORMS.chatgpt, token: tokenFor('count-only', 'chatgpt') }), 'get_event_markets', { eventId: '71516060', includeAlternates: true })
+  assert.equal(r.isError, undefined, r.content[0].text)
+  assert.ok(r.structuredContent!.alternatesOmitted > 0)
+  assert.equal(r.structuredContent!.playerPropsAvailable, false)
+  reset()
+})
+
+test('get_alternate_lines sends a whole 101-line ladder where it fits, and says what it left out where it does not', async () => {
+  const ladder = (id: number, n: number) => ({
+    ...nflEvent,
+    id,
+    bookmakers: {
+      'bet365 NJ': [
+        {
+          name: 'Totals',
+          odds: Array.from({ length: n }, (_, i) => {
+            const hdp = 11.5 + i * 0.5
+            if (hdp === 36.5) return { hdp, over: '1.83', under: '2.00' }
+            const p = logistic((36.8 - hdp) / 5)
+            return { hdp, over: dec(p, 0.08), under: dec(1 - p, 0.08) }
+          }),
+        },
+      ],
+    },
+  })
+  const events = new Map([71516063, 71516064].map((id, i) => [String(id), ladder(id, i ? 160 : 101)]))
+  reset()
+  install({ odds: new OddsApiIoOdds('test-key', 'bet365 NJ', async (input) => {
+    const id = /eventId=(\d+)/.exec(String(input))?.[1]
+    return id ? Response.json(events.get(id)) : Response.json([...events.values()])
+  }) })
+  await customer('ladders')
+  const c = await connect({ platform: PLATFORMS.chatgpt, token: tokenFor('ladders', 'chatgpt') })
+  const whole = await call(c, 'get_alternate_lines', { eventId: '71516063', type: 'total' })
+  assert.equal(whole.isError, undefined, whole.content[0].text)
+  assert.equal(whole.structuredContent!.markets.length, 101)
+  assert.equal(whole.structuredContent!.alternatesOmitted, undefined)
+
+  const cut = await call(c, 'get_alternate_lines', { eventId: '71516064', type: 'total' })
+  assert.equal(cut.isError, undefined, cut.content[0].text)
+  assert.ok(JSON.stringify(cut).length < PLATFORMS.chatgpt.limits.maxResultChars)
+  const kept = cut.structuredContent!.markets as { line: number; isMainLine?: boolean }[]
+  assert.ok(kept.length >= 81, `${kept.length} lines kept`)
+  assert.equal(kept.length + cut.structuredContent!.alternatesOmitted, 160)
+  assert.ok(kept.some((m) => m.isMainLine && m.line === 36.5))
+  assert.match(cut.content[0].text, /lines furthest from the main line are left out to fit this assistant's limit\.$/)
+  reset()
 })
