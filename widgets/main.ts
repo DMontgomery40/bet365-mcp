@@ -1181,6 +1181,8 @@ function flashToast(msg: string) {
 let priceGen = 0
 // The latest ladder request for each event and type, so an older answer arriving last is dropped.
 let altSeq = 0
+// The latest event opened from a slate, so an earlier tap answered last doesn't replace it.
+let eventOpenSeq = 0
 const altLatest: Record<string, number> = {}
 
 /** Forgets every price the card holds from earlier results: a result with prices withheld must not show them. */
@@ -1215,24 +1217,24 @@ async function loadAlts(eventId: string, type: 'spread' | 'total') {
   const seq = (altLatest[key] = ++altSeq)
   ui.altCache[key] = { loading: true }
   paint()
-  let entry: (typeof ui.altCache)[string]
+  let r: Any | undefined
   try {
-    const r = await callTool('get_alternate_lines', { eventId, type })
-    const sc = r?.structuredContent
-    if (r.isError || !sc?.markets) entry = { error: r?._meta?.[ERROR_KEY]?.message || errorText(r) || `No alternate ${type} lines available.` }
-    else if (sc.pricesWithheld) {
-      // Withheld now: nothing priced from before may stay on the card, the other ladder included.
-      if (gen !== priceGen) return
-      forgetPrices()
-      ui.altCache[key] = { error: sc.pricesWithheld.message || 'Prices are not shown here.' }
-      return paint()
-    } else if (!sc.markets.length) entry = { error: `No alternate ${type} lines available.` }
-    else entry = { markets: sc.markets, omitted: sc.alternatesOmitted }
+    r = await callTool('get_alternate_lines', { eventId, type })
   } catch {
-    entry = { error: `Could not load alternate ${type} lines.` }
+    r = undefined
   }
   // Superseded by a newer request for this ladder, or the card has since forgotten its prices.
   if (gen !== priceGen || altLatest[key] !== seq) return
+  const sc = r?.structuredContent
+  // Withheld now: nothing priced from before may stay on the card, the other ladder and the view included.
+  if (r && !r.isError && sc?.pricesWithheld) return void (applyWithheld(sc.pricesWithheld), paint())
+  const entry: (typeof ui.altCache)[string] = !r
+    ? { error: `Could not load alternate ${type} lines.` }
+    : r.isError || !sc?.markets
+      ? { error: r?._meta?.[ERROR_KEY]?.message || errorText(r) || `No alternate ${type} lines available.` }
+      : !sc.markets.length
+        ? { error: `No alternate ${type} lines available.` }
+        : { markets: sc.markets, omitted: sc.alternatesOmitted }
   ui.altCache[key] = entry
   // Only the ladder actually on screen is announced.
   if (activeEventId() === eventId && ui.eventTab === 'alts' && ui.altType === type) syncAltContext(type, entry)
@@ -1244,23 +1246,38 @@ async function loadMove(selectionId: string) {
   ui.moveCache[selectionId] = { loading: true }
   paint()
   const gen = priceGen
-  let entry: (typeof ui.moveCache)[string]
+  let r: Any | undefined
   try {
-    const r = await callTool('get_price_history', { selectionId })
-    if (r.isError) entry = { error: r?._meta?.[ERROR_KEY]?.message || errorText(r) || 'Price history is not available from this odds feed.' }
-    else if (r.structuredContent?.pricesWithheld) entry = { error: r.structuredContent.pricesWithheld.message || 'Prices are not shown here.' }
-    else entry = { points: r.structuredContent?.points ?? [], summary: r.structuredContent?.summary }
+    r = await callTool('get_price_history', { selectionId })
   } catch {
-    entry = { error: 'Price history could not be loaded.' }
+    r = undefined
   }
   // Prices withdrawn while this was on its way: drop it.
   if (gen !== priceGen) return
-  ui.moveCache[selectionId] = entry
+  if (r && !r.isError && r.structuredContent?.pricesWithheld) return void (applyWithheld(r.structuredContent.pricesWithheld), paint())
+  ui.moveCache[selectionId] = !r
+    ? { error: 'Price history could not be loaded.' }
+    : r.isError
+      ? { error: r?._meta?.[ERROR_KEY]?.message || errorText(r) || 'Price history is not available from this odds feed.' }
+      : { points: r.structuredContent?.points ?? [], summary: r.structuredContent?.summary }
   paint()
+}
+
+/**
+ * A ladder or price history came back with prices withheld: forget every price, and take them off
+ * the view too (the event's markets, the sports card's lines), so no tab can still show them.
+ */
+function applyWithheld(withheld: Any) {
+  forgetPrices()
+  const { kind: k, data, meta } = currentView
+  const strippedMeta = meta?.[CARD_KEY] ? Object.fromEntries(Object.entries(meta).filter(([key]) => key !== CARD_KEY)) : meta
+  currentView = { ...currentView, data: data && { ...data, pricesWithheld: withheld, ...(k === 'event' ? { markets: [] } : {}) }, meta: strippedMeta }
 }
 
 /** Opens the Alt Lines tab, by a tap or by the assistant: loads the ladder, or re-announces one already loaded. */
 function openAlts() {
+  // Prices withheld: the tab says so, and nothing is fetched or announced.
+  if (currentView.data?.pricesWithheld) return paint()
   const evId = activeEventId()
   if (evId && !ui.altCache[`${evId}:${ui.altType}`] && window.parent !== window) return void loadAlts(evId, ui.altType)
   if (evId) syncAltContext(ui.altType, ui.altCache[`${evId}:${ui.altType}`])
@@ -1468,10 +1485,11 @@ root.addEventListener('click', (e) => {
   if (ds.event && (currentView.kind === 'events' || currentView.kind === 'sports')) {
     const prev = { data: currentView.data, meta: currentView.meta, result: currentView.result }
     const gen = priceGen
+    const seq = ++eventOpenSeq
     void callTool('get_event_markets', { eventId: ds.event }).then(
       (r) => {
-        // Prices withdrawn while this was on its way: neither it nor the slate behind it is current.
-        if (gen !== priceGen) return
+        // Prices withdrawn while this was on its way, or another event opened since: it is out of date.
+        if (gen !== priceGen || seq !== eventOpenSeq) return
         if (!oddsFormatPinned && r._meta?.[FORMAT_KEY]) oddsFormat = r._meta[FORMAT_KEY] as OddsFmt
         if (r.isError || !r.structuredContent?.event) return showFailure(r)
         if (r.structuredContent.pricesWithheld) forgetPrices()

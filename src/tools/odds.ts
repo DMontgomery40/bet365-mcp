@@ -85,8 +85,6 @@ export function fitAlternates(markets: z.infer<typeof Market>[], budget: number,
 const EVENT_ALT_WINDOWS = [16, 10, 6, 3, 0]
 /** Room left for the card's `_meta` (odds format, site link, price-history flag) that `src/server.ts` adds and counts. */
 const RESULT_META_HEADROOM = 1_000
-/** Market lines the get_event_markets text keeps however tight the limit: the main lines. */
-const MIN_TEXT_MARKETS = 4
 /** Share of the host's result limit the markets of get_event_markets may take; text, event and card data share the rest. */
 const MARKETS_SHARE = 0.6
 
@@ -290,7 +288,7 @@ export const getEventMarkets = defineTool({
     // over the host's limit (many player props, say), it lists fewer of them rather than fail.
     const budget = ctx.platform.limits.maxResultChars - RESULT_META_HEADROOM - JSON.stringify(structured).length
     let n = TEXT_MARKETS
-    while (n > MIN_TEXT_MARKETS && text(n).length > budget) n--
+    while (n > 0 && text(n).length > budget) n--
     return ok(structured, text(n))
   },
 })

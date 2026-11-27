@@ -194,7 +194,8 @@ export const getAlternateLines = defineTool({
       const structured = { markets: markets.map(withoutTime), ...(omitted ? { alternatesOmitted: omitted } : {}), ...(oddsUpdatedAt.length ? { oddsUpdatedAt } : {}) }
       const more = omitted ? `\n${omitted} lines furthest from the main line are left out to fit this assistant's limit.` : ''
       const text = markets.map((m) => marketLine(m, format, `${m.name} ${m.line}${m.isMainLine ? ' (main)' : ''}`)).join('\n') + more + freshnessLine(markets)
-      return { structured, text, size: JSON.stringify(structured).length + text.length }
+      // As serialized for the wire, envelope and escaping included: an upper bound on what src/server.ts measures.
+      return { structured, text, size: JSON.stringify(ok(structured, text)).length }
     }
     // The whole ladder when it fits the host's result limit (this tool has no card, so nothing is
     // added to it on the way out), else the widest window around the main line that does.

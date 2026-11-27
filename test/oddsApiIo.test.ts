@@ -377,6 +377,7 @@ test('the main line is the lowest-margin line near even money, not the line whos
   assert.deepEqual(pick([[1.08, 13.5], [1.02, 25]]), [1.08, 13.5])
   // With every row under 100%, the best balanced of them.
   assert.deepEqual(pick([[2.2, 2.0], [2.1, 2.1]]), [2.1, 2.1])
+  assert.deepEqual(pick([[2, 2.4], [2.1, 2.1]]), [2.1, 2.1], 'not the lowest overround of rows that are all under 100%')
   // With nothing near even, the best balanced line; with nothing priced, none.
   assert.deepEqual(pick([[1.2, 4.5], [1.4, 2.9]]), [1.4, 2.9])
   assert.equal(pick([[null, 1.9]]), null)
@@ -585,10 +586,12 @@ test('get_alternate_lines sends a whole 101-line ladder where it fits, and says 
 })
 
 test('get_event_markets lists fewer markets in its text rather than fail when 100 player props fill the result', async () => {
+  // ~98.5k of structuredContent alone on 100k hosts: 20 text lines (or even 4) would trip
+  // RESULT_TOO_LARGE, so text trims below 4 lines while keeping all 100 structured props + freshness.
   const props = {
     ...nflEvent,
     id: 71516065,
-    bookmakers: { 'bet365 NJ': [{ name: 'Player Props', updatedAt: '2026-11-27T16:50:19.417Z', odds: Array.from({ length: 100 }, (_, i) => ({ label: `Player ${i} (Receiving Yards)`, hdp: 30.5 + i, over: '1.87', under: '1.87' })) }] },
+    bookmakers: { 'bet365 NJ': [{ name: 'Player Props', updatedAt: '2026-11-27T16:50:19.417Z', odds: Array.from({ length: 100 }, (_, i) => ({ label: `Receiver ${String(i).padStart(2, '0')} (Receiving Yards)`, hdp: 30.5 + i, over: '1.87', under: '1.87' })) }] },
   }
   reset()
   install({ odds: new OddsApiIoOdds('test-key', 'bet365 NJ', async (input) => (String(input).includes('/v3/odds') ? Response.json(props) : Response.json([props]))) })
@@ -598,7 +601,8 @@ test('get_event_markets lists fewer markets in its text rather than fail when 10
     assert.equal(r.isError, undefined, `${p.id}: ${r.content[0].text}`)
     assert.equal(r.structuredContent!.markets.length, 100)
     assert.ok(JSON.stringify(r).length < p.limits.maxResultChars)
-    assert.match(r.content[0].text, /more markets\. Ask for specific marketTypes/)
+    // Trimmed below the old 4-line floor so all 100 structured props + freshness still fit.
+    assert.match(r.content[0].text, /…and (9[7-9]|100) more markets\. Ask for specific marketTypes/)
     assert.match(r.content[0].text, /Odds last changed upstream: Player Props 2026-11-27 16:50 UTC\./)
   }
   reset()

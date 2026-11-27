@@ -720,9 +720,34 @@ test('a withheld ladder clears the other ladder already loaded', async () => {
   withhold = true
   await c.click({ act: 'alt-total' })
   assert.match(plain(c.root.innerHTML), /Prices are not shown to customers in this region/)
-  await c.click({ act: 'alt-spread' }) // not served from the cache: asked again, and withheld again
+  await c.click({ act: 'alt-spread' }) // not served from the cache: the card now knows prices are withheld
   assert.doesNotMatch(c.root.innerHTML, /Steelers \+3\.5/)
   assert.match(plain(c.root.innerHTML), /Prices are not shown to customers in this region/)
+  // The view itself lost its prices too: the Markets tab no longer shows the main line.
+  await c.click({ tab: 'markets' })
+  assert.doesNotMatch(c.root.innerHTML, /1\.93|1\.88/)
+})
+
+test('an older withheld ladder answer does not wipe a newer reload, and a later event tap wins over an earlier one', async () => {
+  const withheld = { message: 'Prices are not shown to customers in this region through an assistant.' }
+  const c = card('event', (method, params) => (method === 'tools/call' && params.name === 'get_alternate_lines' ? { later: true } : { result: {} }))
+  await c.settle()
+  c.render(altEvent(), false, { 'com.bet365/oddsFormat': 'decimal' })
+  await c.click({ tab: 'alts' }) // held 0
+  await c.click({ act: 'load-alts' }) // held 1
+  await c.release(1, { structuredContent: { markets: [altSpread(3.5, 1.98, 1.72, false), altSpread(4.5, 1.93, 1.88, true)] } })
+  await c.release(0, { structuredContent: { markets: [], pricesWithheld: withheld } })
+  assert.match(c.root.innerHTML, /Steelers \+3\.5/)
+  assert.doesNotMatch(plain(c.root.innerHTML), /Prices are not shown/)
+
+  const slate = card('events', (method, params) => (method === 'tools/call' && params.name === 'get_event_markets' ? { later: true } : { result: {} }))
+  const ev = (id: string, name: string) => ({ id, name, status: 'pre_match', startsAt: '2026-11-27T20:00:00Z', league: { name: 'NFL' }, home: { name: name.split(' @ ')[1] }, away: { name: name.split(' @ ')[0] } })
+  slate.render({ events: [ev('A', 'Broncos @ Steelers'), ev('B', 'Bears @ Lions')] })
+  await slate.click({ event: 'A' }) // held 0
+  await slate.click({ event: 'B' }) // held 1
+  await slate.release(1, { structuredContent: altEvent({ event: ev('B', 'Bears @ Lions'), markets: [] }) })
+  await slate.release(0, { structuredContent: altEvent({ event: ev('A', 'Broncos @ Steelers'), markets: [] }) })
+  assert.equal(title(slate.root.innerHTML), 'Bears @ Lions')
 })
 
 test('the assistant opening Alt Lines loads or re-announces the ladder as a tap does', async () => {
