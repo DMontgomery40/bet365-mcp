@@ -1271,7 +1271,8 @@ function applyWithheld(withheld: Any) {
   forgetPrices()
   const { kind: k, data, meta } = currentView
   const strippedMeta = meta?.[CARD_KEY] ? Object.fromEntries(Object.entries(meta).filter(([key]) => key !== CARD_KEY)) : meta
-  currentView = { ...currentView, data: data && { ...data, pricesWithheld: withheld, ...(k === 'event' ? { markets: [] } : {}) }, meta: strippedMeta }
+  const strippedEvents = k === 'events' && Array.isArray(data?.events) ? { events: data.events.map((e: Any) => ({ ...e, headline: [] })) } : {}
+  currentView = { ...currentView, data: data && { ...data, pricesWithheld: withheld, ...(k === 'event' ? { markets: [] } : {}), ...strippedEvents }, meta: strippedMeta }
 }
 
 /** Opens the Alt Lines tab, by a tap or by the assistant: loads the ladder, or re-announces one already loaded. */
@@ -1500,7 +1501,9 @@ root.addEventListener('click', (e) => {
         currentView = { kind: 'event', data: r.structuredContent, isError: false, meta: r._meta, result: r }
         paint()
       },
-      () => showFailure(),
+      () => {
+        if (gen === priceGen && seq === eventOpenSeq) showFailure()
+      },
     )
   }
 })

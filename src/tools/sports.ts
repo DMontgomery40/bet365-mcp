@@ -212,6 +212,7 @@ export const getAlternateLines = defineTool({
           best = r
         } else hi = mid - 1
       }
+      if (best.size > max) throw new Bet365Error('RESULT_TOO_LARGE')
     }
     return ok(best.structured, best.text)
   },

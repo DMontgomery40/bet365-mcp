@@ -87,6 +87,10 @@ function card(widget: string, host: Host = () => ({ result: {} }), init: Any = {
       receive({ source: parent, data: { jsonrpc: '2.0', id: held[n], result } })
       await settle()
     },
+    async rejectHeld(n: number, message: string) {
+      receive({ source: parent, data: { jsonrpc: '2.0', id: held[n], error: { code: -32603, message } } })
+      await settle()
+    },
     settle,
   }
 }
@@ -748,6 +752,35 @@ test('an older withheld ladder answer does not wipe a newer reload, and a later 
   await slate.release(1, { structuredContent: altEvent({ event: ev('B', 'Bears @ Lions'), markets: [] }) })
   await slate.release(0, { structuredContent: altEvent({ event: ev('A', 'Broncos @ Steelers'), markets: [] }) })
   assert.equal(title(slate.root.innerHTML), 'Bears @ Lions')
+  // An earlier slate click that rejects after a later click resolved must not show an error on the new view.
+  const slateErr = card('events', (method, params) => (method === 'tools/call' && params.name === 'get_event_markets' ? { later: true } : { result: {} }))
+  slateErr.render({ events: [ev('A', 'Broncos @ Steelers'), ev('B', 'Bears @ Lions')] })
+  await slateErr.click({ event: 'A' }) // held 0
+  await slateErr.click({ event: 'B' }) // held 1
+  await slateErr.release(1, { structuredContent: altEvent({ event: ev('B', 'Bears @ Lions'), markets: [] }) })
+  await slateErr.rejectHeld(0, 'timed out')
+  assert.equal(title(slateErr.root.innerHTML), 'Bears @ Lions')
+  assert.doesNotMatch(slateErr.root.innerHTML, /That event could not be opened/)
+
+  // Returning to a priced slate before a withheld alt-lines reply arrives clears the slate's headline prices too.
+  const ml = { id: 'E1:ml', eventId: 'E1', type: 'moneyline', name: 'Money Line', isMainLine: true, status: 'open', inPlay: false, selections: [altSel('a', 'Broncos', 1.42), altSel('h', 'Steelers', 2.9)] }
+  const backSlate = card('events', (method, params) => {
+    if (method === 'tools/call' && params.name === 'get_event_markets') return { result: { structuredContent: altEvent() } }
+    if (method === 'tools/call' && params.name === 'get_alternate_lines') return { later: true }
+    return { result: {} }
+  })
+  backSlate.render({
+    events: [{ ...ev('E1', 'Denver Broncos @ Pittsburgh Steelers'), headline: [ml] }],
+    priceRegion: 'bet365 NJ',
+  }, false, { 'com.bet365/oddsFormat': 'decimal' })
+  assert.match(backSlate.root.innerHTML, /1\.42/)
+  await backSlate.click({ event: 'E1' })
+  await backSlate.click({ tab: 'alts' }) // held 0
+  await backSlate.click({ act: 'back-slate' })
+  assert.match(backSlate.root.innerHTML, /1\.42/)
+  await backSlate.release(0, { structuredContent: { markets: [], pricesWithheld: withheld } })
+  assert.doesNotMatch(backSlate.root.innerHTML, /1\.42|2\.90/)
+  assert.match(plain(backSlate.root.innerHTML), /Prices are not shown to customers in this region/)
 })
 
 test('the assistant opening Alt Lines loads or re-announces the ladder as a tap does', async () => {
