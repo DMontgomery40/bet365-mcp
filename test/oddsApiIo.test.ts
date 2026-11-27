@@ -268,9 +268,36 @@ test('OddsApiIoOdds: playerPropsAvailable is true when props exist, game-wide ge
   assert.equal(byTeamStat.structuredContent!.markets.length, 1)
   assert.equal(byTeamStat.structuredContent!.markets[0].player.name, 'Joel Embiid')
 
-  // 3. Unfiltered get_live_scores ranks major pro leagues ahead of minor divisions
+  // 3. Unfiltered get_live_scores ranks major pro leagues and NCAA ahead of minor divisions
   const scores = await call(c, 'get_live_scores', {})
   assert.equal(scores.structuredContent!.events[0].id, '90000002', 'NBA ranks ahead of South Africa 2nd Division')
   assert.equal(scores.structuredContent!.events[1].id, '90000001')
+
+  // 4. statMatches maps common abbreviations like "touchdown" -> "Anytime TD"
+  const tdEvent = {
+    ...noPropsEvent,
+    id: 78888888,
+    bookmakers: {
+      'bet365 NJ': [
+        { name: 'ML', odds: [{ home: '1.70', away: '2.20' }] },
+        {
+          name: 'Player Props',
+          odds: [
+            { label: 'Adam Backup (Anytime TD)', hdp: 0.5, over: '15.00' },
+            { label: 'Star RB (Anytime TD)', hdp: 0.5, over: '1.85' },
+          ],
+        },
+      ],
+    },
+  }
+  const tdFetcher: typeof fetch = async (input) => {
+    const u = String(input)
+    if (u.includes('eventId=78888888')) return Response.json(tdEvent)
+    return Response.json([tdEvent])
+  }
+  install({ odds: new OddsApiIoOdds('test-key', 'bet365 NJ', tdFetcher) })
+  const tdProps = await call(await connect(), 'get_player_props', { eventId: '78888888', stat: 'touchdown' })
+  assert.equal(tdProps.structuredContent!.markets.length, 2, 'touchdown matches Anytime TD')
+  assert.equal(tdProps.structuredContent!.markets[0].player.name, 'Star RB', 'shorter-priced starter ranks ahead of alphabetical backup')
   reset()
 })

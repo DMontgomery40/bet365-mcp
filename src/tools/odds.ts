@@ -8,7 +8,8 @@ import { Bet365Error } from '../canonical/errors'
 import { showPrice } from '../canonical/price'
 import { Availability, Event, Market, MarketType, type OddsFormat, type Price } from '../canonical/schemas'
 import { sportFromText } from '../canonical/sports'
-import { norm, teamMatches } from '../lib/names'
+import { teamMatches } from '../lib/names'
+import { statMatches } from '../providers/odds-api-io/odds'
 import { timeZoneFor } from '../jurisdiction'
 import { PricesWithheld, priceAccess } from '../prices'
 import { defineTool, oddsFormatFor, ok, type ToolContext } from './define'
@@ -224,14 +225,16 @@ export const getPlayerProps = defineTool({
           `${event.name} (${kickoff(event.startsAt, tz)}) [${event.id}]${withheldLine}`,
         )
       let allProps = await odds.getMarkets(event.id, { types: ['player_prop'], includeAlternates: true })
-      if (args.stat) {
-        const needle = norm(args.stat)
-        allProps = allProps.filter((m) => norm(m.stat).includes(needle) || norm(m.name).includes(needle))
-      }
+      if (args.stat) allProps = allProps.filter((m) => statMatches(m, args.stat!))
       if (!allProps.length) {
         const msg = `bet365 lists no${args.stat ? ` ${args.stat}` : ''} player props for ${event.name} right now.`
         return ok({ player: null, event: { ...event, kickoff: kickoff(event.startsAt, tz) }, markets: [], didYouMean: [], priceRegion: odds.priceRegion, note: msg }, msg)
       }
+      // Rank game-wide props by headline likelihood (shortest price first, real players ahead of "No ... Scorer")
+      // rather than A-Z alphabetically so starters and key lines lead instead of backup fullbacks.
+      const minDec = (m: z.infer<typeof Market>) => Math.min(...m.selections.map((s) => s.price.decimal), 999)
+      const isNoneLabel = (m: z.infer<typeof Market>) => /^no\s/i.test(m.player?.name ?? m.name)
+      allProps = [...allProps].sort((a, b) => Number(isNoneLabel(a)) - Number(isNoneLabel(b)) || minDec(a) - minDec(b) || a.name.localeCompare(b.name))
       const shown = allProps.slice(0, GAME_PROPS_MAX)
       const players = [...new Set(allProps.map((m) => m.player?.name).filter((n): n is string => !!n))]
       const more =

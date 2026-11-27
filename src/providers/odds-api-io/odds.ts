@@ -98,8 +98,24 @@ const SECONDARY_LEAGUE_SLUGS = new Set([
 function leaguePriority(e: Event): number {
   const slug = norm(e.league.id ?? '').replace(/\s+/g, '-')
   if (MAJOR_LEAGUE_SLUGS.has(slug)) return 0
-  if (SECONDARY_LEAGUE_SLUGS.has(slug) || /^(atp|wta|ufc)-/.test(slug)) return 1
+  if (SECONDARY_LEAGUE_SLUGS.has(slug) || /^(usa-ncaa|atp|wta|ufc)\b/.test(slug)) return 1
   return 2
+}
+
+const STAT_ALIASES: [RegExp, string[]][] = [
+  [/\btouchdowns?\b|\btds?\b/, ['td', 'touchdown']],
+  [/\b3[- ]?pointers?\b|\bthrees?\b|\b3pt\b|\b3 point/, ['3 point', '3pt', 'three']],
+  [/\bgoals?\b|\bgoalscorer\b/, ['goal', 'scorer']],
+]
+
+export function statMatches(market: { stat?: string; name: string }, query: string): boolean {
+  const hay = norm(`${market.stat ?? ''} ${market.name}`)
+  const q = norm(query)
+  if (!q || hay.includes(q)) return true
+  for (const [re, alts] of STAT_ALIASES) {
+    if (re.test(q) && alts.some((a) => hay.includes(a))) return true
+  }
+  return false
 }
 
 const BY_SPORT = new Map(SPORT_CFGS.map((c) => [c.sport, c]))
@@ -704,7 +720,8 @@ export class OddsApiIoOdds implements OddsProvider {
     if (!name) return { matches: [], didYouMean: candidates }
     const matches = [...pool.values()]
       .filter((p) => p.player === name)
-      .map((p) => ({ ...p, markets: q.stat ? p.markets.filter((m) => norm(m.stat).includes(norm(q.stat))) : p.markets }))
+      .map((p) => ({ ...p, markets: q.stat ? p.markets.filter((m) => statMatches(m, q.stat!)) : p.markets }))
+      .filter((p) => p.markets.length > 0)
       .sort((a, b) => Date.parse(a.event.startsAt) - Date.parse(b.event.startsAt))
     return { matches, didYouMean: [] }
   }
