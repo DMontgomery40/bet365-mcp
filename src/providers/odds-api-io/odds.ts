@@ -13,7 +13,7 @@ const EVENTS_TTL_MS = 60_000
 const LIVE_TTL_MS = 10_000
 const ODDS_TTL_MS = 30_000
 const LIVE_ODDS_TTL_MS = 10_000
-const LIVE_MARKET_HOLD_MS = 120_000
+const LIVE_MARKET_HOLD_MS = 10 * 60_000
 const LIVE_UPDATED_WINDOW_SEC = 80
 const BATCH_MAX = 10
 
@@ -726,8 +726,9 @@ export class OddsApiIoOdds implements OddsProvider {
     )
 
     const now = Date.now()
-    await Promise.all(
-      need.map(async (ev) => {
+    const needIds = new Set(need.map((e) => String(e.id)))
+    await Promise.all([
+      ...need.map(async (ev) => {
         const sid = String(ev.id)
         const active = freshByEvent.get(sid) ?? []
         const cached = await this.loadLiveCache(sid)
@@ -739,7 +740,7 @@ export class OddsApiIoOdds implements OddsProvider {
           cached.set(m.name, { market: clean, seenAt: now })
           merged.push(clean)
         }
-        // Keep recently-seen markets (< 120s) marked suspended during brief mid-play pauses.
+        // Keep recently-seen markets (< 10m) marked suspended during mid-play pauses or TV timeouts.
         for (const [name, entry] of cached) {
           if (activeNames.has(name)) continue
           if (now - entry.seenAt <= LIVE_MARKET_HOLD_MS) {
@@ -751,7 +752,17 @@ export class OddsApiIoOdds implements OddsProvider {
           ev.bookmakers = { ...(ev.bookmakers ?? {}), [this.bookmaker]: merged }
         }
       }),
-    )
+      // Also opportunistically cache other live events returned by `/v3/odds/updated` (up to 15)
+      // so sibling games asked about during a commercial break already have a recent snapshot in Redis.
+      ...[...freshByEvent.entries()]
+        .filter(([sid]) => !needIds.has(sid))
+        .slice(0, 15)
+        .map(async ([sid, ms]) => {
+          const cached = await this.loadLiveCache(sid)
+          for (const m of ms) cached.set(m.name, { market: { ...m, _suspended: false }, seenAt: now })
+          await this.saveLiveCache(sid, cached)
+        }),
+    ])
   }
 
   private async fetchOddsBatch(ids: string[]): Promise<Map<string, ApiEvent>> {
